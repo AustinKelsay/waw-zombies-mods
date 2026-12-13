@@ -1415,9 +1415,6 @@ bz_companions_tick_follow( comp, dt )
 	{
 		speed = bz_companions_get_catchup_speed();
 	}
-	// The stock combat run travels about 114.5 units over 19 frames at 30 fps.
-	// Use the commanded pace so a short last step at a crumb does not reset the stride.
-	comp.bz_run_rate = speed / 181.0;
 	step = speed * dt;
 	dist = Distance( comp.origin, crumb.pos );
 	dest = crumb.pos;
@@ -1434,7 +1431,13 @@ bz_companions_tick_follow( comp, dt )
 	ground = BulletTrace( dest + ( 0, 0, 48 ), dest - ( 0, 0, 96 ), false, comp );
 	if ( IsDefined( ground ) && IsDefined( ground["fraction"] ) && ground["fraction"] < 1.0 && IsDefined( ground["position"] ) )
 	{
-		dest = ground["position"];
+		// Follow a stair tread, but reject an overhead landing or a drop
+		// through the gap between steps. The trail already carries height.
+		floor_pos = ground["position"];
+		if ( Abs( floor_pos[2] - dest[2] ) <= 18 )
+		{
+			dest = floor_pos;
+		}
 	}
 
 	if ( IsDefined( comp.bz_aim_until ) && GetTime() < comp.bz_aim_until && bz_companions_target_is_eligible( comp.bz_target ) &&
@@ -1444,10 +1447,101 @@ bz_companions_tick_follow( comp, dt )
 	}
 	else
 	{
-		bz_companions_face( comp, dest );
+		bz_companions_turn_follow( comp, dest, dt );
 	}
-	comp MoveTo( dest, dt );
+	bz_companions_stride( comp, dest, speed );
+	// Ease only the ends of a run. Braking at every breadcrumb causes
+	// a visible hitch even on straight ground.
+	accel = 0;
+	brake = 0;
+	if ( comp.bz_anim_state != "run" )
+	{
+		accel = dt * 0.5;
+	}
+	if ( comp.bz_next_crumb_seq > goal_seq )
+	{
+		brake = dt * 0.5;
+	}
+	comp MoveTo( dest, dt, accel, brake );
 	return "move";
+}
+
+// Turn into a corner along the shortest arc. Only following uses this
+// limit. Facing an active target stays independent of the travel direction.
+bz_companions_turn_follow( comp, dest, dt )
+{
+	delta = dest - comp.origin;
+	if ( delta[0] * delta[0] + delta[1] * delta[1] < 1 )
+	{
+		return;
+	}
+	heading = VectorToAngles( ( delta[0], delta[1], 0 ) );
+	yaw = comp.angles[1];
+	change = heading[1] - yaw;
+	if ( change > 180 )
+	{
+		change -= 360;
+	}
+	else if ( change < -180 )
+	{
+		change += 360;
+	}
+	limit = 360 * dt;
+	if ( Abs( change ) <= limit )
+	{
+		yaw = heading[1];
+	}
+	else if ( change > 0 )
+	{
+		yaw += limit;
+	}
+	else
+	{
+		yaw -= limit;
+	}
+	comp.angles = ( 0, yaw, 0 );
+}
+
+// Resolve motion in the body's horizontal frame. Give the current axis a
+// small advantage near diagonals so successive crumbs don't alternate legs.
+bz_companions_stride( comp, dest, speed )
+{
+	delta = dest - comp.origin;
+	fwd = AnglesToForward( comp.angles );
+	along = fwd[0] * delta[0] + fwd[1] * delta[1];
+	left = fwd[0] * delta[1] - fwd[1] * delta[0];
+	bias = 1.0;
+	if ( IsDefined( comp.bz_stride ) )
+	{
+		bias = 1.20;
+		if ( comp.bz_stride == "run_left" || comp.bz_stride == "run_right" )
+		{
+			bias = 0.83;
+		}
+	}
+
+	// Root displacement per loop at 30 fps: left 263/43, right 295/47,
+	// back 343/56, forward 114.5/19. Short last steps keep the same pace.
+	if ( Abs( left ) > Abs( along ) * bias )
+	{
+		comp.bz_stride = "run_right";
+		comp.bz_run_rate = speed / 188.0;
+		if ( left > 0 )
+		{
+			comp.bz_stride = "run_left";
+			comp.bz_run_rate = speed / 184.0;
+		}
+	}
+	else if ( along < 0 )
+	{
+		comp.bz_stride = "run_back";
+		comp.bz_run_rate = speed / 184.0;
+	}
+	else
+	{
+		comp.bz_stride = "run";
+		comp.bz_run_rate = speed / 181.0;
+	}
 }
 
 bz_companions_face( comp, target_pos )
@@ -2451,6 +2545,18 @@ bz_companions_anim( event, comp, arg )
 // Legs-branch pose name (aim and fire share the ADS legs; fire adds the torso shot).
 bz_companions_get_legs_name( state )
 {
+	if ( state == "run_back" )
+	{
+		return "pb_combatrun_back_loop";
+	}
+	if ( state == "run_right" )
+	{
+		return "pb_combatrun_right_loop";
+	}
+	if ( state == "run_left" )
+	{
+		return "pb_combatrun_left_loop";
+	}
 	if ( state == "run" )
 	{
 		return "pb_combatrun_forward_loop_rifles";
@@ -2477,21 +2583,34 @@ bz_companions_get_anim_name( state )
 
 // Companion bodies are player-character models, so they take the stock player-body
 // (multiplayer.atr) split: a full-body pb_ pose on the legs branch (SetAnimKnob fades its
-// siblings, 0.2s) plus a pt_ shot or reload layered over the legs, including the run loop.
+// siblings over the transition) plus a pt_ shot or reload layered over the legs, including the run loop.
 bz_companions_set_anim_state( comp, state, shot, torso )
 {
 	prev = comp.bz_anim_state;
 	prev_torso = comp.bz_torso_anim;
+	legs = state;
+	if ( state == "run" && IsDefined( comp.bz_stride ) )
+	{
+		legs = comp.bz_stride;
+	}
+	else
+	{
+		comp.bz_stride = undefined;
+	}
+	leg_name = bz_companions_get_legs_name( legs );
+	legs_changed = !IsDefined( comp.bz_leg_name ) || comp.bz_leg_name != leg_name;
 	pace_changed = state == "run" && IsDefined( comp.bz_run_rate ) &&
 		( !IsDefined( comp.bz_anim_run_rate ) || comp.bz_anim_run_rate != comp.bz_run_rate );
-	if ( IsDefined( prev ) && prev == state && !shot && torso == prev_torso && !pace_changed )
+	if ( IsDefined( prev ) && prev == state && !shot && torso == prev_torso && !pace_changed && !legs_changed )
 	{
 		return;
 	}
-	if ( pace_changed || !IsDefined( prev ) || bz_companions_get_legs_name( prev ) != bz_companions_get_legs_name( state ) )
+	if ( pace_changed || legs_changed )
 	{
+		comp.bz_leg_name = leg_name;
+		comp.bz_legs_moving = state == "run";
 		comp.bz_anim_run_rate = comp.bz_run_rate;
-		bz_companions_anim( "legs", comp, state );
+		bz_companions_anim( "legs", comp, legs );
 	}
 	if ( torso != "" && ( torso != prev_torso || shot ) )
 	{
@@ -2508,15 +2627,68 @@ bz_companions_set_anim_state( comp, state, shot, torso )
 	{
 		level.bz_companion_anim_seen = [];
 	}
-	if ( !IsDefined( level.bz_companion_anim_seen[state] ) )
+	if ( !IsDefined( level.bz_companion_anim_seen["clip_" + legs] ) )
 	{
+		level.bz_companion_anim_seen["clip_" + legs] = true;
 		level.bz_companion_anim_seen[state] = true;
 		fields = [];
 		fields[0] = bz_log_kv( "id", comp.bz_companion_id );
 		fields[1] = bz_log_kv( "state", state );
-		fields[2] = bz_log_kv( "anim", bz_companions_get_anim_name( state ) );
+		fields[2] = bz_log_kv( "anim", bz_companions_get_anim_name( legs ) );
 		bz_log_emit( "COMPANION_ANIM", bz_log_join( fields ) );
 	}
+}
+
+// Keep the stock full-body breathing and weight shift playing continuously.
+// A short eased glance alternates shoulders, followed by a longer still
+// interval. Give up the heading immediately when something else turns us.
+bz_companions_idle_watch( comp, now_ms )
+{
+	// Engine headings can wrap when a glance crosses north.
+	changed = !IsDefined( comp.bz_watch_start );
+	if ( !changed )
+	{
+		difference = Abs( comp.angles[1] - comp.bz_watch_last );
+		changed = difference > 0.5 && Abs( difference - 360 ) > 0.5;
+	}
+	if ( changed )
+	{
+		comp.bz_watch_start = now_ms;
+		comp.bz_watch_home = comp.angles[1];
+		comp.bz_watch_last = comp.angles[1];
+		return;
+	}
+	elapsed = now_ms - comp.bz_watch_start - 2400 - comp.bz_slot * 550;
+	if ( elapsed < 0 )
+	{
+		return;
+	}
+	period = 6300 + comp.bz_slot * 850;
+	t = elapsed % period;
+	if ( t > 3200 && comp.bz_watch_last == comp.bz_watch_home )
+	{
+		return;
+	}
+	arc = 14;
+	if ( comp.bz_slot == 1 )
+	{
+		arc = -19;
+	}
+	else if ( comp.bz_slot == 2 )
+	{
+		arc = 10;
+	}
+	if ( Int( elapsed / period ) % 2 == 1 )
+	{
+		arc = 0 - arc;
+	}
+	yaw = comp.bz_watch_home;
+	if ( t < 3200 )
+	{
+		yaw += arc * ( 0.5 - 0.5 * Cos( 360.0 * t / 3200.0 ) );
+	}
+	comp.angles = ( 0, yaw, 0 );
+	comp.bz_watch_last = yaw;
 }
 
 // Picks the pose for this tick: run while following, else the fire pose just after a shot,
@@ -2559,6 +2731,14 @@ bz_companions_tick_anim( comp, follow_result, now_ms )
 	// The torso shot layers over whatever the legs play (run included), as stock players shoot on the move.
 	shot = IsDefined( comp.bz_fire_restart ) && comp.bz_fire_restart;
 	comp.bz_fire_restart = false;
+	if ( state == "idle" && follow_result == "hold" && !IsDefined( comp.bz_target ) && !comp.bz_down )
+	{
+		bz_companions_idle_watch( comp, now_ms );
+	}
+	else
+	{
+		comp.bz_watch_start = undefined;
+	}
 	bz_companions_set_anim_state( comp, state, shot, torso );
 	return state;
 }
@@ -2596,7 +2776,7 @@ bz_companions_think_step( comp, dt )
 	}
 	if ( maps\_bz_test_seam::bz_test_companion_staged( comp ) )
 	{
-		bz_companions_tick_anim( comp, "hold", GetTime() );
+		bz_companions_tick_anim( comp, "staged", GetTime() );
 		return "hold";
 	}
 	// Every Companion samples (idempotent within a frame) so losing one never stalls the trail.
@@ -2646,6 +2826,7 @@ bz_companions_go_down( comp, reason )
 {
 	comp.bz_health = 0;
 	comp.bz_down = true;
+	comp.bz_watch_start = undefined;
 	comp.bz_respawn_due = false;
 	bz_companions_reset_combat( comp );
 	comp.bz_fire_anim_until = 0;

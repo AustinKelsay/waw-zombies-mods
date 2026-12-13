@@ -25,13 +25,14 @@ import box_weapons
 import build_audit
 import bz_vending_reskin
 import generate_bz_weapon_models as bz_models
+import station_audio
 import streamed_wav
 from waw_harness import bridge as harness_bridge
 from waw_harness import lease as harness_lease
 from waw_harness import menu_rects as harness_menu_rects
 
 MOD_NAME = "waw_gauntlet"
-BZ_BUILD_VERSION = "0.20.0"
+BZ_BUILD_VERSION = "0.21.0"
 BZ_BUILD_COMMIT_RE = re.compile(r"[0-9a-zA-Z_-]+")
 STOCK_MAPS = (
     "nazi_zombie_prototype",
@@ -5135,6 +5136,7 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
 
     # Copy all tracked mod files (mod.csv, maps/_gauntlet_*.gsc, etc.) for this profile.
     _copy_mod_sources(stage_dir, profile)
+    station_audio.stage(stage_dir)
 
     # Both the linker and IWD packager use this staged script.
     build_commit = resolve_git_short_sha(REPO_ROOT)

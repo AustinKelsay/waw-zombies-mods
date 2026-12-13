@@ -14,6 +14,8 @@ MOD_MAPS = Path(__file__).resolve().parent.parent / "mod" / "maps"
 # These notifications intentionally cancel other threads. Each site's caller
 # continues without holding the matching endon. Keep exceptions site-specific.
 OTHER_THREAD_NOTIFIES = {
+    ("maps/_bz_stations", "bz_stations_drift", "bz_vent"),  # Cancel the prior drift before registering this one's endon.
+    ("maps/_bz_stations", "bz_stations_signal", "bz_signal"),  # Cancel an idle or response child before starting its replacement.
     ("maps/_bz_classes", "bz_class_apply", "bz_class_changed"),  # Replace prior class watchers.
     ("maps/_bz_hooks", "bz_apply_player_fov", "bz_apply_player_fov"),  # Replace an earlier FOV thread; own endon is registered after the notify.
     ("maps/_bz_companions", "bz_companions_remove_at", "bz_companion_removed"),  # Cancel the companion's think thread before deletion.

@@ -62,7 +62,10 @@ EXPECTED_SMG_WEAPON: dict[str, str] = {
 }
 
 # Stock soldier xanims the Companion animtree packages into mod.ff (#114).
-COMPANION_XANIMS: tuple[str, ...] = ("pb_stand_alert", "pb_combatrun_forward_loop_rifles", "pb_stand_ads", "pt_stand_shoot_ads")
+COMPANION_XANIMS: tuple[str, ...] = (
+    "pb_stand_alert", "pb_combatrun_forward_loop_rifles", "pb_stand_ads", "pt_stand_shoot_ads",
+    "pt_reload_stand_rifle", "pb_combatrun_left_loop", "pb_combatrun_right_loop", "pb_combatrun_back_loop",
+)
 REQUIRED_ANIM_STATES: tuple[str, ...] = ("idle", "run", "fire")
 
 

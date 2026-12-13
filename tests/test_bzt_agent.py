@@ -41,6 +41,7 @@ FORBIDDEN_CALL_RE = re.compile(
 ALLOWED_EXTERNAL_CALLS = {
     "maps/_zombiemode_score::set_player_score_hud",
     "maps/_bz_hooks::bz_get_revive_time",
+    "maps/_bz_stations::bz_stations_fit_parts",  # Assemble static art captures with their fittings.
     "maps/_bzt_menu_lab::bzt_menu_lab_open",
     "maps/_bzt_menu_lab::bzt_menu_lab_dvars",
     # #127 Medic cadence check: grant a Class with no Station (set_class), and drain the held reserve (drain_reserve).
@@ -153,7 +154,9 @@ def _engine_doubles():
         if name == "spawn" and args and args[0] == "script_model":
             from tests.waw_sim import FakeEntity
 
-            return True, FakeEntity("script_model", ent_num=90)
+            model = FakeEntity("script_model", ent_num=90)
+            model.set_field("origin", args[1])
+            return True, model
         return False, None
 
     return calls, BuiltinRegistry(functions=functions, methods=methods)
@@ -492,6 +495,26 @@ class TestAgentRuntime(unittest.TestCase):
         self.assertIn(";target2=-40,-250,1/10000/3", self.rt.call(AGENT_MODULE, "bzt_agent_probe_ai"))
         target.set_field("health", 0)
         self.assertIn(";target2=-;", self.rt.call(AGENT_MODULE, "bzt_agent_probe_ai"))
+
+    def test_station_capture_assembles_and_removes_only_its_own_fittings(self) -> None:
+        from tests.waw_sim import GscArray, GscStruct
+
+        self._start()
+        station = GscStruct()
+        station.set_field("id", "perks")
+        station.set_field("model_name", "bz_station_perks_kiosk")
+        self.rt.level.set_field("bz_station_list", GscArray([station]))
+        self._send(1, "s1", "show_model bz_station_perks_kiosk 10 20 1 90")
+        self.assertIn(";count=6", self._event())
+        self.assertEqual([args[0] for name, args in self.calls if name == "setmodel"],
+                         ["bz_station_perks_kiosk", "bz_station_needle", "bz_station_doser", "bz_station_perks_pilot",
+                          "bz_station_motes", "bz_station_motes"])
+        copies = self.rt.level.get_field("bzt_shown_models").to_list()
+        self.assertAlmostEqual(copies[1].get_field("origin")[1], 27.77)
+        self._send(2, "s2", "show_model clear")
+        self.assertIn(";removed=6", self._event())
+        self.assertTrue(all(obj.deleted for obj in copies))
+        self.assertIs(self.rt.level.get_field("bz_station_list")[0], station)
 
     def test_show_model_places_only_mod_models_and_clears_them(self) -> None:
         self._start()

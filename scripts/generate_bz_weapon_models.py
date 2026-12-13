@@ -106,6 +106,15 @@ CUSTOM_STATION_XMODELS: tuple[str, ...] = (
     "bz_station_pap_kiosk",
 )
 
+# Sample each Station's existing glass between the panel markings. UVs run
+# across the width of the pilot, then around its two luminous facets.
+_PILOT_GLASS = {
+    "perks": (0.85, 0.30, 0.90, 0.72),
+    "class": (0.235, 0.299, 0.265, 0.321),
+    "arsenal": (0.490, 0.48, 0.510, 0.52),
+    "pap": (0.12, 0.43, 0.38, 0.57),
+}
+
 ALL_CUSTOM_XMODELS: tuple[str, ...] = (
     "viewmodel_bz_acid_sprayer",
     "world_bz_acid_sprayer",
@@ -127,6 +136,13 @@ ALL_CUSTOM_XMODELS: tuple[str, ...] = (
     "bz_station_arsenal_kiosk",
     "bz_station_pap_kiosk",
     "bz_station_pap_roller",
+    "bz_station_needle",
+    "bz_station_doser",
+    "bz_station_plotter",
+    "bz_station_crank",
+    "bz_station_float",
+    "bz_station_motes",
+    *(f"bz_station_{kind}_pilot" for kind in _PILOT_GLASS),
     # Wave 2 (NSV-W2, Sheet 09 — 7 XMODELs, +3 weapons, 0 FX)
     "viewmodel_bz_pap_cluster",
     "world_bz_pap_cluster",
@@ -619,6 +635,7 @@ class MeshBuilder:
         bone_idx: int = 0,
         rot_xyz: Vec3 = (0.0, 0.0, 0.0),
         uv_scale: float = 0.08,
+        omit_back: bool = False,
     ) -> None:
         hx, hy, hz = size[0] * 0.5, size[1] * 0.5, size[2] * 0.5
         corners_local = [
@@ -651,6 +668,8 @@ class MeshBuilder:
             (1, 2, 6, 5),  # +X
         )
         for a, b, c, d in quads:
+            if omit_back and (a, b, c, d) == (0, 4, 7, 3):
+                continue
             self.add_quad(mat_name, pts[a], pts[b], pts[c], pts[d], bone_idx=bone_idx, uv_scale=uv_scale)
 
     def add_tapered_prism(
@@ -2788,7 +2807,8 @@ def build_station_kiosk(name: str, kind: str) -> MeshBuilder:
             m.add_quad_uv(glow, p_bl, p_br, p_tr, p_tl, (u0, 0.92), (u1, 0.92), (u1, 0.08), (u0, 0.08))
         # 3 slender steel-caged emerald serum ampoules (recessed vertical slits clear of collars, ZERO ring clipping!)
         for tube, ty in enumerate((-5.6, 0.0, 5.6)):
-            m.add_tapered_prism(frame, (7.7, ty, 27.0), (7.7, ty, 54.0), 1.65, 1.65, sides=8, bone_idx=0)
+            m.add_tapered_prism(frame, (7.7, ty, 27.0), (7.7, ty, 54.0), 1.65, 1.65, sides=8,
+                                cap_start=False, cap_end=False)  # buried inside the end collars
             # Each chamber has its own fill line and inspection scale.
             center = (tube + 0.5) / 4
             u0, u1 = center - _SERUM_HALF_WIDTH, center + _SERUM_HALF_WIDTH
@@ -2812,7 +2832,9 @@ def build_station_kiosk(name: str, kind: str) -> MeshBuilder:
             add_aabb(frame, -10.3, -11.8, z, 7.3, 11.8, z + 1.1)
         # Strainer slots and a spindle joining the tap to its crossbar.
         for y in (-4, -2, 0, 2, 4):
-            add_aabb(frame, 10.0, y - 0.28, 13.35, 11.7, y + 0.28, 13.49)
+            # Flush dark slots in the brass grate.
+            m.add_quad(frame, (10.0, y - 0.28, 13.47), (11.7, y - 0.28, 13.47),
+                       (11.7, y + 0.28, 13.47), (10.0, y + 0.28, 13.47))
         m.add_tapered_prism(brass, (10.7, 0, 21.5), (10.7, 0, 22.65), 0.42, 0.33, sides=8)
         # Genuine recessed cast-iron drip catch basin (4 rim walls + recessed floor) + protruding curved brass gooseneck tap! (O13)
         add_aabb(frame, 9.4, -7.2, 11.4, 12.6, 7.2, 13.0, bevel=0.25)        # basin floor
@@ -2838,7 +2860,7 @@ def build_station_kiosk(name: str, kind: str) -> MeshBuilder:
                               bevel=0.4, rot_xyz=(side * 22, 0, 0))
         m.gauge(7.24, 0, 24, 3.75, brass)
         # Circular stamped "935" plinth medallion on lower front pedestal (outward +X CCW: -Y -> +Y)!
-        m.add_tapered_prism(frame, (6.8, 0.0, 13.5), (7.8, 0.0, 13.5), 4.2, 4.2, sides=10, bone_idx=0)
+        m.add_tapered_prism(frame, (6.8, 0.0, 13.5), (7.8, 0.0, 13.5), 4.2, 4.2, sides=9, cap_start=False)
         m.add_quad_uv(
             plate935,
             (7.86, -3.2, 10.6),
@@ -2871,7 +2893,7 @@ def build_station_kiosk(name: str, kind: str) -> MeshBuilder:
         # Tactile brass rotary dials & toggle switches mounted on left/right control cheeks & lower rail!
         for dy in (-12.8, +12.8):
             for rx_off, rz_off in ((-3.5, 40.8), (1.0, 39.2), (5.5, 37.6)):
-                m.add_tapered_prism(brass, (rx_off, dy, rz_off - 0.3), (rx_off + 0.5, dy, rz_off + 0.9), 0.95, 0.82, sides=8, bone_idx=0)
+                m.add_tapered_prism(brass, (rx_off, dy, rz_off - 0.3), (rx_off + 0.5, dy, rz_off + 0.9), 0.95, 0.82, sides=8, cap_start=False)
         for dy in (-6.0, 0.0, +6.0):
             m.add_tapered_prism(brass, (9.6, dy, 35.8), (10.8, dy, 36.4), 0.72, 0.62, sides=6, bone_idx=0)
         # Slender curved open rear steel fork yoke holding pointed heraldic "935" shield crest (peaking cleanly at z=58.0u!)
@@ -2925,7 +2947,7 @@ def build_station_kiosk(name: str, kind: str) -> MeshBuilder:
                 m.add_tapered_prism(brass, (12.6, dy - 3.4, dz), (12.6, dy + 3.4, dz), 0.38, 0.38,
                                     sides=5, cap_start=False, cap_end=False)
                 for y in (dy - 3.4, dy + 3.4):
-                    m.add_box(brass, (12.45, y, dz), (0.88, 0.74, 0.90))
+                    m.add_box(brass, (12.45, y, dz), (0.88, 0.74, 0.90), omit_back=True)
         m.service_doors(-0.8, 25.6, 17.2, 19.6, 20.8)
         for side in (-1, 1):
             y = side * 25
@@ -2933,14 +2955,13 @@ def build_station_kiosk(name: str, kind: str) -> MeshBuilder:
         # Thick dark forged-iron armored benchtop slab (z=30.2..33.0) with lighter steel front edge trim!
         add_aabb(iron, -13.8, -26.8, 30.2, 13.8, 26.8, 33.0, bevel=0.40)
         # BOLD sculpted heavy machinist's bench vise on PLAYER'S FRONT-LEFT (y = -22..-12, high-contrast steel jaw plates!)
-        m.add_tapered_prism(frame, (8.8, -17.2, 32.9), (8.8, -17.2, 34.8), 4.2, 3.6, sides=8, bone_idx=0)
+        m.add_tapered_prism(frame, (8.8, -17.2, 32.9), (8.8, -17.2, 34.8), 4.2, 3.6, sides=8, cap_start=False)
         add_aabb(frame, 5.4, -20.8, 34.6, 9.6, -13.6, 40.4, bevel=0.40)        # tall rear fixed jaw + anvil deck
         add_aabb(iron, 9.4, -20.6, 38.2, 10.2, -13.8, 40.2)                   # contrasting machined jaw face
         add_aabb(frame, 11.4, -20.8, 34.6, 15.2, -13.6, 40.2, bevel=0.40)     # tall sliding front jaw
         add_aabb(iron, 10.8, -20.6, 38.2, 11.6, -13.8, 40.0)                  # contrasting front jaw face
         add_aabb(iron, 8.6, -19.0, 34.6, 12.2, -15.4, 37.2)                   # forged slide beam
-        m.add_tapered_prism(brass, (15.0, -17.2, 36.8), (16.98, -17.2, 36.8), 0.72, 0.72, sides=6, bone_idx=0)
-        m.add_tapered_prism(brass, (16.6, -22.2, 36.8), (16.6, -12.2, 36.8), 0.36, 0.36, sides=6, bone_idx=0)
+        m.add_tapered_prism(brass, (15.0, -17.2, 36.8), (16.98, -17.2, 36.8), 0.72, 0.72, sides=6, cap_start=False)
         # Rear armored tool wall + single [0,1]-mapped warm dark-amber perforated pegboard panel (outward +X CCW: -Y -> +Y!)
         add_aabb(frame, -13.6, -26.2, 33.0, -5.6, 26.2, 57.5, bevel=0.4)
         m.add_quad_uv(
@@ -3009,9 +3030,10 @@ def build_station_kiosk(name: str, kind: str) -> MeshBuilder:
         for y in (-13.5, 13.5):
             add_aabb(frame, 12.8, y - 0.85, 6.8, 14.0, y + 0.85, 19.0, bevel=0.28)
         # Fixed axles under the animated sleeves. The rotating mesh has
-        # its pivot at each axle centre (see bz_stations_fit_roller).
+        # its pivot at each axle centre. Ends sit inside the shoulders.
         for rz in (26.2, 38.4):
-            m.add_tapered_prism(iron, (8.6, -10.8, rz), (8.6, +10.8, rz), 2.95, 2.95, sides=12)
+            m.add_tapered_prism(iron, (8.6, -11.1, rz), (8.6, +11.1, rz), 2.95, 2.95,
+                                sides=12, cap_start=False, cap_end=False)
         # ONE narrow, deep-recessed moody horizontal violet plasma slit between the rollers (outward +X CCW: -Y -> +Y!)
         m.add_quad_uv(
             glow,
@@ -3034,7 +3056,7 @@ def build_station_kiosk(name: str, kind: str) -> MeshBuilder:
                           (13.72, right, high), (13.72, left, high),
                           (u0, v0), (u1, v0), (u1, v1), (u0, v1))
         # DETACHED asymmetric PLAYER'S-RIGHT (+Y) exhaust flue rising 10.4u proud to exact 68.0u H w/ clean air gap outside crown (total W <= 40.6u! F31)
-        m.add_tapered_prism(iron, (-2.2, +20.1, 22.0), (-2.2, +20.1, 67.6), 1.65, 1.50, sides=8, bone_idx=0)
+        m.add_tapered_prism(iron, (-2.2, +20.1, 22.0), (-2.2, +20.1, 67.6), 1.65, 1.50, sides=8, cap_end=False)
         m.add_tapered_prism(frame, (-2.2, +20.1, 65.0), (-2.2, +20.1, 68.0), 1.85, 1.75, sides=8, bone_idx=0)
         for bz in (28.0, 50.0):
             add_aabb(frame, -3.8, 17.2, bz - 1.3, -0.4, 20.3, bz + 1.3)
@@ -3071,6 +3093,95 @@ def _pack_press_glass(m: MeshBuilder, glow: str) -> None:
     for i, face in enumerate(m.faces):
         if m.materials[face.mat_idx] == glow:
             _remap_faces_to_atlas(m, i, i + 1, glow, 0.025, 0.475)
+
+
+def build_station_motes() -> MeshBuilder:
+    """Four dust flakes in the spill of the sight glasses. Two instances drift independently."""
+    m = MeshBuilder("bz_station_motes", BONES_RIGID, model_type="rigid")
+    # Tiny tetrahedra stay visible edge-on. Sample different tones of the
+    # existing glass so each flake picks up a glint as the cluster rolls.
+    for x, y, z, r in ((0, -3.8, 2.7, 0.110), (1, -0.6, -4.4, 0.080),
+                       (-1, 2.4, 5.6, 0.093), (0.5, 4.5, -1.3, 0.125)):
+        verts = [m.add_vert((x + a * r, y + b * r, z + c * r), 0)
+                 for a, b, c in ((1, 1, 1), (1, -1, -1), (-1, 1, -1), (-1, -1, 1))]
+        for a, b, c, u in ((0, 1, 2, 0.784), (0, 3, 1, 0.816),
+                           (0, 2, 3, 0.799), (1, 3, 2, 0.862)):
+            m.add_tri("mtl_bz_kiosk_perks_glow", verts[a], verts[b], verts[c],
+                      (u, 0.51), (u + 0.004, 0.51), (u, 0.53))
+    return m
+
+
+def build_station_pilot(kind: str) -> MeshBuilder:
+    """Horizontal drum lamp. Two facets of glass roll into view above a steel back."""
+    m = _FieldMesh(f"bz_station_{kind}_pilot", "mtl_bz_kiosk_frame")
+    m.add_tapered_prism(m.metal, (-3.8, 0, 0), (3.8, 0, 0), 0.90, 0.90,
+                        sides=8, uv_v_repeat=1.0)
+    left, top, right, bottom = _PILOT_GLASS[kind]
+    glass = m.mat(f"mtl_bz_kiosk_{kind}_glow")
+    # +Y across the cabinet, so local -Y is the front. At zero roll the
+    # illuminated quadrant faces up. A positive roll uncovers it gradually.
+    for index in range(2, 6):
+        face = m.faces[index]
+        uv = [(left + (right - left) * v, top + (bottom - top) * (8 * u - 1) / 2)
+              for u, v in (face.uv0, face.uv1, face.uv2)]
+        m.faces[index] = replace(face, mat_idx=glass, uv0=uv[0], uv1=uv[1], uv2=uv[2])
+    m.finish_metal()
+    return m
+
+
+def build_station_needle() -> MeshBuilder:
+    """Counterweighted hand, with its spindle at local zero and its tip at twelve."""
+    m = _FieldMesh("bz_station_needle", "mtl_bz_kiosk_frame")
+    m.add_extruded_yz_profile(m.metal, 0.08, 0.26,
+                              [(0, -1.02), (0.34, -0.12), (0, 2.87), (-0.34, -0.12)])
+    m.finish_metal()
+    return m
+
+
+def build_station_doser() -> MeshBuilder:
+    """Three synchronized brass slides ride the rails flanking the ampoules."""
+    m = MeshBuilder("bz_station_doser", BONES_RIGID, model_type="rigid")
+    for y in (-5.6, 0, 5.6):
+        m.add_box("mtl_bz_kiosk_brass", (0, y, 0), (0.56, 2.72, 1.28))
+    return m
+
+
+def build_station_plotter() -> MeshBuilder:
+    """Straightedge with a steel carriage on each raised end of the map glass."""
+    m = _FieldMesh("bz_station_plotter", "mtl_bz_kiosk_frame")
+    m.add_box("mtl_bz_kiosk_brass", (0, 0, 0), (15.6, 0.56, 0.42), rot_xyz=(0, 20, 0))
+    for x in (-7.8, 7.8):
+        m.add_box(m.metal, rot_y((x, 0, 0), 20), (1.16, 1.62, 0.82), rot_xyz=(0, 20, 0))
+    m.finish_metal()
+    return m
+
+
+def build_station_crank() -> MeshBuilder:
+    """Vise tommy bar about its screw axis, with amber enamel stops."""
+    m = MeshBuilder("bz_station_crank", BONES_RIGID, model_type="rigid")
+    brass = "mtl_bz_kiosk_brass"
+    m.add_tapered_prism(brass, (0, -4.55, 0), (0, 4.55, 0), 0.36, 0.36,
+                        sides=6, cap_start=False, cap_end=False)
+    first_stop = len(m.faces)
+    for side in (-1, 1):
+        m.add_tapered_prism("mtl_bz_kiosk_arsenal_glow", (0, side * 4.44, 0), (0, side * 5.4, 0),
+                            0.7, 1.04, sides=4, cap_start=False, angle_offset_deg=45,
+                            scale_y=0.5, uv_v_repeat=1)
+    # Sample between the pegboard holes. The flattened heads clear the
+    # cabinet's 17u front limit even when the handle is vertical.
+    for i in range(first_stop, len(m.faces)):
+        face = m.faces[i]
+        uv = [(0.49 + u * 0.02, 0.48 + v * 0.04) for u, v in (face.uv0, face.uv1, face.uv2)]
+        m.faces[i] = replace(face, uv0=uv[0], uv1=uv[1], uv2=uv[2])
+    return m
+
+
+def build_station_float() -> MeshBuilder:
+    """Dark sight-glass band between the upper two fixed ferrules."""
+    m = MeshBuilder("bz_station_float", BONES_RIGID, model_type="rigid")
+    m.add_tapered_prism("mtl_bz_kiosk_iron", (0, 0, -0.78), (0, 0, 0.78),
+                        1.52, 1.52, sides=8, cap_start=False, cap_end=False)
+    return m
 
 
 def build_press_roller() -> MeshBuilder:
@@ -3800,7 +3911,7 @@ def _field_surface(u: float, v: float, a: float, b: float, wear: float, grain: f
         return color, height, gloss
 
     if u >= 0.5:
-        # Porcelain dial, red sector, black sweep hand and blued bezel.
+        # Porcelain dial, red sector and blued bezel. The hand pivots in front of the dial.
         dx, dy = x - 0.5, y - 0.5
         radius = math.hypot(dx, dy)
         angle = math.atan2(dx, -dy)
@@ -3818,7 +3929,7 @@ def _field_surface(u: float, v: float, a: float, b: float, wear: float, grain: f
                 color = (30, 28, 25)
         if y > 0.59 and _sample_935_stencil_alpha((x - 0.29) / 0.42, (y - 0.56) / 0.28, pixel * 4) > 0.5:
             color = (62, 55, 41)
-        if _sd_seg(x, y, 0.43, 0.60, 0.70, 0.208) < 0.017 or radius < 0.057:
+        if radius < 0.057:
             color = (34, 28, 23) if radius > 0.024 else (159, 120, 67)
         return color, 0.36, 0.27
 
@@ -3837,6 +3948,15 @@ def _field_surface(u: float, v: float, a: float, b: float, wear: float, grain: f
     if edge < 0.066 + 0.023 * chip:
         val = 103 + 55 * chip
         return (val, val * 1.02, val * 1.04), 0.68, 1.14
+    # Oxide collects below the upper screw heads. Feather the stain into
+    # the casting and break up the streak with the same grain as the relief.
+    if 0.125 < y < 0.66:
+        run = (y - 0.125) / (0.52 if x < 0.5 else 0.34)
+        offset = abs(screw_x + 0.016 * (b - 0.5) + 0.004 * math.sin(37 * y))
+        stain = clamp01(1 - run) * clamp01(1 - offset / 0.044) * (0.52 + 0.46 * chip)
+        if stain > 0:
+            rust = (119 + 42 * dirt, 53 + 24 * dirt, 24 + 12 * dirt)
+            return tuple(c + (r - c) * stain for c, r in zip(color, rust)), height - stain * 0.085, gloss * (1 - 0.74 * stain)
     if v >= 0.5:
         shade = (0.76 + 0.24 * clamp01((edge - 0.07) * 8)) * (0.91 + 0.18 * y)
         return tuple(c * shade for c in color), height, gloss
@@ -5217,6 +5337,13 @@ def build_all_meshes() -> list[MeshBuilder]:
         build_station_kiosk("bz_station_arsenal_kiosk", "arsenal"),
         build_station_kiosk("bz_station_pap_kiosk", "pap"),
         build_press_roller(),
+        build_station_needle(),
+        build_station_doser(),
+        build_station_plotter(),
+        build_station_crank(),
+        build_station_float(),
+        build_station_motes(),
+        *(build_station_pilot(kind) for kind in _PILOT_GLASS),
         # Wave 2 (NSV-W2, Sheet 09 — 7 XMODELs)
         build_pap_cluster_grenade("viewmodel_bz_pap_cluster", is_world=False),
         build_pap_cluster_grenade("world_bz_pap_cluster", is_world=True),

@@ -7,7 +7,8 @@ tail), while the RIFF body itself is whole. The retail ``main/iw_*.iwd`` show wh
 streams: every wav a streamed alias names is MS-ADPCM or PCM in a ``WAVE`` form (their 90 WMA files in
 an ``XWMA`` form are all loaded or unreferenced). Each ends exactly at its RIFF length (the only
 exceptions are padded to a 2,048-byte multiple), its chunks end exactly at the RIFF end, and its
-``data`` chunk is a whole number of blocks.
+``data`` chunk is a whole number of blocks. The engine also requires a PRIV descriptor
+before the sample data, even for uncompressed mono PCM.
 
 Pure logic: the build trims a staged wav to its RIFF length (``trim_to_riff_length``) and the
 pre-link audit fails on any staged streamed wav with a ``streamed_wav_problems`` finding.
@@ -60,6 +61,7 @@ def streamed_wav_problems(data: bytes) -> list[str]:
     pos = 12
     fmt_tag = block_align = channels = None
     data_len = None
+    has_descriptor = False
     while pos + 8 <= end:
         chunk_id = data[pos:pos + 4]
         size = struct.unpack_from("<I", data, pos + 4)[0]
@@ -73,7 +75,11 @@ def streamed_wav_problems(data: bytes) -> list[str]:
             else:
                 fmt_tag, channels = struct.unpack_from("<HH", data, body)
                 block_align = struct.unpack_from("<H", data, body + 12)[0]
+        elif chunk_id == b"PRIV" and size:
+            has_descriptor = True
         elif chunk_id == b"data":
+            if not has_descriptor:
+                problems.append("missing PRIV chunk before data")
             data_len = size
         pos = body + size + (size & 1)
     else:

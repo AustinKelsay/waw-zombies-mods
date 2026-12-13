@@ -1,0 +1,10 @@
+name,file,platform,sequence,vol_min,vol_max,dist_min,dist_max,limit_count,limit_type,entity_limit_count,entity_limit_type,bus,volume_min_falloff_curve,volumefalloffcurve,reverb_send,dist_reverb_max,reverb_min_falloff_curve,reverb_falloff_curve,pitch_min,pitch_max,randomize_type,spatialized,type,probability,loop,masterslave,loadspec,subtitle,compression,secondaryaliasname,chainaliasname,startdelay,speakermap,lfe percentage,center percentage,envelop_min,envelop_max,envelop percentage,occlusion_level,occlusion_wet_dry,real_delay,distance_lpf,move_type,move_time,min_priority,max_priority,min_priority_threshold,max_priority_threshold,,isbig
+bz_station_perks,bz_stations\perks.wav,,,0.85,0.85,72,420,4,oldest,,,full_vol,,curve3,0.15,520,,curve2,1,1,,3d,streamed,,,,all_sp,,,,,,,,,,,,,,,,,,40,65,0.25,1,,
+bz_station_class,bz_stations\class.wav,,,0.85,0.85,72,420,4,oldest,,,full_vol,,curve3,0.15,520,,curve2,1,1,,3d,streamed,,,,all_sp,,,,,,,,,,,,,,,,,,40,65,0.25,1,,
+bz_station_arsenal,bz_stations\arsenal.wav,,,0.85,0.85,72,420,4,oldest,,,full_vol,,curve3,0.15,520,,curve2,1,1,,3d,streamed,,,,all_sp,,,,,,,,,,,,,,,,,,40,65,0.25,1,,
+bz_station_pap,bz_stations\pap.wav,,,0.85,0.85,72,420,4,oldest,,,full_vol,,curve3,0.15,520,,curve2,1,1,,3d,streamed,,,,all_sp,,,,,,,,,,,,,,,,,,40,65,0.25,1,,
+bz_station_latch,bz_stations\latch.wav,,,0.85,0.85,72,420,4,oldest,,,full_vol,,curve3,0.15,520,,curve2,1,1,,3d,streamed,,,,all_sp,,,,,,,,,,,,,,,,,,40,65,0.25,1,,
+bz_station_draft,bz_stations\draft.wav,,,0.42,0.42,52,280,1,oldest,,,full_vol,,curve3,0.15,520,,curve2,1,1,,3d,streamed,,,,all_sp,,,,,,,,,,,,,,,,,,40,65,0.25,1,,
+bz_station_relay,bz_stations\relay.wav,,,0.42,0.42,52,280,1,oldest,,,full_vol,,curve3,0.15,520,,curve2,1,1,,3d,streamed,,,,all_sp,,,,,,,,,,,,,,,,,,40,65,0.25,1,,
+bz_station_drip,bz_stations\drip.wav,,,0.42,0.42,52,280,1,oldest,,,full_vol,,curve3,0.15,520,,curve2,1,1,,3d,streamed,,,,all_sp,,,,,,,,,,,,,,,,,,40,65,0.25,1,,
+bz_station_turbine,bz_stations\turbine.wav,,,0.42,0.42,52,280,1,oldest,,,full_vol,,curve3,0.15,520,,curve2,1,1,,3d,streamed,,,,all_sp,,,,,,,,,,,,,,,,,,40,65,0.25,1,,

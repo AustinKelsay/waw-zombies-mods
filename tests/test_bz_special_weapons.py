@@ -270,7 +270,6 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
         )
 
         # Reset positions & upgrade to PaP War Club -> radius expands to 168, heavy damage = 2500, wider arc & stronger knockback (152u)
-        gsc.played_sounds_at_pos.clear()
         gsc.earthquakes.clear()
         gsc.played_fx.clear()
         z_primary.set_pos(48.0, 0.0, 0.0)
@@ -290,6 +289,7 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
         self.assertTrue(
             _buy_brawler(gsc, p1, 2)
         )
+        gsc.played_sounds_at_pos.clear()  # Discard the Station cycle from setup.
         gsc.sim_time_ms = 5000
         pap_wc_dmg = gsc.call(
             BZ_HOOKS_MOD,

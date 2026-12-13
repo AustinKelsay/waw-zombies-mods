@@ -235,6 +235,50 @@ class TestCompanionAnimation(unittest.TestCase):
         self.assertEqual(comp.get_field("bz_anim_state"), "idle")
         self.assertTrue(any("COMPANION_ANIM" in ev and "state=idle" in ev for ev in gsc.emitted_events))
 
+    def test_idle_squad_scans_alternate_sides_without_restarting_the_pose(self) -> None:
+        _, gsc, (player,) = _setup()
+        for _ in range(3):
+            _hire(gsc, player)
+        squad = _companions(gsc)
+        self.assertEqual([comp.anim_calls[-1][3] for comp in squad], [0.92, 1.05, 0.84])
+        for slot, (comp, arc) in enumerate(zip(squad, (14, -19, 10))):
+            comp.set_angles(0, 20)
+            start = 2400 + slot * 550
+            pose = list(comp.anim_log)
+            home = comp.get_pos()
+            for now, expected in ((0, 0), (start, 0), (start + 1600, arc), (start + 3200, 0),
+                                  (start + 6300 + slot * 850 + 1600, -arc)):
+                self.assertEqual(self._tick(gsc, comp, "hold", now), "idle")
+                self.assertAlmostEqual(comp.get_field("angles")[1], 20 + expected)
+                self.assertEqual(comp.get_pos(), home)
+            self.assertEqual(comp.anim_log, pose)
+            comp.set_angles(0, 115)
+            self._tick(gsc, comp, "hold", 15000)
+            self.assertAlmostEqual(comp.get_field("angles")[1], 115)
+            self._tick(gsc, comp, "move", 15100)
+            self.assertIs(comp.get_field("bz_watch_start"), UNDEFINED)
+
+    def test_heading_wrap_preserves_scan_and_staging_cancels_it(self) -> None:
+        gsc, _, comp = self._comp()
+        comp.set_angles(0, 355)
+        self._tick(gsc, comp, "hold", 0)
+        self._tick(gsc, comp, "hold", 4000)
+        self.assertAlmostEqual(comp.get_field("angles")[1], 369)
+        comp.set_angles(0, 9)
+        self._tick(gsc, comp, "hold", 5600)
+        self.assertAlmostEqual(comp.get_field("angles")[1], 355)
+        self._tick(gsc, comp, "staged", 6000)
+        self.assertIs(comp.get_field("bz_watch_start"), UNDEFINED)
+
+    def test_no_idle_scan_while_tracking(self) -> None:
+        gsc, _, comp = self._comp()
+        comp.set_angles(0, 80)
+        comp.set_field("bz_target", _zombie("Walker", 50, 0))
+        self._tick(gsc, comp, "hold", 100)
+        self._tick(gsc, comp, "hold", 4100)
+        self.assertEqual(comp.get_field("angles")[1], 80)
+        self.assertIs(comp.get_field("bz_watch_start"), UNDEFINED)
+
     def test_state_transitions_idle_run_fire_aim_idle(self) -> None:
         gsc, _player, comp = self._comp()
         self.assertEqual(self._tick(gsc, comp, "move", 1000), "run")
@@ -274,6 +318,42 @@ class TestCompanionAnimation(unittest.TestCase):
         # A shot taken while following layers the torso shot over the run loop.
         self.assertEqual(comp.anim_log[-3:], ["%pb_combatrun_forward_loop_rifles", "%bz_companion_torso", "%pt_stand_shoot_ads"])
         self.assertEqual(comp.method_log.count("setanimknobrestart"), 3)
+
+    def test_stride_switches_are_body_relative_and_leave_the_torso_running(self) -> None:
+        gsc, _, comp = self._comp()
+        comp.set_pos(0, 0, 0)
+        comp.set_angles(0, 90)
+        comp.set_field("bz_last_shot_ms", 1000)
+        comp.set_field("bz_reload_until", 4000)
+        for index, (dest, clip, rate) in enumerate((
+            ((-20, 0, 0), "left_loop", 184),
+            ((20, 0, 0), "right_loop", 188),
+            ((0, -20, 0), "back_loop", 184),
+            ((0, 20, 0), "forward_loop_rifles", 181),
+        )):
+            gsc.call(BZ_COMPANIONS_MOD, "bz_companions_stride", comp, GscArray(list(dest)), 200)
+            self.assertEqual(self._tick(gsc, comp, "move", 1200 + index * 100), "run")
+            expected = "pb_combatrun_" + clip
+            self.assertEqual(comp.get_field("bz_leg_name"), expected)
+            self.assertTrue(any("state=run;anim=" + expected in event for event in gsc.emitted_events))
+            calls = [args for args in comp.anim_calls if str(args[0]) == "%" + expected]
+            self.assertEqual(len(calls), 1)
+            self.assertAlmostEqual(calls[0][2], 0.10)
+            self.assertAlmostEqual(calls[0][3], 200 / rate)
+        self.assertEqual(comp.anim_log.count("%pt_reload_stand_rifle"), 1)
+        self._tick(gsc, comp, "hold", 5000)
+        self.assertEqual(comp.anim_calls[-1][2], 0.30)
+
+    def test_near_diagonal_motion_stays_on_previous_axis_until_clear(self) -> None:
+        gsc, _, comp = self._comp()
+        comp.set_pos(0, 0, 0)
+        comp.set_angles(0, 0)
+        for y, expected in ((8, "run"), (11, "run"), (14, "run_left"), (9, "run_left"), (7, "run")):
+            gsc.call(BZ_COMPANIONS_MOD, "bz_companions_stride", comp, GscArray([10, y, 0]), 200)
+            self.assertEqual(comp.get_field("bz_stride"), expected)
+        comp.set_angles(0, 350)
+        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_turn_follow", comp, GscArray([10, 0, 0]), 0.1)
+        self.assertAlmostEqual(comp.get_field("angles")[1], 0)
 
     def test_run_stride_changes_with_catchup_without_restarting_the_torso(self) -> None:
         gsc, player, comp = self._comp()
@@ -379,8 +459,13 @@ class TestCompanionFollow(unittest.TestCase):
         self.assertEqual(results[-1], "move")
         self.assertGreater(comp.get_pos()[0], 0)
         self.assertGreater(comp.get_field("angles")[1], 90)
+        self.assertEqual(comp.get_field("bz_stride"), "run_right")
+        initial = comp.get_field("angles")[1]
         gsc.sim_time_ms += 3000
         self.assertEqual(self._walk(gsc, player, comp, [200])[-1], "move")
+        self.assertAlmostEqual(comp.get_field("angles")[1], initial - 36)
+        self._walk(gsc, player, comp, [240, 280])
+        self.assertEqual(comp.get_field("bz_stride"), "run")
         self.assertEqual(comp.get_field("angles")[1], 0)
 
     def test_owner_teleport_warps_companion_behind_owner(self) -> None:
@@ -435,6 +520,21 @@ class TestCompanionFollow(unittest.TestCase):
             gsc.call(BZ_COMPANIONS_MOD, "bz_companions_sample_owner", player)
             results.append(gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_follow", comp, 0.1))
         self.assertEqual(results.count("warp"), 1, results)
+
+    def test_stairs_reject_stray_hits_above_or_below_the_trail(self) -> None:
+        _, gsc, (player,) = _setup()
+        _hire(gsc, player)
+        (comp,) = _companions(gsc)
+        comp.set_pos(0, 0, 0)
+
+        def other_floor(start, end, _hit_chars, _ignore):
+            height = -60 if start[0] < 50 else 36
+            return {"fraction": 0.4, "position": GscArray([start[0], start[1], height])}
+
+        gsc.trace_handler = other_floor
+        self._walk(gsc, player, comp, [40 * i for i in range(1, 10)])
+        self.assertGreater(comp.get_pos()[0], 50)
+        self.assertTrue(all(pos[2] == 0 for pos, _ in comp.move_calls))
 
     def test_follow_steps_are_ground_snapped(self) -> None:
         _, gsc, (player,) = _setup()
@@ -930,7 +1030,8 @@ class TestCompanionWaw17Compliance(unittest.TestCase):
         self.assertIn('#using_animtree( "bz_companion" );', code)
         used = set(re.findall(r"%([A-Za-z_][A-Za-z0-9_]*)", code))
         nodes = {"bz_companion_legs", "bz_companion_torso"}
-        xanims = {"pb_stand_alert", "pb_combatrun_forward_loop_rifles", "pb_stand_ads", "pt_stand_shoot_ads", "pt_reload_stand_rifle"}
+        xanims = {"pb_stand_alert", "pb_combatrun_forward_loop_rifles", "pb_stand_ads", "pt_stand_shoot_ads",
+                  "pt_reload_stand_rifle", "pb_combatrun_left_loop", "pb_combatrun_right_loop", "pb_combatrun_back_loop"}
         self.assertEqual(used, nodes | xanims)
         # Player-body (pb_/pt_) xanims only: AI generic_human anims bend the player-character skeleton.
         self.assertTrue(all(name.startswith(("pb_", "pt_")) for name in xanims))

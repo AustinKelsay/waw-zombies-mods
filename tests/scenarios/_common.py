@@ -136,11 +136,12 @@ def settle(ctx, region: tuple[int, int, int, int] | None = None, *, strict: bool
         return None
 
 
-def open_station(ctx, station: str, *, max_hold_s: float = 4.0, spots: dict[str, StationSpot] | None = None):
+def open_station(ctx, station: str, *, max_hold_s: float = 4.0, spots: dict[str, StationSpot] | None = None,
+                 pitch: int = 0):
     """Teleport in front of ``station`` and hold real F until ``STATION_OPEN|source=ui``."""
     _DRINK_CLOSED.discard(id(ctx))
     spot = (spots or FACTORY_STATIONS)[station]
-    stand_at(ctx, spot)
+    stand_at(ctx, spot, pitch=pitch)
     settle(ctx)
     cursor = ctx.tail.cursor()
     ctx.refocus()
