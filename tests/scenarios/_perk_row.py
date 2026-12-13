@@ -11,6 +11,7 @@ from __future__ import annotations
 import time
 
 import _common as common
+from waw_harness.capture import Image
 
 STOCK = (("juggernog", "specialty_armorvest"), ("speed_cola", "specialty_fastreload"),
          ("double_tap", "specialty_rof"), ("quick_revive", "specialty_quickrevive"))
@@ -57,27 +58,33 @@ def census(ctx, label: str) -> dict[str, str]:
     return probe
 
 
-def slot_images(ctx, label: str, slots: int, look) -> list:
-    """Each perk slot's pixels, looking at ``look`` (teleport x y z yaw pitch): a stable, dark background."""
+def row_image(ctx, label: str, look) -> Image:
+    """Capture all slots in the same frame against a repeatable background."""
     ctx.send("teleport {} {} {} {} {}".format(*look))
     time.sleep(1.0)
     common.settle(ctx)
-    out = []
-    for slot in range(slots):
-        region = common.oracles.perk_icon_slot_region(ctx.window.client_origin, ctx.window.client_size, slot)
-        out.append(common.capture_region_image(ctx, f"slot{slot}_{label}", region))
-    return out
+    return common.capture_region_image(ctx, f"row_{label}", common.perk_lane(ctx, FULL_ROW))
 
 
-def require_slots_stable(ctx, empty: list, control: list) -> None:
-    for slot, (a, b) in enumerate(zip(empty, control)):
-        noise = common.oracles.hud_region_check(a, b, min_changed=SLOT_DRAWN)
+def slot_checks(ctx, before: Image, after: Image) -> list[common.oracles.RegionCheck]:
+    # Keep context in the saved row, but score only the 24x24 virtual icon squares.
+    # At 800x600 a 3px border would add 44% more background to each 30px square.
+    lane = common.perk_lane(ctx, FULL_ROW)
+    checks = []
+    for slot in range(FULL_ROW):
+        rect = common.oracles.perk_icon_slot_region(ctx.window.client_origin, ctx.window.client_size, slot, pad=0)
+        local = common.oracles.to_local(rect, lane)
+        checks.append(common.oracles.hud_region_check(before, after, local, min_changed=SLOT_DRAWN))
+    return checks
+
+
+def require_slots_stable(ctx, empty: Image, control: Image) -> None:
+    for slot, noise in enumerate(slot_checks(ctx, empty, control)):
         ctx.require(f"control_slot{slot}_is_stable", not noise.drawn, str(noise.as_dict()))
 
 
-def require_slots_drawn(ctx, label: str, empty: list, images: list) -> None:
-    for slot, (before, after) in enumerate(zip(empty, images)):
-        drawn = common.oracles.hud_region_check(before, after, min_changed=SLOT_DRAWN)
+def require_slots_drawn(ctx, label: str, empty: Image, full: Image) -> None:
+    for slot, drawn in enumerate(slot_checks(ctx, empty, full)):
         ctx.require(f"{label}_pixels_slot{slot}", drawn.drawn, str(drawn.as_dict()))
 
 
