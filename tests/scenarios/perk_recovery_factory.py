@@ -5,10 +5,9 @@ health cap and keep the entire bought row in place. A final purchase proves that
 Station still works. No scripted damage, fake down or forced grant stands in for a save.
 """
 
-import time
-
 import _common as common
 import _perk_row as row
+from art_capture import game_ms, wait_until_ms
 from solo_down_controls import claw_until
 from waw_harness.scenarios import Scenario
 
@@ -53,6 +52,18 @@ def check_kit(ctx, label, charges, score, owned=KIT):
     return contents["icon_list"]
 
 
+def check_save_hud(ctx, label, charges, protected):
+    expected = "STATUS: 2ND CH[USED]"
+    if charges:
+        expected += f" | QRx{charges}"
+    if protected:
+        expected += " | INVULN"
+    actual = ctx.probe("hud").get("status")
+    common.record(ctx, label + "_status", actual)
+    ctx.capture(label)
+    ctx.require(label + "_status", actual == expected, f"expected {expected!r}, got {actual!r}")
+
+
 def run(ctx):
     with ctx.step("shop"):
         common.arrange_solo(ctx, points=FUNDS)
@@ -60,14 +71,14 @@ def run(ctx):
         for station, button, item, price in CART:
             score = common.buy_from_station(ctx, station, button, item, cost=price, score_before=score)
         baseline = check_kit(ctx, "ready", 2, score)
-        common.stand_at(ctx, common.FACTORY_OPEN_FLOOR, 90)
         ctx.capture("before_saves")
-        ctx.send("freeze_ai 0")
 
     for label, event, charges in (("second_chance", "PERK_SECOND_CHANCE", 2),
                                    ("first_revive", "PERK_QR2_REVIVE", 1),
                                    ("last_revive", "PERK_QR2_REVIVE", 0)):
         with ctx.step(label):
+            common.stand_at(ctx, common.FACTORY_OPEN_FLOOR, 90)
+            ctx.send("freeze_ai 0")
             start = ctx.tail.cursor()
 
             def recovered():
@@ -75,26 +86,29 @@ def run(ctx):
                 return ctx.tail.first_since(start, "BZ_EVENT", event)
 
             saved = claw_until(ctx, recovered, label)
-            ctx.send("invuln 1")
-            ctx.capture(label)
+            at = game_ms(ctx)
+            # The test invuln command clears the real perk timer. Move out of
+            # reach instead, and let the client draw both sides of its expiry.
+            ctx.send("freeze_ai 1")
+            common.stand_at(ctx, common.FACTORY_STATIONS["class"])
             common.record(ctx, label + "_save", saved.raw)
+            wait_until_ms(ctx, at + 500)
+            check_save_hud(ctx, label, charges, protected=True)
             after = check_kit(ctx, label, charges, score)
             ctx.require(label + "_same_icons", after == baseline, after)
-            # Let the save's own protection expire before arranging another lethal hit.
-            time.sleep(int(saved.fields["invuln_sec"]) + 0.5)
+            wait_until_ms(ctx, at + int(saved.fields["invuln_sec"]) * 1000 + 500)
+            check_save_hud(ctx, label + "_expired", charges, protected=False)
             ctx.tail.poll()
             events = [e.event_type for e in ctx.tail.events_since(start, "BZ_EVENT")
                       if e.event_type in ("PERK_SECOND_CHANCE", "PERK_QR2_REVIVE",
                                           "PLAYER_DOWNED", "PERK_DOWN_RESET", "END_GAME")]
             ctx.require(label + "_one_save", events == [event], str(events))
             ctx.require(label + "_no_down", not ctx.tail.dvar_history("player0downs", start), "down counter changed")
+            ctx.send("invuln 1")
 
     with ctx.step("return_to_station"):
-        ctx.send("freeze_ai 1")
-        # A last shove can carry the player a few units after teleport. Require
-        # the real Use, purchase, drink and full icon row even in that case.
         score = common.buy_from_station(ctx, "perks", "btn_perk_lightweight", "lightweight",
-                                        cost=common.LIGHTWEIGHT_COST, score_before=score, tolerance=4)
+                                        cost=common.LIGHTWEIGHT_COST, score_before=score)
         check_kit(ctx, "after_return", 0, score, (*KIT, row.key_for("lightweight")))
         ctx.capture("after_return")
         peak = int(row.census(ctx, "after_return")["peak"])
