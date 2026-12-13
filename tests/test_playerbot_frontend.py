@@ -225,7 +225,8 @@ class RunnerTests(unittest.TestCase):
         window = SimpleNamespace(client_origin=(4, 8), client_size=(1, 1))
         return xin, window, bridge.Bridge(engine.appdata, engine.tail, xin.press, ack_timeout_s=0)
 
-    def capture(self, display, path, *, label, region):
+    def capture(self, display, path, *, label, region, fast_png=False):
+        self.assertFalse(fast_png)
         self.assertEqual(region, (4, 8, 1, 1))
         capture.write_png(capture.Image(1, 1, 3, [b"\x12\x34\x56"]), path)
         return capture.Frame(label, path, "digest", 1.0, 1.2, "fake", "fake", region)
