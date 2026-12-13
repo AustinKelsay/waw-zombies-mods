@@ -8,8 +8,9 @@ the Station and the click buys nothing (2/2 red live on plebdev-ultra).
 A slow boot can finish the handshake before F lands; that run is recorded as not exercised.
 """
 
+import time
+
 import _common as common
-from art_capture import game_ms, wait_until_ms
 from waw_harness.scenarios import Scenario
 
 SCENARIO = Scenario(
@@ -25,6 +26,17 @@ SCENARIO = Scenario(
 
 FUNDS = 20000
 PARITY_DELAY_S = 2.0
+
+
+def wait_past_handshake(ctx, opened, arrived_ms: int) -> None:
+    # F11 cannot reach the bridge behind an open Station. Round 1 starts
+    # later than the parity timer and supplies a passive game timestamp.
+    started = ctx.wait_event("BZ_EVENT", "ROUND_START", since=opened.offset, timeout_s=75.0, round="1")
+    elapsed = int(started.fields["t"]) - arrived_ms
+    common.record(ctx, "arrival_to_round_ms", elapsed)
+    ctx.require("past_parity_delay", elapsed >= int((PARITY_DELAY_S + 1.0) * 1000), started.raw)
+    acks = ctx.tail.events_since(opened.offset, "BZ_EVENT", "BUILD_PARITY_ACK")
+    ctx.require("no_handshake_while_station_open", not acks, acks[0].raw if acks else "")
 
 
 def check_handshake(ctx, opened, purchase, exercised: bool) -> None:
@@ -43,7 +55,7 @@ def run(ctx) -> None:
         ctx.send("invuln 1")
         ctx.send(f"points {FUNDS}")
         spot = common.FACTORY_STATIONS["perks"]
-        ctx.send("teleport {} {} {} {} 0".format(*spot.stand, spot.yaw))
+        arrival = ctx.send("teleport {} {} {} {} 0".format(*spot.stand, spot.yaw))
         ctx.refocus()
         opened = ctx.input.hold_until(
             "f", lambda: (ctx.tail.poll(), ctx.tail.first_since(0, "BZ_EVENT", "STATION_OPEN", station="perks"))[1], max_s=4.0,
@@ -54,11 +66,10 @@ def run(ctx) -> None:
         ctx.evidence.meta["parity_window_exercised"] = exercised
 
     with ctx.step("click_after_the_parity_timer"):
-        wait_until_ms(ctx, game_ms(ctx) + int(1000 * (PARITY_DELAY_S + 1.0)))
-        ctx.tail.poll()
         if exercised:
-            acks = ctx.tail.events_since(opened.offset, "BZ_EVENT", "BUILD_PARITY_ACK")
-            ctx.require("no_handshake_while_station_open", not acks, acks[0].raw if acks else "")
+            wait_past_handshake(ctx, opened, int(arrival.ack.fields["t"]))
+        else:
+            time.sleep(0.6)  # The handshake already finished. Let the Station draw.
         ctx.capture("station_after_parity_timer")
         event = common.click_item(ctx, "perks", "btn_perk_juggernog", "juggernog")
         ctx.require("purchase_ok", event.fields.get("status") == "ok", event.raw)

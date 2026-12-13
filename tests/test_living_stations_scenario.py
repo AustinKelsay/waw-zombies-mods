@@ -22,6 +22,38 @@ from waw_harness.logtail import LogTail  # noqa: E402
 
 
 class TestStationParity(unittest.TestCase):
+    def context(self):
+        ctx = Mock()
+        ctx.tail = LogTail(None)
+        ctx.evidence.steps = []
+
+        def wait(family, name, *, since, timeout_s, **fields):
+            result = ctx.tail.first_since(since, family, name, **fields)
+            self.assertIsNotNone(result, name)
+            return result
+
+        ctx.wait_event.side_effect = wait
+        ctx.require.side_effect = lambda label, ok, detail="": self.assertTrue(ok, label)
+        return ctx
+
+    def test_parity_delay_uses_the_round_clock_without_f11_in_the_open_menu(self):
+        for t, early_ack, failure in ((7950, False, None), (3000, False, "past_parity_delay"),
+                                      (7950, True, "no_handshake_while_station_open")):
+            with self.subTest(t=t, early_ack=early_ack):
+                ctx = self.context()
+                ctx.tail.feed("BZ_EVENT|STATION_OPEN|station=perks;menu=bz_station_perks\n")
+                opened = ctx.tail.first_since(0, "BZ_EVENT", "STATION_OPEN")
+                if early_ack:
+                    ctx.tail.feed("BZ_EVENT|BUILD_PARITY_ACK|match=1\n")
+                ctx.tail.feed(f"BZ_EVENT|ROUND_START|round=1;t={t}\n")
+                if failure:
+                    with self.assertRaisesRegex(AssertionError, failure):
+                        parity.wait_past_handshake(ctx, opened, 1350)
+                else:
+                    parity.wait_past_handshake(ctx, opened, 1350)
+                ctx.send.assert_not_called()
+                ctx.input.press.assert_not_called()
+
     def test_parity_can_finish_inside_the_drink_only_after_the_menu_closes(self):
         opened = "STATION_OPEN|station=perks;menu=bz_station_perks"
         bought = "STATION_PURCHASE|item=juggernog;status=ok;menu=bz_station_perks"
@@ -30,19 +62,11 @@ class TestStationParity(unittest.TestCase):
         drink = "PERK_DRINK|perk=juggernog;result=applied"
 
         def replay(events, exercised=True):
-            ctx = Mock()
-            ctx.tail = LogTail(None)
+            ctx = self.context()
             for event in events:
                 family = "GAUNTLET_EVENT" if event == drink else "BZ_EVENT"
                 ctx.tail.feed(f"{family}|{event}\n")
 
-            def wait(family, name, *, since, timeout_s, **fields):
-                event = ctx.tail.first_since(since, family, name, **fields)
-                self.assertIsNotNone(event, name)
-                return event
-
-            ctx.wait_event.side_effect = wait
-            ctx.require.side_effect = lambda label, ok, detail: self.assertTrue(ok, label)
             parity.check_handshake(ctx, ctx.tail.first_since(0, "BZ_EVENT", "STATION_OPEN"),
                                    ctx.tail.first_since(0, "BZ_EVENT", "STATION_PURCHASE"), exercised)
 
@@ -62,19 +86,11 @@ class TestStationParity(unittest.TestCase):
                 replay(bad)
 
     def test_smoke_follows_a_close_already_delivered_with_the_purchase_without_pausing(self):
-        ctx = Mock()
-        ctx.tail = LogTail(None)
+        ctx = self.context()
         ctx.tail.feed("BZ_EVENT|STATION_CLOSE|menu=bz_station_perks;reason=drink\n")
         ctx.tail.feed("BZ_EVENT|STATION_PURCHASE|item=juggernog;menu=bz_station_perks;status=ok\n")
         bought = ctx.tail.first_since(0, "BZ_EVENT", "STATION_PURCHASE")
 
-        def wait(family, name, *, since, timeout_s, **fields):
-            result = ctx.tail.first_since(since, family, name, **fields)
-            self.assertIsNotNone(result, name)
-            return result
-
-        ctx.wait_event.side_effect = wait
-        ctx.require.side_effect = lambda label, ok, detail="": self.assertTrue(ok, label)
         with patch.object(smoke.time, "sleep"):
             with self.assertRaisesRegex(AssertionError, "STATION_CLOSE"):
                 smoke.follow_purchase(ctx, bought)
