@@ -2684,6 +2684,24 @@ class _FieldMesh(MeshBuilder):
             self.faces[i] = replace(f, uv0=fit(f.uv0), uv1=fit(f.uv1), uv2=fit(f.uv2))
 
 
+# Only the pack uses these UVs. The top half of its steel sheet used to
+# duplicate a cabinet door and dial. Leave padding for the normal-map mips.
+_PACK_DRUM = (0.52, 0.98, 0.025, 0.475)
+_PACK_RAILS = (0.050, 0.154, 0.258)
+
+
+def _pack_rail(m: _FieldMesh, y: float, slot: int) -> None:
+    """Fold a retaining strip into the case. Its four return edges disappear into the steel."""
+    front = [(-3.50, y + dy, z) for dy, z in ((0.46, -5.17), (-0.46, -5.17), (-0.46, 6.40), (0.46, 6.40))]
+    u = _PACK_RAILS[slot]
+    first = len(m.faces)
+    m.add_quad_uv(m.metal, *front, (u - 0.019, 0.475), (u + 0.019, 0.475),
+                  (u + 0.019, 0.025), (u - 0.019, 0.025))
+    m.covered.update((first, first + 1))
+    for a, b in zip(front, front[1:] + front[:1]):
+        m.add_quad(m.metal, b, a, v_add(a, (0.63, 0, 0)), v_add(b, (0.63, 0, 0)))
+
+
 def _pack_hardware_uv(m: _FieldMesh, first: int, last: int, part: str) -> None:
     # The four kick plates are on the kiosk material. On the pack steel
     # the same strip can hold fittings with their own normal and gloss.
@@ -2730,19 +2748,23 @@ def build_companion_rig(name: str = COMPANION_RIG_XMODEL) -> MeshBuilder:
 
     # Main body, slightly chamfered, and the flush spine plate against the back.
     m.add_beveled_box(steel, (0.0, 0.0, 0.6), (6.0, 12.0, 12.8), bevel=0.55, bone_idx=0)
-    m.add_box(steel, (3.25, 0.0, 0.6), (0.5, 10.4, 11.6), bone_idx=0)
+    m.add_box(steel, (3.25, 0.0, 0.6), (0.5, 10.4, 11.6), omit_back=True)
     # Lid: a stepped cap with the 360 deg amber collar ring and the whip antenna on top.
     m.add_beveled_box(steel, (0.0, 0.0, 7.35), (5.2, 10.6, 0.7), bevel=0.25, bone_idx=0)
-    m.add_tapered_prism(amber, (0.0, 0.0, 7.6), (0.0, 0.0, 8.5), 1.35, 1.35, sides=12, cap_start=False)
+    m.add_tapered_prism(amber, (0.0, 0.0, 7.6), (0.0, 0.0, 8.5), 1.50, 1.50, sides=12, cap_start=False)
     # The collar already closes the base of the antenna.
     m.add_tapered_prism(steel, (0.0, 0.0, 8.5), (0.0, 0.0, 9.1), 0.9, 0.55, sides=10, cap_start=False)
     m.add_tapered_prism(steel, (0.0, 0.0, 9.1), (0.0, 0.0, 18.6), 0.16, 0.09, sides=6, cap_start=False, cap_end=False)
     m.add_tapered_prism(steel, (0.0, 0.0, 18.5), (0.0, 0.0, 19.0), 0.26, 0.12, sides=6, bone_idx=0)
-    # Battery drum across the bottom, with end caps.
-    m.add_tapered_prism(steel, (-0.4, -5.6, -6.6), (-0.4, 5.6, -6.6), 1.55, 1.55, sides=10,
-                        cap_start=False, cap_end=False)
+    # Clock the drum seam toward the spine. Both ends disappear under the retaining rings.
+    start = len(m.faces)
+    m.add_tapered_prism(steel, (-0.66, -5.6, -6.6), (-0.66, 5.6, -6.6), 1.55, 1.55, sides=10,
+                        cap_start=False, cap_end=False, angle_offset_deg=180, uv_v_repeat=1.0)
+    u0, u1, v0, v1 = _PACK_DRUM
+    _remap_faces_to_atlas(m, start, len(m.faces), steel, u0, u1, (v0, v1))
+    m.covered.update(range(start, len(m.faces)))
     for y in (-6.1, 5.6):
-        m.add_tapered_prism(steel, (-0.4, y, -6.6), (-0.4, y + 0.5, -6.6), 1.75, 1.75, sides=10,
+        m.add_tapered_prism(steel, (-0.66, y, -6.6), (-0.66, y + 0.5, -6.6), 1.75, 1.75, sides=10,
                             cap_start=y < 0, cap_end=y > 0)
         _pack_hardware_uv(m, len(m.faces) - 10, len(m.faces), "screw")
 
@@ -2763,25 +2785,26 @@ def build_companion_rig(name: str = COMPANION_RIG_XMODEL) -> MeshBuilder:
     plate_last = len(m.faces)
     # Mitre the two strokes at the peak so they read as one raised mark
     # at arm's length. The return edges disappear into the dark plate.
-    for cz in (2.7, -1.2):
+    for cz in (2.96, -1.12):
         edge = [(rear - 0.92, y, cz + dz) for y, dz in (
-            (0, 1.74), (3.42, -0.66), (2.61, -1.80),
-            (0, 0.03), (-2.61, -1.80), (-3.42, -0.66),
+            (0, 1.82), (3.74, -0.50), (2.86, -1.87),
+            (0, -0.10), (-2.86, -1.87), (-3.74, -0.50),
         )]
-        m.add_quad(amber, *edge[:4])
-        m.add_quad(amber, *edge[3:], edge[0])
+        # Both chevron halves share a mitre and the same glass edge profile.
+        m.add_quad_uv(amber, *edge[:4])
+        m.add_quad_uv(amber, *edge[3:], edge[0], (0, 0), (1, 0), (1, 1), (0, 1))
         for a, b in zip(edge, edge[1:] + edge[:1]):
             m.add_quad(amber, b, a, v_add(a, (0.72, 0, 0)), v_add(b, (0.72, 0, 0)))
     # Side flanks (+/-Y): one vertical amber bar each, between two steel vent ribs.
     for side in (-1.0, 1.0):
         y = side * 6.05
-        m.add_box(amber, (-0.3, y, 1.2), (1.65, 0.22, 7.6), bone_idx=0)
-        for dx in (-2.06, 1.46):
+        m.add_box(amber, (-0.3, y, 1.2), (1.94, 0.34, 7.6), bone_idx=0)
+        for dx in (-2.18, 1.58):
             m.add_box(steel, (dx, y, 1.2), (0.5, 0.3, 8.6), bone_idx=0)
 
     # Reinforced side rails and short rain louvres below the side markers.
     for side in (-1, 1):
-        m.add_box(steel, (-3.08, side * 5.05, 0.6), (0.62, 0.88, 11.5))
+        _pack_rail(m, side * 5.10, slot)
         for z in (-4.75, -3.92, -3.09):
             m.add_box(steel, (0, side * 6.04, z), (3.8, 0.35, 0.39), rot_xyz=(-side * 22, 0, 0))
 
@@ -2837,7 +2860,7 @@ def build_companion_rig(name: str = COMPANION_RIG_XMODEL) -> MeshBuilder:
     m.panel("stripe", (-3.05, 4.2, -5.2), (-3.05, -4.2, -5.2),
             (-3.05, -4.2, -4.5), (-3.05, 4.2, -4.5))
     for y in (-3.7, 3.7):
-        m.add_tapered_prism(steel, (-0.4, y - 0.28, -6.6), (-0.4, y + 0.28, -6.6),
+        m.add_tapered_prism(steel, (-0.66, y - 0.28, -6.6), (-0.66, y + 0.28, -6.6),
                             1.69, 1.69, sides=10, cap_start=False, cap_end=False)
     m.finish_metal()
 
@@ -4021,7 +4044,7 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     # Sheet 10 Phase 3 — Companion pack: Panzergrau steel + Workshop Amber (#ffb020) IFF markings
     MaterialSpec("mtl_bz_companion_steel", "model phong", "metal", "field_casting", (76, 84, 92), (112, 120, 130), (50, 54, 58), 165),
     # noFog: the IFF must read at ~500u even in Verrueckt's warm courtyard fog (companion_pack_gates_asylum).
-    MaterialSpec("mtl_bz_companion_iff", "model unlit", "glass", "iff_atlas", (255, 176, 32), (255, 192, 64), fogable=False),
+    MaterialSpec("mtl_bz_companion_iff", "model unlit", "glass", "iff_atlas", (255, 176, 32), (255, 237, 57), fogable=False),
     # ADR-0014 Bonus Points: pale Olivgruen field-scrip paper with dark green intaglio ink. One atlas:
     # u < 0.5 is the note face (border, guilloche bands, "935" medallion), u >= 0.5 the stacked page edges.
     MaterialSpec("mtl_bz_scrip_paper", "model phong", "cloth", "field_scrip", (170, 172, 134), (46, 66, 44), (30, 30, 26), 70),
@@ -4425,6 +4448,39 @@ def _sample_aetzend_alpha(u: float, v: float, pixel_step: float) -> float:
     return clamp01(0.5 - d / max(pixel_step * 8.0, 0.022))
 
 
+def _pack_trim(u: float, v: float, cloud: float, grain: float) -> Vec3:
+    """Punched take-up reel, varnished loop windings and ceramic cell collars."""
+    patina = 0.77 + 0.27 * cloud + 0.12 * grain
+    if v < 0.215:
+        x, y = (u - 0.90) / 0.08, (v - 0.10) / 0.08
+        radius = math.hypot(x, y)
+        angle = (math.atan2(y, x) + math.pi / 6) % (math.pi / 3) - math.pi / 6
+        hole = math.hypot(radius * math.cos(angle) - 0.56, radius * math.sin(angle))
+        if hole < 0.19:
+            return v_scale((26, 19, 15), 0.68 + 0.48 * math.sin(radius * 74) ** 2)
+        if hole < 0.236 or 0.77 < radius < 0.83:
+            return v_scale((171, 122, 69), patina * (1.08 + 0.42 * math.sin(angle)))
+        if radius < 0.35 or radius > 0.91:
+            return v_scale((42, 46, 49), patina)
+        return v_scale((110, 96, 80), patina * (1.04 - 0.38 * y))
+    if v < 0.49:
+        # The top and bottom lugs are insulated. Between them the windings
+        # turn the bend as each mitred length wraps the same section of atlas.
+        t = (u - 0.82) / 0.16
+        if min(t, 1 - t) < 0.056:
+            return v_scale((70, 46, 28), patina)
+        ridge = math.sin(t * math.pi * 9) ** 2
+        return v_scale((157, 92, 48), patina * (0.48 + 0.52 * ridge))
+    # A recessed seal between the two lips of the porcelain insulator.
+    t = (v - 0.54) / 0.17
+    if abs(t - 0.44) < 0.055:
+        return v_scale((63, 40, 23), patina)
+    if t < 0.13 or t > 0.83:
+        return v_scale((129, 100, 61), patina)
+    shade = 0.57 + 0.43 * math.sin((u - 0.82) * math.tau / 0.16) ** 2
+    return v_scale((162, 149, 115), patina * shade)
+
+
 def _relay_plate(x: float, y: float, cloud: float, grain: float) -> Vec3:
     """Pressed blued steel around the markers. Keep the centre dark in fog."""
     edge = min(x, 1 - x, y, 1 - y)
@@ -4449,7 +4505,9 @@ def _relay_plate(x: float, y: float, cloud: float, grain: float) -> Vec3:
                 return 9, 11, 12
             if tooth < 0.48:
                 return v_scale((46, 49, 49), wear)
-    return v_scale((18, 21, 25), wear)
+    # Black enamel is recessed below the pressed rim. Keep a dark gap on
+    # either side of the bright glass even as the plate turns away.
+    return v_scale((7, 9, 12), wear)
 
 
 def _vend_glass(u: float, v: float, cloud: float, tarnish: float) -> tuple[float, float, float]:
@@ -4570,6 +4628,46 @@ def _room_glass(u: float, v: float, cloud: float, tarnish: float) -> tuple[float
         return 23, 31, 34
     blue = (0.73 + 0.36 * cloud) * (1.12 - y)
     return 42 * blue, 140 * blue, 167 * blue
+
+
+def _pack_straps(u: float, v: float, cloud: float, grain: float) -> tuple[Vec3, float, float]:
+    """Blued ribs, oiled leather and steel buckles with matching height and gloss."""
+    patina = 0.76 + 0.26 * cloud + 0.16 * grain
+    if u >= 0.5:
+        # Corrugated battery casing. A black and ivory polarity badge sits on the
+        # middle of the curved surface, between the two actual retaining rings.
+        u0, u1, v0, v1 = _PACK_DRUM
+        x = (u - 0.75) / (u1 - u0)
+        y = (v - 0.25) / (v1 - v0)
+        radius = math.hypot(x, 1.15 * y)
+        if radius < 0.118:
+            if radius > 0.097:
+                return v_scale((154, 126, 79), patina), 0.78, 0.94
+            if max(abs(x), abs(y)) < 0.064 and min(abs(x), abs(y)) < 0.015:
+                return v_scale((190, 170, 119), patina), 0.69, 0.45
+            return (28, 29, 27), 0.60, 0.53
+        if 0.14 < abs(y) < 0.31:
+            ridge = 0.5 - 0.5 * math.cos((abs(y) - 0.14) * 4 * math.tau / 0.17)
+            return v_scale((99, 101, 96), patina * (0.38 + 0.62 * ridge)), 0.22 + 0.46 * ridge, 0.43 + 0.51 * ridge
+        if abs(y) > 0.42:
+            return v_scale((117, 78, 40), patina), 0.60, 0.90
+        return v_scale((58, 63, 65), patina), 0.47, 0.76
+
+    slot = min(range(len(_PACK_RAILS)), key=lambda i: abs(u - _PACK_RAILS[i]))
+    x, y = abs(u - _PACK_RAILS[slot]) / 0.019, (v - 0.025) / 0.45
+    end = min(y, 1 - y)
+    # Roller buckle, rivet and one, two or three pale stitches.
+    if end < 0.18:
+        if end < 0.026 or end > 0.145 or x > 0.69:
+            return v_scale((154, 132, 91), patina), 0.79, 0.93
+        if math.hypot(x, (end - 0.086) * 24) < 0.33:
+            return v_scale((183, 169, 127), patina), 0.86, 0.96
+        return (29, 26, 24), 0.30, 0.41
+    if x < 0.72 and any(abs(y - 0.25 - k * 0.045) < 0.011 for k in range(slot + 1)):
+        return v_scale((192, 175, 134), patina), 0.71, 0.42
+    if 0.63 < x < 0.86 and (y * 30) % 1 < 0.57:
+        return v_scale((140, 100, 69), patina), 0.63, 0.36
+    return v_scale((91, 51, 30), patina * (1 - 0.53 * x ** 2)), 0.51 + 0.10 * grain, 0.36
 
 
 def _pack_hardware(u: float, v: float, cloud: float, grain: float) -> tuple[Vec3, float, float]:
@@ -5163,7 +5261,9 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
             elif style == "vend_glass":
                 br, bg, bb = _vend_glass(u, v, na, nc)
             elif style == "field_casting":
-                if spec.name == "mtl_bz_companion_steel" and u > 0.5 and v > 0.84:
+                if spec.name == "mtl_bz_companion_steel" and v < 0.5:
+                    (br, bg, bb), h, spec_mult = _pack_straps(u, v, na, n_fine)
+                elif spec.name == "mtl_bz_companion_steel" and u > 0.5 and v > 0.84:
                     (br, bg, bb), h, spec_mult = _pack_hardware(u, v, na, n_fine)
                 elif spec.name == "mtl_bz_kiosk_frame" and 344 <= 512 * u < 489 and 380 <= 512 * v < 425:
                     (br, bg, bb), h, spec_mult = _cabinet_marks(u, v, nc)
@@ -5653,27 +5753,15 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                 if u < 0.5:
                     br, bg, bb = spec.base_rgb
                     ar, ag, ab = spec.accent_rgb
-                    mix = clamp01(0.20 + (na - 0.5) * 0.20)
-                    shade = 1.0
+                    # Bright filament inside the amber lens. Keep both outside edges
+                    # at workshop amber so the two bars remain legible through bloom.
+                    edge = min(v, 1 - v)
+                    mix = clamp01((edge - 0.07) * 4.9) * (0.94 + 0.06 * na)
+                    shade = 0.90 + 0.10 * clamp01(edge * 28)
                 elif u > 0.80:
-                    br, bg, bb = 136, 84, 41
-                    shade = 0.78 + 0.29 * na + 0.15 * n_fine
-                    if v < 0.215:
-                        dx, dy = u - 0.90, v - 0.10
-                        r = math.hypot(dx, dy)
-                        angle = math.atan2(dy, dx)
-                        if 0.022 < r < 0.061 and math.cos(5 * angle) > -0.22:
-                            br, bg, bb = 24, 27, 30
-                        elif r < 0.013 or 0.057 < r < 0.066:
-                            br, bg, bb = 178, 144, 90
-                        shade *= 1.0 - 3.7 * dy
-                    elif v < 0.49:
-                        shade *= 0.64 + 0.36 * math.sin(u * 190) ** 2
-                    else:
-                        br, bg, bb = 152, 137, 108
-                        shade *= 0.48 + 0.52 * math.sin((u - 0.82) * math.tau / 0.16) ** 2
-                        if 0.60 < v < 0.62:
-                            br, bg, bb = 67, 40, 27
+                    br, bg, bb = _pack_trim(u, v, na, n_fine)
+                    mix = 0.0
+                    shade = 1.0
                 else:
                     br, bg, bb = _relay_plate((u - 0.56) / 0.205, v, na, n_fine)
                     mix = 0.0

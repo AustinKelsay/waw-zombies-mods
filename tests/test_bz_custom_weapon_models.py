@@ -106,7 +106,7 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
 
     def test_field_castings_keep_fittings_out_of_the_dials_and_service_doors(self) -> None:
         for mesh in bz_models.build_all_meshes():
-            if mesh.name not in (*bz_models.CUSTOM_STATION_XMODELS, "bz_companion_rig"):
+            if mesh.name not in (*bz_models.CUSTOM_STATION_XMODELS, *bz_models.COMPANION_PACKS):
                 continue
             doors, dials = [], []
             for f in mesh.faces:
@@ -115,10 +115,10 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
                 coords = [f.uv0, f.uv1, f.uv2]
                 self.assertTrue(all(0 < u < 1 and 0 < v < 1 for u, v in coords), mesh.name)
                 self.assertEqual(len({(u < 0.5, v < 0.5) for u, v in coords}), 1, mesh.name)
-                if f.uv0[1] < 0.5:
+                if f.uv0[1] < 0.5 and mesh.name not in bz_models.COMPANION_PACKS:
                     (doors if f.uv0[0] < 0.5 else dials).append(f)
             with self.subTest(asset=mesh.name):
-                self.assertEqual(len(doors), 0 if mesh.name == "bz_companion_rig" else 4)
+                self.assertEqual(len(doors), 0 if mesh.name in bz_models.COMPANION_PACKS else 4)
                 for f in doors:
                     self.assertGreater(mesh.verts[f.v0][0][1] * f.n0[1], 0)
                 has_gauge = mesh.name in ("bz_station_perks_kiosk", "bz_station_class_kiosk")
@@ -551,6 +551,48 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
             for other in profiles[:i]:
                 self.assertGreater(len(profile ^ other), 20)
 
+    def test_each_loadout_has_its_own_pair_of_straps_and_a_wrapped_battery(self) -> None:
+        for slot, name in enumerate(bz_models.COMPANION_PACKS):
+            mesh = bz_models.build_companion_rig(name)
+            top = [f for f in mesh.faces if mesh.materials[f.mat_idx].endswith("_steel") and f.uv0[1] < 0.5]
+            rails = [f for f in top if f.uv0[0] < 0.5]
+            drum = [f for f in top if f.uv0[0] > 0.5]
+            self.assertEqual((len(rails), len(drum)), (4, 20))
+            u = bz_models._PACK_RAILS[slot]
+            self.assertTrue(all(abs(x - u) < 0.02 for f in rails for x, y in (f.uv0, f.uv1, f.uv2)))
+            sample = lambda y: bz_models._pack_straps(u, 0.025 + 0.45 * y, 0.5, 0.5)
+            # Each pale registration stitch is raised and less glossy than a buckle.
+            self.assertEqual([sample(0.25 + i * 0.045)[0][1] > 120 for i in range(3)],
+                             [i <= slot for i in range(3)])
+            self.assertGreater(sample(0.25)[1], sample(0.45)[1])
+            self.assertGreater(sample(0.01)[2], sample(0.45)[2])
+            bounds = [p for f in drum for p in (f.uv0, f.uv1, f.uv2)]
+            self.assertEqual(tuple(round(n, 3) for axis in zip(*bounds) for n in (min(axis), max(axis))),
+                             bz_models._PACK_DRUM)
+
+    def test_rear_amber_stays_under_twenty_percent_and_keeps_a_dark_gap(self) -> None:
+        for name in bz_models.COMPANION_PACKS:
+            mesh = bz_models.build_companion_rig(name)
+            strokes = []
+            area = 0
+            for f in mesh.faces:
+                if not mesh.materials[f.mat_idx].endswith("_iff") or f.uv0[0] >= 0.5:
+                    continue
+                if bz_models.v_dot(f.n0, bz_models.COMPANION_RIG_SPINE_FWD) > -0.99:
+                    continue
+                a, b, c = [mesh.verts[i][0] for i in (f.v0, f.v1, f.v2)]
+                if bz_models.v_dot(a, bz_models.COMPANION_RIG_SPINE_FWD) > -11:
+                    continue
+                area += 0.5 * math.hypot(*bz_models.v_cross(bz_models.v_sub(b, a), bz_models.v_sub(c, a)))
+                if bz_models.v_dot(a, bz_models.COMPANION_RIG_SPINE_FWD) < -12.25:
+                    zs = [bz_models.v_dot(p, bz_models.COMPANION_RIG_SPINE_UP) for p in (a, b, c)]
+                    strokes.append((min(zs), max(zs)))
+            self.assertGreater(area, 23)
+            self.assertLessEqual(area, 0.20 * 12 * 14)
+            self.assertEqual(len(strokes), 8)
+            lower, upper = sorted(strokes)[:4], sorted(strokes)[4:]
+            self.assertGreater(min(z for z, _ in upper) - max(z for _, z in lower), 0.30)
+
     def test_pack_hardware_has_lit_surfaces_and_separate_uv_islands(self) -> None:
         # The bottom strip is reserved for the wiring, ribbed sockets and
         # fasteners. The frame sheet uses that same space for four sills.
@@ -595,9 +637,9 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
         for name in bz_models.COMPANION_PACKS:
             pack = bz_models.build_companion_rig(name)
             expected = []
-            for cz in (2.7, -1.2):
-                peak = bz_models._body_to_spine((-3.92, 0, cz + 1.74))
-                inside = bz_models._body_to_spine((-3.92, 0, cz + 0.03))
+            for cz in (2.96, -1.12):
+                peak = bz_models._body_to_spine((-3.92, 0, cz + 1.82))
+                inside = bz_models._body_to_spine((-3.92, 0, cz - 0.10))
                 expected.append({peak, inside})
             for seam in expected:
                 shared = [f for f in pack.faces if pack.materials[f.mat_idx] == "mtl_bz_companion_iff"
