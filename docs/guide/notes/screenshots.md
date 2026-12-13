@@ -51,3 +51,12 @@ The two reload stills use frames 96 and 50 of the Cryo Cannon and Multi-Crossbow
 ## Station glass and Companion markers
 
 The December 12 Station study on Nacht der Untoten refreshed the [Perk Station, Class Altar and press](../img/g/field-refit/) using the same cameras as `art_capture`. The press includes both rollers. The new squad photograph shows the wider side markers and dark backing. The comparison uses the original 800 × 600 frames. The guide applies its usual exposure adjustment. The backpack study in the guide and art book is a Blender render of the updated model.
+
+## Living World II
+
+The [eleven new in-game views](../img/g/living-world-ii/) come from solo sessions on December 13, 2026 at 1920 × 1080. The camera hid the HUD. The guide applies the brightness, contrast and saturation adjustments in CSS.
+
+- Page 6 shows the four Stations on Nacht der Untoten before a purchase. The small insets show the moving parts in Blender.
+- Page 7 shows the fan on Nacht der Untoten and the lamp on Verrückt. Two 60 fps recordings caught the drop in the Shi No Numa collector at frame 182 and the raised valve cap on Der Riese at frame 192. Both counts start at zero.
+- Page 24 shows three hired Companions lined up on Nacht der Untoten. Each wears a different pack. The lower image is a Blender study of those packs.
+- Page 32 shows the same window on a Stamin-Up machine in the Der Riese courtyard before and after using the power switch. Both photos crop the same area of the frame.

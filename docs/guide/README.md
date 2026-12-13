@@ -28,7 +28,7 @@ python3 scripts/build_guide.py --art --previews dist/guide/art-previews  # compa
 | `pages.css` | Per-page layouts |
 | `fonts/` | Bundled web fonts and `fonts.css` (see [Fonts](#fonts)) |
 | `img/g/` | In-game screenshots, brightened (see [Images](#images)). The v0.14.0 folder includes captures and frames from the motion checks. |
-| [Art book](../art/field.html) | Six paintings and three model studies. Both books use the same artwork in [field/](../art/field/). |
+| [Art book](../art/field.html) | Six paintings and seven model studies. Both books use artwork in [field/](../art/field/). |
 | `img/f/` | Concept renders with a faded edge, for full-bleed backgrounds |
 | `img/plates/` | Concept art crops from the North Star sheets in `docs/art/`, plus `menus/` captures |
 | `img/icons/` | The mod's real HUD icons at 256 px |
@@ -41,12 +41,12 @@ python3 scripts/build_guide.py --art --previews dist/guide/art-previews  # compa
 | Pages | Part | Opener headline |
 |---|---|---|
 | 1–4 | Intro: cover, briefing, contents and glossary, the four modes | |
-| 5–14 | I · Enhanced Mode: Stations, Classes, Perks, Apex Perks, Pack-a-Punch, Bonus Points, Pack Leader, Elite zombies (two pages) | "Gear up." |
-| 15–21 | II · The Arsenal: the six weapons, a page per pair, War Club, melee slot, Mystery Box | "New hardware." |
-| 22–24 | III · Squad and Movement: Companions, movement | "Bring backup." |
-| 25–32 | IV · The Zombie Gauntlet: how a Run works, Directives, Bounties and Requisitions, Boons, what you keep, Roguelite, Perk Machine signs | "One run. Four maps." |
-| 33–38 | V · The Workshop: art direction, motion, under the hood, timeline, what's cooking | "Built fast. Still cooking." |
-| 39 | Back cover: install and get started | |
+| 5–15 | I · Enhanced Mode: Stations, Room sounds, Classes, Perks, Apex Perks, Pack-a-Punch, Bonus Points, Pack Leader, Elite zombies (two pages) | "Gear up." |
+| 16–22 | II · The Arsenal: the six weapons, a page per pair, War Club, melee slot, Mystery Box | "New hardware." |
+| 23–25 | III · Squad and Movement: Companions, movement | "Bring backup." |
+| 26–33 | IV · The Zombie Gauntlet: how a Run works, Directives, Bounties and Requisitions, Boons, what you keep, Roguelite, Perk Machine signs | "One run. Four maps." |
+| 34–39 | V · The Workshop: art direction, motion, under the hood, timeline, what's cooking | "Built fast. Still cooking." |
+| 40 | Back cover: install and get started | |
 
 A small script at the end of `guide.html` fills in the page numbers, so you never edit them by hand:
 - every page's folio number (`NN / total`);
@@ -82,14 +82,14 @@ Do this in the release PR, before tagging:
 
 ## Images
 
-- **In-game screenshots** in `img/g/` are 1280×720 JPEGs from the mod's own test runs and earlier release guides, named `<build>-<nnn>.jpg` or `<build>/<capture>.jpg`. For video stills the number after the hyphen is the zero-based frame at 30 fps. See [capture notes](notes/screenshots.md). Before adding a capture, brighten it the same way (CSS brightness 1.22, contrast 1.07, saturation 1.05, JPEG quality 90):
+- **In-game screenshots** in `img/g/` are JPEGs from the mod's own test runs and earlier release guides, named `<build>-<nnn>.jpg` or `<build>/<capture>.jpg`. Most are 1280×720. For video stills the number after the hyphen is the zero-based frame at 30 fps. See [capture notes](notes/screenshots.md). Before adding a capture, brighten it the same way (CSS brightness 1.22, contrast 1.07, saturation 1.05, JPEG quality 90):
 
   ```sh
   magick in.png -evaluate multiply 1.22 -function polynomial 1.07,-0.035 -modulate 100,105 -quality 90 img/g/<build>-<nnn>.jpg
   ```
 
   Crop out debug text and the build string. Don't use captures that show retired content.
-- **Concept art** comes from the North Star sheets in `docs/art/`. Use the shared paintings and transparent model studies directly. Frame each view with CSS. See [the art book notes](../art/README.md#field-paintings-and-model-studies) for the render command.
+- **Concept art** includes the North Star sheets, paintings, transparent cutouts and assembled model renders. Frame each view with CSS. See [the art book notes](../art/README.md#field-paintings-and-model-studies) for the source of each type of study.
 - **HUD icons:** after adding or changing a HUD icon in the mod, run `python3 docs/guide/tools/render_hud_icons.py`.
 
 ## Fonts

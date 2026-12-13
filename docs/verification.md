@@ -530,7 +530,7 @@ Every playthrough boots with `+map` (never `+devmap`), arranges through the agen
 | `world_state_revisit_prototype` / `_asylum` / `_sumpf` / `_factory` (nightly) | `#128` | Boots the map as Cycle 1 Stage 4 of a Run in progress with `gauntlet_test_next_cycle_order` starting Cycle 2 on the same map (two loads, not a whole Cycle). Opens doors, debris and power by real held F, clears the Stage, then on the revisit: `WORLD_STATE_REPLAY` before `PREP_PHASE_START`, exactly the same blockers open, the control still closed, power restored, score equal to `POINTS_SAVED`, no zombie yet. Debris, double-door and Verrückt switch stands are searched around the trigger and need a first rig run. |
 | `world_state_wipe_clears` (nightly) | `#128` | Seeds `gauntlet_world_state`, checks the replay on a Cycle 2 Der Riese, then a forced Team Wipe leaves the ledger empty. |
 | `roguelite_machines_prototype` / `_asylum` / `_sumpf` / `_factory` (nightly) | Gauntlet Roguelite | Boots the map as its Cycle 1 Stage with `gauntlet_roguelite 1`. No `STATION_SPAWN|station=perks`, the other Stations spawn; `ROGUELITE_PERKS` names 3 distinct perks (at most one Apex Perk) that match the 3 `ROGUELITE_MACHINE` spawns, each on a known spot, in its own zone, backed onto a wall. Photographs each machine, then real F at a Standard Perk's machine buys Tier 1 (2,500) and Perk Tier 2 (5,000) with exact debits and `probe perks`. On Verrückt, Shi No Numa and Der Riese each buy plays the perk-bottle drink (#394): the mapped bottle is in hand mid-drink (frame `tier1_drink` / `tier2_drink`), the tier is not owned until `PERK_DRINK|result=applied`, and the held gun comes back. On Nacht there is no `PERK_DRINK` and no bottle. |
-| `perk_drink_asylum` / `_sumpf` / `_factory` (nightly) | `#394` | Enhanced Mode. Holding a Ray Gun, real F opens the Specialty Perk Station and a real click buys Stamin-Up: `STATION_CLOSE|reason=drink`, the Double Tap bottle in hand mid-drink (frame `staminup_station_drink`), `PERK_DRINK|bottle=zombie_perk_bottle_doubletap;result=applied`, then Stamin-Up owned, the exact debit, the Ray Gun back in hand and every gun kept. Then `_stock_tier2`: power, native stock Juggernog, and the stock machine's Tier 2 drinks the Juggernog bottle before Juggernog II is owned and the gun comes back. |
+| `perk_drink_asylum` / `_sumpf` / `_factory` (nightly) | `#394` | Enhanced Mode. Holding a Ray Gun, real F opens the Specialty Perk Station and a real click buys Stamin-Up: `STATION_CLOSE|reason=drink`, the Double Tap bottle in hand mid-drink (frame `staminup_station_drink`), `PERK_DRINK|bottle=zombie_perk_bottle_doubletap;result=applied`, then Stamin-Up owned, the exact debit, the Ray Gun back in hand and every gun kept. The same scenario starts with `_stock_tier2`. It turns on power, buys stock Juggernog and checks that the Tier 2 drink ends before Juggernog II is owned and the gun comes back. |
 | `roguelite_spot_survey_prototype` / `_asylum` / `_sumpf` / `_factory` (nightly) | Gauntlet Roguelite | `gauntlet_test_roguelite_spots all` spawns a machine on every candidate spot; every spot must find a floor and a wall, and each is photographed for placement review. |
 | `roguelite_stage_transition` (nightly) | Gauntlet Roguelite | Nacht to Verrückt, one round per Stage. A perk's Tier 1 and Tier 2 bought at a Nacht machine arrive on Verrückt; Verrückt has no Perk Station and rolls 3 new perks, none from Nacht's roll, with `previous=` naming Nacht's. |
 
@@ -610,6 +610,24 @@ Then by hand, on the release build, in one game session so dvars carry over. No 
 2. Solo **ZOMBIE GAUNTLET**, then a Classic map from Mission Select: the hire panel in Gauntlet, no Stations at all in Classic.
 3. Co-op Host Setup: GAME MODE Enhanced, Gauntlet, Classic, Enhanced, then OK and start: hire works for the host and for a guest who last played another mode. Repeat with Gauntlet as the final choice (hire works) and Classic (no Stations).
 4. Look at the `companion_visuals_*` frames: no missing-model boxes, no floating or sunk bodies, weapon in the right hand, SQUAD line readable and clear of other text. Copy the recorded `j_spine4` values to ADR-0007 for the deferred rig model.
+
+### Living World II visual checks
+
+Run targeted tests with `python3 scripts/verify_e2e.py --scenario living_stations press_cycle companion_reactions 'room_tone_*'`. All run against the test profile.
+
+Run `roguelite_machines_*` for the three random Perk Machines and `roguelite_spot_survey_*` for every candidate spot. Both check that the wall fitting remains without the Perk Station or its moving parts. The surveys repeat the room camera and motion checks with all candidate spots occupied. Both start checking the picture during Prep, before enemies can fill the view on Shi No Numa. They freeze the AI only after the fade clears and the round starts.
+
+In the machine runs, `trace vend` reads each carrier’s facing direction and distance from its home position every 50 ms. Each spot reports the starting and ending distance between unit facing vectors in hundredths (200 facing away, 0 facing forward), ticks partway through a turn, peak travel in tenths of a unit, ticks more than one unit from home and final travel. On Verrückt and Der Riese a refused purchase leaves all three plates facing out. The real power switch must turn all three carriers through intermediate angles. Buying either tier advances just the selected machine by one tray and returns the carrier to rest.
+
+The trace reads the server position. To check the client’s view, record a close view of the labels at 60 fps. Watch the quarter second after the clink frame by frame. The labels should settle by a few pixels and stay there. A label sweeping back up the window or a frame with no bottles means the reset is visible. Repeat with a second purchase and check a refused purchase for movement or a clink.
+
+- `living_stations` opens real menus on Nacht, checks the declined transaction and measures the moving parts and the Use prompt fading and returning on all three counters. When the Perk Station settles, both dust clouds must resume their original motion. `dust_roll_error_degrees` compares each cloud’s angle with its position along the drift, allowing less than two degrees of error.
+- `press_cycle` holds the menu open through payment before checking the jaws and sight band. The two angles in each `roller_degrees` sample should cancel within two degrees after wrapping. Both rollers must stop at their starting angles.
+- On the other three maps, `perk_drink_*` records `bottle_stroke.mp4`. Check that only the pilot responds while the bottle is up. The covers and brass slide must move after the drink and settle with the prompt back at full opacity.
+- `room_tone_*` measures the mounting position, records a complete cue and samples the pilot lights and dust. The mover traces check two fast fan turns on Nacht, a sustained dim interval on Verrückt, three separate falls on Shi No Numa and the pressure drop and cap lift on Der Riese. Both the hand and cap must return to rest.
+- The same scenarios decode `fixture.mp4` with FFmpeg. After scaling to 432 pixels high they check a 160-pixel square at the centre of the view. `fixture_pixels` counts pixels that change by more than 55 brightness levels inside each part. The surrounding wall must stay still. The lamp must brighten again. For the rain collector, `fall_px` and `rise_px` measure the largest downward and upward travel of the bead within one fall. A clear frame separates falls. The bead must fall at least five pixels and never rise five pixels. A slow capture can miss a short jump. Review the return to the spout at 60 fps after changing the mover. If you move a camera, check the windows in `tests/scenarios/_room_motion.py` against the new frames. Inspect the wide shot and close-up for floating brackets, blocked signage or clipping. Listen to the timing as well. A successful sound alias check only confirms that the engine accepted the stream.
+- `companion_reactions` hires three soldiers. It sets initial headings, walks the owner with real movement keys, then gives a real Use order. Check the recorded angle traces, stationary feet and return to rest. Only the pack close-ups use staged poses. Also run `companion_footwork` and `companion_pack_gates_*` for movement, distance, fog and collision coverage.
+- For #282, run `acid_puddle_fx_budget_*` and `client_visual_calibration` for the solo baseline. Check the round 12 request counts, `puddle_glow.mp4` and both lit stills against the floor before and after the effect. The same patch must brighten and then clear again. On Der Riese it must stay green in both lit frames. With a configured peer, run `coop_client_visuals` for the two views, `coop_puddle_round` for a complete wave and `coop_puddle_overlap` for simultaneous streams. Run the [FX report](fx-pressure.md) on the host and guest logs from the same session. Retain the map and round, both sets of frames and counts per client. A clean solo log cannot clear a co-op issue.
 
 ### Host-vs-client visuals (`#123`, `#131`)
 
@@ -880,7 +898,11 @@ have paid neither slot.
 Each side of every co-op match saves a `*.fx_limits.json` beside the console log. The report counts all
 engine FX limit warnings and records the eight preceding game events for each of the first twelve warnings.
 These events help locate the burst in the original log. They cannot establish which effect caused it.
-`coop_client_visuals` fails on a limit warning from either player, even if both clients still draw the same colours.
+`coop_client_visuals`, `coop_puddle_round` and `coop_puddle_overlap` fail on a limit warning from
+either player, even if both clients still draw the same colours. The [puddle checks](fx-pressure.md#comparing-clients)
+use the existing peer `press` action with `mouse1`. Update both harnesses before running them.
+The first exercises a full round of guest fire on Der Riese. The second compares simultaneous
+streams on separate and shared patches, repeating on Shi No Numa if its lobby path is configured.
 
 A same-account two-instance LAN browser did not discover the
 host on the development rig; a real one-player party reached Stage Init but the native engine
@@ -955,8 +977,8 @@ python3 scripts/build_mod.py --profile test
 
 Delete the **private copy** after the run. These scenarios do not draw from a remote client's
 zones. The post-link manifest includes `audits.artifacts.hellhound_assets`, which checks the
-explicitly linked dog asset names (not playback). The paired gait scenario
-`coop_client_visuals` still requires a second licensed peer.
+explicitly linked dog asset names (not playback). The paired gait and puddle scenarios
+`coop_client_visuals`, `coop_puddle_round` and `coop_puddle_overlap` still require a second licensed peer.
 
 **Headless agent reference (#225).** The separate, local Unix socket adapter
 uses the same leased XTest owner without an SDL window or host desktop focus.
