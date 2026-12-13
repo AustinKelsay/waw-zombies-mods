@@ -165,6 +165,15 @@ DRINK_CATEGORIES = ("perk", "perk_t2", "apex")
 _DRINK_CLOSED: set[int] = set()
 
 
+def wait_perk_drink_close(ctx, purchase):
+    """A bottle purchase closes the Perk Station, sometimes in the same log read."""
+    closed = ctx.wait_event("BZ_EVENT", "STATION_CLOSE", since=purchase.offset, timeout_s=4.0)
+    ctx.require("station_closed_for_the_drink",
+                (closed.fields.get("menu"), closed.fields.get("reason")) == (FACTORY_STATIONS["perks"].menu, "drink"),
+                closed.raw)
+    return closed
+
+
 def await_drink(ctx, since: int, perk: str, *, label: str | None = None, timeout_s: float = 12.0):
     """The ``PERK_DRINK`` for ``perk`` after ``since`` (one mid-drink frame first); requires it applied."""
     if label:

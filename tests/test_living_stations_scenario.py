@@ -17,6 +17,7 @@ import _roguelite as rogue  # noqa: E402
 import living_stations  # noqa: E402
 import parity_waits_for_station as parity  # noqa: E402
 import press_cycle  # noqa: E402
+import smoke_station_open as smoke  # noqa: E402
 from waw_harness.logtail import LogTail  # noqa: E402
 
 
@@ -54,9 +55,35 @@ class TestStationParity(unittest.TestCase):
             [opened, bought, closed, drink],
             [opened, bought, closed, ack.replace("=1", "=0"), drink],
             [opened, bought, closed.replace("perks", "pap"), ack, drink],
+            [opened, bought, closed.replace("drink", "escape"), ack, drink],
+            [opened, bought, closed.replace("perks", "pap"), closed, ack, drink],
         ):
             with self.subTest(events=bad), self.assertRaises(AssertionError):
                 replay(bad)
+
+    def test_smoke_follows_a_close_already_delivered_with_the_purchase_without_pausing(self):
+        ctx = Mock()
+        ctx.tail = LogTail(None)
+        ctx.tail.feed("BZ_EVENT|STATION_CLOSE|menu=bz_station_perks;reason=drink\n")
+        ctx.tail.feed("BZ_EVENT|STATION_PURCHASE|item=juggernog;menu=bz_station_perks;status=ok\n")
+        bought = ctx.tail.first_since(0, "BZ_EVENT", "STATION_PURCHASE")
+
+        def wait(family, name, *, since, timeout_s, **fields):
+            result = ctx.tail.first_since(since, family, name, **fields)
+            self.assertIsNotNone(result, name)
+            return result
+
+        ctx.wait_event.side_effect = wait
+        ctx.require.side_effect = lambda label, ok, detail="": self.assertTrue(ok, label)
+        with patch.object(smoke.time, "sleep"):
+            with self.assertRaisesRegex(AssertionError, "STATION_CLOSE"):
+                smoke.follow_purchase(ctx, bought)
+            ctx.tail.feed("BZ_EVENT|STATION_CLOSE|menu=bz_station_perks;reason=drink\n")
+            with self.assertRaisesRegex(AssertionError, "PERK_DRINK"):
+                smoke.follow_purchase(ctx, bought)
+            ctx.tail.feed("GAUNTLET_EVENT|PERK_DRINK|perk=juggernog;result=applied\n")
+            smoke.follow_purchase(ctx, bought)
+        ctx.input.press.assert_not_called()
 
 
 class TestStationSampling(unittest.TestCase):

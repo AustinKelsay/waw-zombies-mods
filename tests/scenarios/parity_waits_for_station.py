@@ -33,8 +33,7 @@ def check_handshake(ctx, opened, purchase, exercised: bool) -> None:
     # arrived too early, rather than starting a new search after the drink.
     ack = ctx.wait_event("BZ_EVENT", "BUILD_PARITY_ACK", since=opened.offset if exercised else 0, timeout_s=8.0)
     if exercised:
-        closed = ctx.wait_event("BZ_EVENT", "STATION_CLOSE", since=purchase.offset, timeout_s=4.0,
-                                menu=common.FACTORY_STATIONS["perks"].menu)
+        closed = common.wait_perk_drink_close(ctx, purchase)
         ctx.require("handshake_after_close", closed.offset < ack.offset, ack.raw)
     ctx.require("parity_match", ack.fields.get("match") == "1", ack.raw)
 
