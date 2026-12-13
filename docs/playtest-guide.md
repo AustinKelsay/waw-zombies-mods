@@ -14,6 +14,7 @@ Start with the Living World III preview checks. The notes below them cover publi
 
 Living World III preview
 
+- For a quick Solo check, open Mission Select, then Nazi Zombies and choose **ENHANCED: NACHT**. The Perk Station is free to reach in the first room, just left of the barred window. The Enhanced Mode shortcut on the Solo menu starts Der Riese.
 - On Nacht, buy a perk and close the menu. Watch the tap turn and the green stream reach the grate. On maps where you drink from a bottle, the pour waits for the drink to finish. A refused purchase should leave the tap shut.
 - Check the brass ring at the Class Altar, the centre drawer under the Squad Station's guard and the wheel below the Pack-a-Punch rollers. The ring should stay on the ruler. The drawer should slide shut. The wheel's white mark should return to its starting point. Listen for a single click when the moving parts settle.
 - At the Specialty Perk Station, read the exact balance at the top. Try a perk you cannot afford. The message at the bottom should tell you the shortfall and you should keep every point. If the team gets Bonus Points while the menu is open, check that the new total and the Buy buttons agree. Close the menu with Use held down. It should stay closed until you release the key and press it again.

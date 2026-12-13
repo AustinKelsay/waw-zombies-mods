@@ -311,6 +311,20 @@ class TestGauntletMenusAndPatchers(unittest.TestCase):
         errors = self.vhm.validate_ui_contracts(MOD_ROOT / "ui")
         self.assertEqual(errors, [])
 
+    def test_solo_descriptions_clear_the_longest_mode_name_at_four_three(self) -> None:
+        inc = (MOD_ROOT / "ui" / "bz_menus.inc").read_text(encoding="ascii")
+        layout = re.search(
+            r"solo_mode_summary,\s*(\d+)\s+\(CHOICE_Y\( itemIndex \) \+ 3\)\s+(\d+)\s+18 HORIZONTAL_ALIGN_LEFT",
+            inc,
+        )
+        self.assertIsNotNone(layout)
+        left, width = map(int, layout.groups())
+        # GAUNTLET ROGUELITE reaches x=524 at 1080p (233 virtual units).
+        # Keep room for its shadow, a gutter and the complete longest summary.
+        self.assertGreaterEqual(left, 233 + 16)
+        self.assertGreaterEqual(width, 350)
+        self.assertLessEqual(left + width, 640 - 20)
+
     def test_validate_menu_braces_detects_imbalance_and_ignores_comments_and_strings(self) -> None:
         self.assertEqual(
             self.vhm.validate_menu_braces('menuDef { // {\n text "}" /* { */ itemDef { } }'),
