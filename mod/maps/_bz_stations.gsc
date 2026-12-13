@@ -1573,7 +1573,9 @@ bz_station_trigger_think()
 		{
 			continue;
 		}
-		if ( !player UseButtonPressed() )
+		// The radius trigger keeps firing while Use is held. Reopening the
+		// panel can reset focus and clears any pending paid stroke.
+		if ( ( IsDefined( player.bz_station_open ) && player.bz_station_open ) || !player UseButtonPressed() )
 		{
 			continue;
 		}
@@ -1612,7 +1614,8 @@ bz_station_trigger_think()
 
 		// A held +activate on the kiosk trigger is real player input (#141).
 		opened = bz_stations_open_for_player( player, target_id, "ui" );
-		if ( is_wallbuy && IsDefined( opened ) && opened )
+		// A drink can close the menu before the player lifts the key.
+		if ( IsDefined( opened ) && opened )
 		{
 			player thread bz_stations_consume_held_use();
 		}

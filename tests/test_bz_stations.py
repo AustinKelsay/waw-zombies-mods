@@ -1430,9 +1430,10 @@ class TestBzStationSpentUse(unittest.TestCase):
     def threads(self, receiver: Any, name: str) -> list[Any]:
         return [t for t in self.gsc.thread_intents if t[0] is receiver and t[1] == name]
 
-    def press_at_perks(self, during_frame=None) -> bool:
+    def press_at_perks(self, during_frame=None, *, close=True) -> bool:
         """One Use press on the Perk Station trigger. Returns whether its menu opened."""
         delivered = []
+        previous = len(self.player.opened_menus)
 
         def drive(_receiver: Any, name: str, args: list[Any]) -> Any:
             if name == "waittill" and args and args[0] == "trigger":
@@ -1453,10 +1454,27 @@ class TestBzStationSpentUse(unittest.TestCase):
                 self.gsc.call_on(self.perks, BZ_STATIONS_MOD, "bz_station_trigger_think")
         finally:
             self.gsc.async_driver = None
-        opened = self.player.get_field("bz_active_station_id") == "perks"
-        if opened:
+        opened = self.player.opened_menus[previous:] == ["bz_station_perks"]
+        if opened and close:
             self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.player, "bz_station_perks", "close")
         return opened
+
+    def test_holding_use_past_cooldown_cannot_restart_an_open_panel(self) -> None:
+        self.assertTrue(self.press_at_perks(close=False))
+        self.player.set_field("bz_station_cycle_pending", "perks")
+        self.gsc.sim_time_ms += 650
+        self.assertFalse(self.press_at_perks(close=False))
+        self.assertEqual(self.player.get_field("bz_station_cycle_pending"), "perks")
+        self.assertEqual(self.player.opened_menus, ["bz_station_perks"])
+
+    def test_closing_a_station_while_still_holding_use_requires_a_new_press(self) -> None:
+        self.assertTrue(self.press_at_perks())
+        self.assertEqual(len(self.threads(self.player, "bz_stations_consume_held_use")), 1)
+        self.hold_use(release_at_ms=2000, stop_at_ms=1150)
+        self.assertFalse(self.press_at_perks())
+        self.hold_use(release_at_ms=0)
+        self.player.use_pressed = True
+        self.assertTrue(self.press_at_perks())
 
     def hold_use(self, release_at_ms: int, stop_at_ms: int | None = None) -> list[tuple[int, Any]]:
         """Run the spent-press timer; returns (time, flag) at every wait."""
