@@ -45,6 +45,7 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
         for mesh in meshes:
             # Single mechanical parts share the cabinet's material and geometry budget.
             minimum = {
+                "bz_station_sill": (8, 8, 1),
                 "bz_station_motes": (16, 16, 1),
                 "bz_station_needle": (10, 16, 1),
                 "bz_station_doser": (24, 36, 1),
@@ -268,7 +269,7 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
             ("pap", 1500, 1150, ("pap_roller", "pap_roller", "float")),
         ):
             cabinet = meshes[f"bz_station_{sid}_kiosk"]
-            assembly = [cabinet, meshes[f"bz_station_{sid}_pilot"]] + [meshes[f"bz_station_{part}"] for part in parts]
+            assembly = [cabinet, meshes["bz_station_sill"], meshes[f"bz_station_{sid}_pilot"]] + [meshes[f"bz_station_{part}"] for part in parts]
             self.assertLessEqual(sum(len(m.verts) for m in assembly), verts, sid)
             self.assertLessEqual(sum(len(m.faces) for m in assembly), tris, sid)
             for part in assembly:

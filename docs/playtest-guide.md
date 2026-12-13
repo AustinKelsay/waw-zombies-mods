@@ -1,6 +1,6 @@
-# Playtest Guide: v0.21.0 (Living World)
+# Playtest Guide: v0.22.0 (Industrial Detail)
 
-What changed in recent builds, up to v0.21.0, and what to try. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
+What changed in recent builds, up to v0.22.0, and what to try. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
 
 ## Before you start
 
@@ -12,7 +12,13 @@ What changed in recent builds, up to v0.21.0, and what to try. For a plain-langu
 
 ### Station and equipment visuals
 
-New in v0.21.0
+New in v0.22.0
+
+- Hire a Companion at the Squad Station and close the menu. Watch the brass gear turn with the vise handle, ease back one tooth and return to rest.
+- Look for the brass pipes along the Perk Station, the cables behind the Class Altar and the raised pipe on the Pack-a-Punch press. Watch for a short puff at the Perk Station and a spark at the Altar after a purchase.
+- Change orders while standing beside an idle Companion. Watch them glance toward you and turn back. Lead them around a corner and down stairs, then stop and check their last step.
+
+Also worth checking from v0.21.0
 
 - Stop moving with the squad nearby. After a few seconds each Companion should glance to one side and ease back without sliding. Change direction and watch for a smooth start and stop. On stairs, check that they stay on the right floor.
 - Try to buy a perk with 500 points. The lamp should go dark briefly. Buy it with enough points and the lamp should flicker, then shine through the stroke. Watch for two groups of dust stirring by the glass.

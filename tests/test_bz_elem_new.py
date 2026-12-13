@@ -50,6 +50,7 @@ VERIFIED_STOCK_FX_PATHS: frozenset[str] = frozenset(
         "maps/zombie/fx_zombie_tesla_shock_secondary",
         "env/electrical/fx_elec_short_oneshot",
         "bio/player/fx_footstep_water",
+        "system_elements/fx_smoke_trail_small_light_emit",
         "misc/fx_trail_raygun_geotrail",
         "weapon/grenade/fx_trail_rifle_grenade",
         # The Mystery Box union's approved stock FX (the Wunderwaffe chain port; Base Zombies ADR-0012).
@@ -182,10 +183,12 @@ class TestBzElemNewRegistrationAndZeroFxResolver(unittest.TestCase):
 
         self.assertEqual(len(gsc.emitted_events), before_events)
         self.assertEqual(len(gsc.spawned_entities), before_entities)
-        # The only effects left are the Elite pulses (the Brute's sparks, #362 the Charger's blood mist, #363 the
-        # Volatile's green pulse), which maps\_bz_variants loads under the core gate (Base Zombies ADR-0015): verified
-        # all-4-map stock paths, not Elemental Weapon effects.
-        self.assertEqual(gsc.loaded_fx, ["env/electrical/fx_elec_short_oneshot", "misc/fx_zombie_bloodsplat", "misc/fx_exp_raygun_impact"])
+        # Core Elite pulses and Station discharges use resident map effects.
+        self.assertEqual(gsc.loaded_fx, [
+            "env/electrical/fx_elec_short_oneshot", "misc/fx_zombie_bloodsplat", "misc/fx_exp_raygun_impact",
+            "env/electrical/fx_elec_short_oneshot", "system_elements/fx_smoke_trail_small_light_emit",
+            "bio/player/fx_footstep_water",
+        ])
         self.assertEqual(gsc.played_fx, [])
         self.assertEqual(float(zombie.get_field("moveplaybackrate")), 1.0)
 

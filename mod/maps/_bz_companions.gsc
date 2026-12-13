@@ -1449,16 +1449,30 @@ bz_companions_tick_follow( comp, dt )
 	{
 		bz_companions_turn_follow( comp, dest, dt );
 	}
+	// Match the final planted step to the actual ground covered. Mid-trail
+	// crumbs often truncate a tick too, but changing pace there restarts the legs.
+	landing = comp.bz_next_crumb_seq > goal_seq;
+	if ( landing && dist < step * 0.85 )
+	{
+		speed = dist / dt;
+		if ( speed < 100 )
+		{
+			speed = 100;
+		}
+	}
 	bz_companions_stride( comp, dest, speed );
 	// Ease only the ends of a run. Braking at every breadcrumb causes
 	// a visible hitch even on straight ground.
 	accel = 0;
 	brake = 0;
-	if ( comp.bz_anim_state != "run" )
+	// Ease onto a higher tread and take weight on a descending step.
+	// Each ramp is at most half a tick, including one-step starts and stops.
+	rise = dest[2] - comp.origin[2];
+	if ( comp.bz_anim_state != "run" || rise > 3 )
 	{
 		accel = dt * 0.5;
 	}
-	if ( comp.bz_next_crumb_seq > goal_seq )
+	if ( landing || rise < -3 )
 	{
 		brake = dt * 0.5;
 	}
@@ -1486,7 +1500,12 @@ bz_companions_turn_follow( comp, dest, dt )
 	{
 		change += 360;
 	}
+	// Slow the last part of a corner without chasing tiny heading errors.
 	limit = 360 * dt;
+	if ( Abs( change ) < 60 && Abs( change ) > 24 )
+	{
+		limit = Abs( change ) * 6 * dt;
+	}
 	if ( Abs( change ) <= limit )
 	{
 		yaw = heading[1];
@@ -1521,7 +1540,7 @@ bz_companions_stride( comp, dest, speed )
 	}
 
 	// Root displacement per loop at 30 fps: left 263/43, right 295/47,
-	// back 343/56, forward 114.5/19. Short last steps keep the same pace.
+	// back 343/56, forward 114.5/19. The last step can use a reduced rate.
 	if ( Abs( left ) > Abs( along ) * bias )
 	{
 		comp.bz_stride = "run_right";
@@ -2654,9 +2673,48 @@ bz_companions_idle_watch( comp, now_ms )
 	if ( changed )
 	{
 		comp.bz_watch_start = now_ms;
+		comp.bz_ack_at = undefined;
 		comp.bz_watch_home = comp.angles[1];
 		comp.bz_watch_last = comp.angles[1];
 		return;
+	}
+	// A nearby spoken order briefly draws an idle soldier toward the owner.
+	// Aim, movement and staging still take priority over this gesture.
+	owner = comp.bz_owner;
+	if ( IsDefined( owner ) && IsDefined( owner.bz_order_at ) && owner.bz_order_at >= comp.bz_watch_start )
+	{
+		age = now_ms - owner.bz_order_at - comp.bz_slot * 100;
+		if ( age >= 0 && age < 1400 && Distance( owner.origin, comp.origin ) <= 240 )
+		{
+			if ( !IsDefined( comp.bz_ack_at ) || comp.bz_ack_at != owner.bz_order_at )
+			{
+				comp.bz_ack_at = owner.bz_order_at;
+				comp.bz_ack_home = comp.bz_watch_last;
+				comp.bz_watch_start = owner.bz_order_at;
+				to_owner = owner.origin - comp.origin;
+				left = AnglesToForward( ( 0, comp.bz_ack_home + 90, 0 ) );
+				side = left[0] * to_owner[0] + left[1] * to_owner[1];
+				if ( side > 30 )
+				{
+					side = 30;
+				}
+				else if ( side < -30 )
+				{
+					side = -30;
+				}
+				comp.bz_ack_turn = side;
+			}
+			base = comp.bz_ack_home + ( comp.bz_watch_home - comp.bz_ack_home ) * age / 1400.0;
+			comp.bz_watch_last = base + comp.bz_ack_turn * ( 0.5 - 0.5 * Cos( 360.0 * age / 1400 ) );
+			comp.angles = ( 0, comp.bz_watch_last, 0 );
+			return;
+		}
+	}
+	if ( IsDefined( comp.bz_ack_at ) )
+	{
+		comp.bz_ack_at = undefined;
+		comp.bz_watch_last = comp.bz_watch_home;
+		comp.angles = ( 0, comp.bz_watch_home, 0 );
 	}
 	elapsed = now_ms - comp.bz_watch_start - 2400 - comp.bz_slot * 550;
 	if ( elapsed < 0 )
@@ -2685,7 +2743,18 @@ bz_companions_idle_watch( comp, now_ms )
 	yaw = comp.bz_watch_home;
 	if ( t < 3200 )
 	{
-		yaw += arc * ( 0.5 - 0.5 * Cos( 360.0 * t / 3200.0 ) );
+		// The second soldier holds a quick check. The third hesitates
+		// before a smaller glance. Both return smoothly to the same heading.
+		phase = Abs( t - 1600 ) / 1600.0;
+		if ( comp.bz_slot == 1 )
+		{
+			phase *= phase;
+		}
+		else if ( comp.bz_slot == 2 )
+		{
+			phase = phase * ( 2 - phase );
+		}
+		yaw += arc * ( 0.5 + 0.5 * Cos( 180 * phase ) );
 	}
 	comp.angles = ( 0, yaw, 0 );
 	comp.bz_watch_last = yaw;
@@ -3288,6 +3357,10 @@ bz_companions_set_order( owner, order, source, reason )
 		return;
 	}
 	owner.bz_companion_order = order;
+	if ( source == "use" )
+	{
+		owner.bz_order_at = GetTime();
+	}
 	if ( !IsDefined( level.bz_companion_ending ) && bz_companions_count_for_owner( owner ) > 0 )
 	{
 		owner IPrintLn( "Squad order: " + bz_companions_order_label( order ) );
