@@ -6,6 +6,9 @@ bz_companion_legs
 {
 	pb_stand_alert
 	pb_combatrun_forward_loop_rifles
+	pb_combatrun_left_loop
+	pb_combatrun_right_loop
+	pb_combatrun_back_loop
 	pb_stand_ads
 }
 bz_companion_torso

@@ -275,6 +275,42 @@ class TestCompanionAnimation(unittest.TestCase):
         self.assertEqual(comp.anim_log[-3:], ["%pb_combatrun_forward_loop_rifles", "%bz_companion_torso", "%pt_stand_shoot_ads"])
         self.assertEqual(comp.method_log.count("setanimknobrestart"), 3)
 
+    def test_stride_switches_are_body_relative_and_leave_the_torso_running(self) -> None:
+        gsc, _, comp = self._comp()
+        comp.set_pos(0, 0, 0)
+        comp.set_angles(0, 90)
+        comp.set_field("bz_last_shot_ms", 1000)
+        comp.set_field("bz_reload_until", 4000)
+        for index, (dest, clip, rate) in enumerate((
+            ((-20, 0, 0), "left_loop", 184),
+            ((20, 0, 0), "right_loop", 188),
+            ((0, -20, 0), "back_loop", 184),
+            ((0, 20, 0), "forward_loop_rifles", 181),
+        )):
+            gsc.call(BZ_COMPANIONS_MOD, "bz_companions_stride", comp, GscArray(list(dest)), 200)
+            self.assertEqual(self._tick(gsc, comp, "move", 1200 + index * 100), "run")
+            expected = "pb_combatrun_" + clip
+            self.assertEqual(comp.get_field("bz_leg_name"), expected)
+            self.assertTrue(any("state=run;anim=" + expected in event for event in gsc.emitted_events))
+            calls = [args for args in comp.anim_calls if str(args[0]) == "%" + expected]
+            self.assertEqual(len(calls), 1)
+            self.assertAlmostEqual(calls[0][2], 0.10)
+            self.assertAlmostEqual(calls[0][3], 200 / rate)
+        self.assertEqual(comp.anim_log.count("%pt_reload_stand_rifle"), 1)
+        self._tick(gsc, comp, "hold", 5000)
+        self.assertEqual(comp.anim_calls[-1][2], 0.30)
+
+    def test_near_diagonal_motion_stays_on_previous_axis_until_clear(self) -> None:
+        gsc, _, comp = self._comp()
+        comp.set_pos(0, 0, 0)
+        comp.set_angles(0, 0)
+        for y, expected in ((8, "run"), (11, "run"), (14, "run_left"), (9, "run_left"), (7, "run")):
+            gsc.call(BZ_COMPANIONS_MOD, "bz_companions_stride", comp, GscArray([10, y, 0]), 200)
+            self.assertEqual(comp.get_field("bz_stride"), expected)
+        comp.set_angles(0, 350)
+        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_turn_follow", comp, GscArray([10, 0, 0]), 0.1)
+        self.assertAlmostEqual(comp.get_field("angles")[1], 0)
+
     def test_run_stride_changes_with_catchup_without_restarting_the_torso(self) -> None:
         gsc, player, comp = self._comp()
         comp.set_pos(0, 0, 0)
@@ -379,8 +415,13 @@ class TestCompanionFollow(unittest.TestCase):
         self.assertEqual(results[-1], "move")
         self.assertGreater(comp.get_pos()[0], 0)
         self.assertGreater(comp.get_field("angles")[1], 90)
+        self.assertEqual(comp.get_field("bz_stride"), "run_right")
+        initial = comp.get_field("angles")[1]
         gsc.sim_time_ms += 3000
         self.assertEqual(self._walk(gsc, player, comp, [200])[-1], "move")
+        self.assertAlmostEqual(comp.get_field("angles")[1], initial - 36)
+        self._walk(gsc, player, comp, [240, 280])
+        self.assertEqual(comp.get_field("bz_stride"), "run")
         self.assertEqual(comp.get_field("angles")[1], 0)
 
     def test_owner_teleport_warps_companion_behind_owner(self) -> None:
@@ -930,7 +971,8 @@ class TestCompanionWaw17Compliance(unittest.TestCase):
         self.assertIn('#using_animtree( "bz_companion" );', code)
         used = set(re.findall(r"%([A-Za-z_][A-Za-z0-9_]*)", code))
         nodes = {"bz_companion_legs", "bz_companion_torso"}
-        xanims = {"pb_stand_alert", "pb_combatrun_forward_loop_rifles", "pb_stand_ads", "pt_stand_shoot_ads", "pt_reload_stand_rifle"}
+        xanims = {"pb_stand_alert", "pb_combatrun_forward_loop_rifles", "pb_stand_ads", "pt_stand_shoot_ads",
+                  "pt_reload_stand_rifle", "pb_combatrun_left_loop", "pb_combatrun_right_loop", "pb_combatrun_back_loop"}
         self.assertEqual(used, nodes | xanims)
         # Player-body (pb_/pt_) xanims only: AI generic_human anims bend the player-character skeleton.
         self.assertTrue(all(name.startswith(("pb_", "pt_")) for name in xanims))

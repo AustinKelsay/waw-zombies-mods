@@ -27,12 +27,36 @@ def _sample(ctx, sid, home):
     return int(fields["time"]), swing, travel
 
 
+def check_station_audio(ctx):
+    """The engine can reject a WAV after the script has successfully played its alias."""
+    ctx.tail.poll()
+    failures = [line for line in ctx.tail.text.splitlines()
+                if "bz_station" in line.lower() and "error:" in line.lower()]
+    ctx.check("station_audio_loaded", not failures, " | ".join(failures[:3]))
+
+
 def run(ctx):
     spots = _matrix.NACHT.stations
     with ctx.step("arrange"):
         common.arrange_solo(ctx, points=50000, freeze=False)
         ctx.wait_event("BZ_EVENT", "ROUND_START", since=0, timeout_s=120)
         ctx.send("freeze_ai 1")
+
+    with ctx.step("idle_pilots"):
+        common.stand_at(ctx, spots["perks"], pitch=26)
+        angles = {sid: [] for sid in ("perks", "class", "arsenal", "pap")}
+        with motion(ctx, "pilot_lamps", 60, stop_on_exit=True):
+            start = game_ms(ctx)
+            for offset in range(0, 8500, 500):
+                wait_until_ms(ctx, start + offset)
+                fields = ctx.probe("station_motion")
+                for sid, samples in angles.items():
+                    # Unwrap the -22 to 90 degree arc across the engine's zero.
+                    samples.append((int(fields[sid + "_lamp"]) + 180) % 360 - 180)
+                    ctx.require(sid + "_resting", float(fields.get(sid + "_travel", 0)) < 0.1, str(fields))
+        common.record(ctx, "pilot_angles", angles)
+        for sid, samples in angles.items():
+            ctx.check(sid + "_light", max(samples) - min(samples) > 75, str(samples))
 
     for sid, button, item, pitch, home, distance in (
         ("perks", "btn_perk_juggernog", "juggernog", 8, 48, 20.8),
@@ -65,3 +89,6 @@ def run(ctx):
             # A small idle tick is allowed on the gauges, never on the crank.
             _, angle, travel = samples[-1]
             ctx.check(sid + "_home", angle <= (13.1 if distance else 0.1) and travel < 0.1, str(samples))
+
+    with ctx.step("station_audio"):
+        check_station_audio(ctx)

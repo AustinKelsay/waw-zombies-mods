@@ -454,6 +454,10 @@ bz_stations_pre_init()
 	PrecacheModel( "bz_station_plotter" );
 	PrecacheModel( "bz_station_crank" );
 	PrecacheModel( "bz_station_float" );
+	PrecacheModel( "bz_station_perks_pilot" );
+	PrecacheModel( "bz_station_class_pilot" );
+	PrecacheModel( "bz_station_arsenal_pilot" );
+	PrecacheModel( "bz_station_pap_pilot" );
 	bz_wallbuy_pre_init();
 }
 
@@ -552,22 +556,30 @@ bz_stations_fit_parts( station )
 	{
 		station.needle = bz_stations_fit_part( station, "bz_station_needle", ( 7.77, 0, 60.45 ), 0, 48 );
 		station.slide = bz_stations_fit_part( station, "bz_station_doser", ( 9.92, 0, 50.8 ), 0, 0 );
+		station.pilot = bz_stations_fit_part( station, "bz_station_perks_pilot", ( 9.8, 0, 23.97 ), 90, -22 );
+		station.pilot_time = 1.25;
 	}
 	else if ( station.id == "class" )
 	{
 		station.needle = bz_stations_fit_part( station, "bz_station_needle", ( 7.79, 0, 24 ), 0, 62 );
 		// 0.6 above the pitched glass, parked on the left edge.
 		station.slide = bz_stations_fit_part( station, "bz_station_plotter", ( 1.805, -8.6, 39.914 ), 0, 0 );
+		station.pilot = bz_stations_fit_part( station, "bz_station_class_pilot", ( 7.2, 0, 18.92 ), 90, -22 );
+		station.pilot_time = 1.70;
 	}
 	else if ( station.id == "arsenal" )
 	{
 		station.crank = bz_stations_fit_part( station, "bz_station_crank", ( 16.6, -17.2, 36.8 ), 0, -16 );
+		station.pilot = bz_stations_fit_part( station, "bz_station_arsenal_pilot", ( 3.4, 0, 59.7 ), 90, -22 );
+		station.pilot_time = 2.05;
 	}
 	else if ( station.id == "pap" )
 	{
 		station.lower_roller = bz_stations_fit_part( station, "bz_station_pap_roller", ( 8.6, 0, 26.2 ), 90, 0 );
 		station.upper_roller = bz_stations_fit_part( station, "bz_station_pap_roller", ( 8.6, 0, 38.4 ), 90, 0 );
 		station.slide = bz_stations_fit_part( station, "bz_station_float", ( 10.2, 18.8, 40.3 ), 0, 0 );
+		station.pilot = bz_stations_fit_part( station, "bz_station_pap_pilot", ( 13.6, 0, 42.6 ), 90, -22 );
+		station.pilot_time = 1.50;
 	}
 }
 
@@ -577,6 +589,25 @@ bz_stations_roll_and_wait( degrees, seconds, accel, brake )
 {
 	self RotateRoll( degrees, seconds, accel, brake );
 	self waittill( "rotatedone" );
+}
+
+// A quarter of the drum carries the lamp glass. Vary the dwell by cabinet
+// so the highlights drift apart without using the gameplay random stream.
+bz_stations_idle_pilot( duration )
+{
+	level endon( "end_game" );
+	self endon( "death" );
+	while ( IsDefined( self ) )
+	{
+		self bz_stations_roll_and_wait( 112, duration, 0.45, 0.55 );
+		wait 0.65;
+		if ( !IsDefined( self ) )
+		{
+			return;
+		}
+		self bz_stations_roll_and_wait( -112, duration + 0.50, 0.60, 0.65 );
+		wait duration;
+	}
 }
 
 // Brief pressure ticks, staggered so the two gauges don't move in lockstep.
@@ -618,7 +649,7 @@ bz_stations_sweep_gauge()
 	self.bz_sweeping = false;
 }
 
-bz_stations_slide( travel, stroke, hold, reset )
+bz_stations_slide( travel, stroke, hold, reset, latch )
 {
 	level endon( "end_game" );
 	self endon( "death" );
@@ -628,6 +659,11 @@ bz_stations_slide( travel, stroke, hold, reset )
 	if ( IsDefined( self ) )
 	{
 		self MoveTo( self.bz_home, reset, 0.20, 0.30 );
+		if ( latch )
+		{
+			self waittill( "movedone" );
+			PlaySoundAtPosition( "bz_station_latch", self.origin );
+		}
 	}
 }
 
@@ -639,8 +675,17 @@ bz_stations_turn_crank()
 	wait 0.25;
 	if ( IsDefined( self ) )
 	{
-		self RotateRoll( -132, 0.95, 0.20, 0.45 );
+		self bz_stations_roll_and_wait( -132, 0.95, 0.20, 0.45 );
+		PlaySoundAtPosition( "bz_station_latch", self.origin );
 	}
+}
+
+bz_stations_press_latch()
+{
+	level endon( "end_game" );
+	self endon( "death" );
+	self waittill( "rotatedone" );
+	PlaySoundAtPosition( "bz_station_latch", self.origin );
 }
 
 bz_stations_cycle( sid )
@@ -651,24 +696,25 @@ bz_stations_cycle( sid )
 	}
 	station = level.bz_stations[sid];
 	now = GetTime();
-	// A burst of purchases shares one stroke. Only the visuals are gated.
+	// A burst of purchases shares one stroke. The sound and motion share the same gate.
 	if ( !IsDefined( station.model ) || ( IsDefined( station.cycle_end ) && now < station.cycle_end ) )
 	{
 		return;
 	}
 	station.cycle_end = now + 2600;
+	PlaySoundAtPosition( "bz_station_" + sid, station.origin + ( 0, 0, 38 ) );
 	if ( IsDefined( station.needle ) )
 	{
 		station.needle thread bz_stations_sweep_gauge();
 	}
 	if ( sid == "perks" )
 	{
-		station.slide thread bz_stations_slide( ( 0, 0, -20.8 ), 0.60, 0.25, 1.25 );
+		station.slide thread bz_stations_slide( ( 0, 0, -20.8 ), 0.60, 0.25, 1.25, true );
 	}
 	else if ( sid == "class" )
 	{
 		fwd = AnglesToForward( station.angles );
-		station.slide thread bz_stations_slide( ( -17.2 * fwd[1], 17.2 * fwd[0], 0 ), 1.05, 0.25, 0.75 );
+		station.slide thread bz_stations_slide( ( -17.2 * fwd[1], 17.2 * fwd[0], 0 ), 1.05, 0.25, 0.75, true );
 	}
 	else if ( sid == "arsenal" )
 	{
@@ -677,9 +723,10 @@ bz_stations_cycle( sid )
 	else if ( sid == "pap" )
 	{
 		station.cycle_end = now + 3000;
+		station.lower_roller thread bz_stations_press_latch();
 		station.lower_roller RotateRoll( -720, 3, 0.35, 0.75 );
 		station.upper_roller RotateRoll( 720, 3, 0.35, 0.75 );
-		station.slide thread bz_stations_slide( ( 0, 0, 10 ), 0.70, 0.65, 1.45 );
+		station.slide thread bz_stations_slide( ( 0, 0, 10 ), 0.70, 0.65, 1.45, false );
 	}
 }
 
@@ -734,6 +781,7 @@ bz_stations_spawn_one( map_name, spec )
 	{
 		level.bz_station_entities[level.bz_station_entities.size] = vis;
 		bz_stations_fit_parts( station );
+		station.pilot thread bz_stations_idle_pilot( station.pilot_time );
 		for ( i = 0; i < station.parts.size; i++ )
 		{
 			level.bz_station_entities[level.bz_station_entities.size] = station.parts[i];

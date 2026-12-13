@@ -2251,6 +2251,10 @@ bzt_agent_probe_station_motion()
 	for ( i = 0; i < level.bz_station_list.size; i++ )
 	{
 		st = level.bz_station_list[i];
+		if ( IsDefined( st.pilot ) )
+		{
+			fields += ";" + st.id + "_lamp=" + Int( st.pilot.angles[2] );
+		}
 		if ( IsDefined( st.slide ) )
 		{
 			fields += ";" + st.id + "_travel=" + Distance( st.slide.origin, st.slide.bz_home );
@@ -3112,6 +3116,10 @@ bzt_agent_probe_companions( player )
 		c = level.bz_companions[i];
 		out = out + ";c" + i + "=" + c.bz_companion_id + "/" + bzt_agent_vec( c.origin ) + "/" + Int( c.angles[1] ) + "/" +
 			c.model + "/" + bzt_agent_bool( c.bz_down ) + "/" + bzt_agent_int_field( c.bz_health );
+		if ( IsDefined( c.bz_leg_name ) )
+		{
+			out += ";legs" + i + "=" + c.bz_leg_name;
+		}
 		if ( IsDefined( player ) )
 		{
 			out = out + ";shots" + i + "=" + bzt_agent_int_field( c.bz_shots ) + ";hits" + i + "=" + bzt_agent_int_field( c.bz_bullet_hits );

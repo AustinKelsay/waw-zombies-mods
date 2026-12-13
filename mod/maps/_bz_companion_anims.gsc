@@ -30,11 +30,20 @@ bz_companion_anim_event( event, comp, arg )
 	if ( event == "legs" )
 	{
 		rate = 1.0;
-		if ( arg == "run" && IsDefined( comp.bz_anim_run_rate ) )
+		if ( comp.bz_legs_moving && IsDefined( comp.bz_anim_run_rate ) )
 		{
 			rate = comp.bz_anim_run_rate;
 		}
-		comp SetAnimKnob( bz_companion_legs_anim( arg ), 1.0, 0.2, rate );
+		blend = 0.20;
+		if ( comp.bz_legs_moving )
+		{
+			blend = 0.10;
+		}
+		else if ( arg == "idle" )
+		{
+			blend = 0.30;
+		}
+		comp SetAnimKnob( bz_companion_legs_anim( arg ), 1.0, blend, rate );
 		return;
 	}
 	if ( event == "torso" )
@@ -58,6 +67,18 @@ bz_companion_anim_event( event, comp, arg )
 
 bz_companion_legs_anim( state )
 {
+	if ( state == "run_back" )
+	{
+		return %pb_combatrun_back_loop;
+	}
+	if ( state == "run_right" )
+	{
+		return %pb_combatrun_right_loop;
+	}
+	if ( state == "run_left" )
+	{
+		return %pb_combatrun_left_loop;
+	}
 	if ( state == "run" )
 	{
 		return %pb_combatrun_forward_loop_rifles;

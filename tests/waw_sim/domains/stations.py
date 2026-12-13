@@ -8,6 +8,13 @@ from typing import Any
 from .. import BuiltinRegistry, BzGscRuntime, FakeDvarStore, GscStruct, UNDEFINED
 
 
+def _functions(runtime, name, args, line):
+    if name == "playsoundatposition":
+        runtime.station_sounds.append(tuple(args))
+        return True, UNDEFINED
+    return False, UNDEFINED
+
+
 def _methods(runtime, receiver: Any, method: str, args: list[Any], line: int) -> tuple[bool, Any]:
     if method == "destroy" and receiver in runtime.hud_elems:
         runtime.destroyed_huds.append(receiver)
@@ -17,11 +24,12 @@ def _methods(runtime, receiver: Any, method: str, args: list[Any], line: int) ->
 
 
 def _initialize(runtime) -> None:
+    runtime.station_sounds: list[tuple[str, tuple]] = []
     runtime.destroyed_huds: list[GscStruct] = []
     runtime.waits: list[tuple[Any, str]] = []
 
 
-STATIONS_BUILTINS = BuiltinRegistry(methods=_methods, initialize=_initialize)
+STATIONS_BUILTINS = BuiltinRegistry(functions=_functions, methods=_methods, initialize=_initialize)
 
 
 class StationHudRuntime(BzGscRuntime):

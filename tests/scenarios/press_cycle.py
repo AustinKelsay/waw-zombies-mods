@@ -5,6 +5,7 @@ import time
 import _common as common
 import _matrix
 from art_capture import equip, game_ms, motion, wait_until_ms
+from living_stations import check_station_audio
 from waw_harness.scenarios import Scenario
 
 
@@ -49,3 +50,4 @@ def run(ctx):
                 ctx.capture(f"press_{elapsed}")
             ctx.check("sight_band_rises", 7.5 < max(travel) <= 10.1, str(travel))
             ctx.check("sight_band_returns", travel[-1] < 0.1, str(travel))
+        check_station_audio(ctx)

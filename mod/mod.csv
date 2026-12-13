@@ -38,6 +38,7 @@ rawfile,maps/_bzt_menu_lab.gsc
 rawfile,maps/_bz_rules.gsc
 rawfile,maps/_bz_state.gsc
 rawfile,maps/_bz_stations.gsc
+sound,bz_stations,,all_sp
 rawfile,maps/_bz_perks.gsc
 rawfile,maps/_bz_classes.gsc
 rawfile,maps/_bz_pap.gsc
@@ -52,6 +53,9 @@ rawfile,maps/_bz_variants.gsc
 rawfile,animtrees/bz_companion.atr
 xanim,pb_stand_alert
 xanim,pb_combatrun_forward_loop_rifles
+xanim,pb_combatrun_left_loop
+xanim,pb_combatrun_right_loop
+xanim,pb_combatrun_back_loop
 xanim,pb_stand_ads
 xanim,pt_stand_shoot_ads
 xanim,pt_reload_stand_rifle

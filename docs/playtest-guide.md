@@ -14,6 +14,8 @@ What changed in recent builds, up to v0.20.0, and what to try. For a plain-langu
 
 In the Living Stations preview
 
+- Stand still at each Station for eight seconds. A small strip of colored glass should brighten and dim silently. Listen for a hiss at the Perk Station, ticking rails at the Class Altar, a creak at the vise and a motor winding down at the press. Each paid cycle ends with one latch click. Declined purchases should make no mechanical sound.
+- With a Companion behind you, double back past them. Watch for a backward step, a sidestep into the turn and a forward run. Check that they settle smoothly when you stop.
 - Watch the two pressure gauges for a few seconds. Each hand should tick occasionally. Buy a perk to see the three brass slides drop when the menu closes. Buy a Class and close the menu to see the ruler cross the blue map and return.
 - Hire a Companion. The vise handle should turn, pause and unwind when the menu closes. Opening the menu or being short on points should leave the vise still.
 - On Nacht, Verrückt or Shi No Numa, buy a Pack-a-Punch upgrade. Leave the menu open for a few seconds, then close it. The two rollers should turn in opposite directions for three seconds while the band rises and falls on the violet tube. A declined purchase should leave them still. Der Riese keeps its original machine.
