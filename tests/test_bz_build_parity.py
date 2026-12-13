@@ -183,6 +183,22 @@ class TestBzBuildParityHooks(unittest.TestCase):
         next_match.call(BZ_HOOKS_MOD, "bz_on_player_spawned", self.host)
         self.assertEqual(next_match.player_prints, [(self.host, banner)])
 
+    def test_both_gauntlets_leave_room_for_the_stage_badge_at_spawn(self) -> None:
+        for roguelite in ("0", "1"):
+            with self.subTest(roguelite=roguelite):
+                self.dvars.set("gauntlet_enabled", "1")
+                self.dvars.set("gauntlet_roguelite", roguelite)
+                self.runtime.call(BZ_HOOKS_MOD, "bz_init")
+                for player in (self.host, self.client):
+                    for _ in range(2):
+                        self.runtime.call(BZ_HOOKS_MOD, "bz_on_player_spawned", player)
+                    self.assertEqual(player.client_dvars["bz_host_build_id"], "0.22.0-dev")
+                self.assertEqual(self.runtime.player_prints, [
+                    (self.host, "Build 0.22.0-dev"), (self.client, "Build 0.22.0-dev"),
+                ])
+                self.runtime.call(BZ_HOOKS_MOD, "bz_on_end_game")
+                self.runtime.player_prints.clear()
+
     def test_parity_log_keeps_non_ascii_and_delimiters_out_of_player_field(self) -> None:
         self.dvars.set("bz_enabled", "1")
         self.client.set_field("playername", "Caf\xe9;|=\n")

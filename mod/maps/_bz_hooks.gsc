@@ -1162,7 +1162,15 @@ bz_on_player_spawned( player )
 		fields[3] = bz_log_kv( "player", bz_build_parity_label( bz_get_player_label( player ) ) );
 		fields[4] = bz_log_kv( "map", bz_build_parity_label( bz_get_map_name() ) );
 		bz_log_emit( "BUILD_PARITY", bz_log_join( fields ) );
-		player IPrintLn( "Base Zombies v" + version + " (" + commit + ") - Co-op: all players must share mod.ff + waw_gauntlet.iwd" );
+		// The Stage and Next Map badge shares this line during Gauntlet prep.
+		if ( bz_gauntlet_dvar_enabled() )
+		{
+			player IPrintLn( "Build " + build_id );
+		}
+		else
+		{
+			player IPrintLn( "Base Zombies v" + version + " (" + commit + ") - Co-op: all players must share mod.ff + waw_gauntlet.iwd" );
+		}
 		player thread bz_watch_build_parity();
 	}
 
