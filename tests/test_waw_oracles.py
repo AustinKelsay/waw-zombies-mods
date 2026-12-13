@@ -528,6 +528,26 @@ class TestScenarioRegistryTh4(unittest.TestCase):
                 self.assertIn(issue, loaded.spec.known_issues, f"{loaded.spec.id} uses undeclared {issue}")
 
 
+class TestCompanionOrdersScenario(unittest.TestCase):
+    def test_spare_crawlers_distinguishes_a_logged_miss_from_a_hit(self) -> None:
+        scenarios.discover()
+        import _companion_orders as orders
+
+        # Der Riese recorded two harmless misses with both zombies still at the same health.
+        misses = [{"shot": str(shot), "miss": "1", "dmg": "0"} for shot in (6, 7)]
+        check = orders._only_logged_misses
+        self.assertTrue(check((5, 5), (5, 5), []))
+        self.assertTrue(check((5, 5), (7, 5), misses))
+        self.assertFalse(check((5, 5), (7, 6), misses))  # a hit even if the event claims otherwise
+        self.assertFalse(check((5, 5), (7, 5), misses[:1]))  # lost event
+        self.assertFalse(check((5, 5), (7, 5), misses[::-1]))
+        self.assertFalse(check((5, 5), (4, 5), []))
+        self.assertFalse(check((5, 5), (5, 5), misses))
+        for bad in ({"miss": "0"}, {"dmg": "1"}, {"miss": ""}, {"shot": "7"}):
+            with self.subTest(bad=bad):
+                self.assertFalse(check((5, 5), (7, 5), [misses[0] | bad, misses[1]]))
+
+
 class TestCompanionTiersScenario(unittest.TestCase):
     def test_damage_is_read_from_the_arranged_zombie_only(self) -> None:
         scenarios.discover()

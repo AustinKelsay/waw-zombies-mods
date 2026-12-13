@@ -131,6 +131,16 @@ def _check_wall_buy(ctx):
     ctx.require("stock_wall_buy_grants_kar98k", "kar98k" in inventory, str(inventory))
 
 
+def _only_logged_misses(before: tuple[int, int], after: tuple[int, int], events: list[dict[str, str]]) -> bool:
+    """Spare Crawlers permits deliberate misses (#396). Account for every shot between the probes."""
+    shots, hits = before
+    final, final_hits = after
+    return final_hits == hits and final - shots == len(events) and all(
+        event.get("shot") == str(number) and event.get("miss") == "1" and event.get("dmg") == "0"
+        for number, event in enumerate(events, start=shots + 1)
+    )
+
+
 def _check_blocked_lane(ctx, walker):
     (comp,) = parse_companions(ctx.probe("companions"))
     point = tuple(round(v) for v in comp.origin)
@@ -138,9 +148,10 @@ def _check_blocked_lane(ctx, walker):
     # Der Riese keeps the raised crawler at this spot on the bullet's path.
     x, y, z = (round(a + 0.7 * (b - a)) for a, b in zip(point, walker))
     in_lane = x, y, z + 16
-    start = _place(ctx, in_lane, "move_crawler", health=1)
+    _place(ctx, in_lane, "move_crawler", health=1)
     walker_before = _zombie(ctx, "walker", walker)
-    shots_before = _counts(ctx.probe("companions"))
+    first = ctx.send("probe companions")
+    start = int(first.ack.fields["t"])
     for _ in range(20):
         time.sleep(0.25)
         elapsed = _game_time(ctx) - start
@@ -149,7 +160,16 @@ def _check_blocked_lane(ctx, walker):
     ctx.require("blocked_lane_duration", elapsed >= 1300, f"{elapsed} game ms")
     ctx.require("blocked_lane_crawler_unhurt", _zombie(ctx, "crawler", in_lane) == 1, str(in_lane))
     ctx.require("blocked_lane_walker_unhurt", _zombie(ctx, "walker", walker) == walker_before, str(walker_before))
-    ctx.require("blocked_lane_no_shot", _counts(ctx.probe("companions")) == shots_before, str(shots_before))
+    last = ctx.send("probe companions")
+    ctx.require("blocked_lane_counters_present", bool(first.probes and last.probes), "Companion probes")
+    first, last = first.probes[0], last.probes[0]
+    # One log poll can contain events beyond an ACK. Bound the window by the actual probe lines.
+    events = [e.fields for e in ctx.tail.events_since(first.offset, "BZ_EVENT", "COMPANION_FIRE", id=comp.ident)
+              if e.offset < last.offset]
+    before, after = _counts(first.fields), _counts(last.fields)
+    common.record(ctx, "blocked_lane", {"before": before, "after": after, "shots": events})
+    ctx.require("blocked_lane_only_misses", _only_logged_misses(before, after, events),
+                f"shots/hits={before}->{after}, events={events}")
 
 
 def run(ctx, short: str) -> None:
