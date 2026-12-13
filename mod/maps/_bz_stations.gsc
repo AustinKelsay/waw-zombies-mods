@@ -479,6 +479,10 @@ bz_stations_pre_init()
 	PrecacheModel( "bz_room_valve" );
 	PrecacheModel( "bz_room_wheel" );
 	PrecacheModel( "bz_room_relief" );
+	PrecacheModel( "bz_room_vane" );
+	PrecacheModel( "bz_room_contact" );
+	PrecacheModel( "bz_room_crown" );
+	PrecacheModel( "bz_room_band" );
 	// These short emitters are already resident on all four stock maps.
 	level.bz_station_spark = LoadFX( "env/electrical/fx_elec_short_oneshot" );
 	level.bz_station_vapour = LoadFX( "system_elements/fx_smoke_trail_small_light_emit" );
@@ -747,15 +751,144 @@ bz_stations_fit_room( station, map_name )
 	station.room_body = bz_stations_fit_part( station, housing, offset, 0, 0 );
 	station.room_drive = bz_stations_fit_part( station, moving, offset + pivot, yaw, 0 );
 	station.room_drive.bz_room_beat = 0;
-	if ( moving == "bz_room_drops" )
+	station.room_on = false;
+	if ( moving == "bz_room_fan" )
+	{
+		station.indicator = bz_stations_fit_part( station, "bz_room_vane", offset + ( 5.32, 0, -12.7 ), 90, 0 );
+	}
+	else if ( moving == "bz_room_tube" )
+	{
+		station.indicator = bz_stations_fit_part( station, "bz_room_contact", offset + ( 10.22, 0, 8.10 ), 0, 0 );
+		station.indicator thread bz_stations_supply( station, "electric_switch_used", 2.18 );
+	}
+	else if ( moving == "bz_room_drops" )
 	{
 		station.room_drive Hide();
+		station.indicator = bz_stations_fit_part( station, "bz_room_crown", offset + ( 6, 3, -10.24 ), 0, 0 );
+		station.indicator Hide();
 	}
 	else if ( moving == "bz_room_wheel" )
 	{
 		station.room_hand = bz_stations_fit_part( station, "bz_station_needle", offset + ( 8.65, -12, 17.4 ), 0, -44 );
 		station.room_cap = bz_stations_fit_part( station, "bz_room_relief", offset + ( 6.5, 13, 16 ), 0, 0 );
+		station.indicator = bz_stations_fit_part( station, "bz_room_band", offset + ( 5.4, 0, -19 ), 0, 0 );
+		station.indicator thread bz_stations_supply( station, "electricity_on", 1.15 );
 	}
+}
+
+// Observe the stock switch once. A cabinet assembled after the switch
+// starts in the powered pose without replaying the sound or waking the room.
+bz_stations_supply( station, flag_name, rise )
+{
+	level endon( "end_game" );
+	level endon( "bz_stations_off" );
+	self endon( "death" );
+	pending = false;
+	while ( !IsDefined( level.flag ) || !IsDefined( level.flag[flag_name] ) || !level.flag[flag_name] )
+	{
+		pending = true;
+		wait 0.25;
+	}
+	station.room_on = true;
+	self notify( "bz_mains" );
+	ready = self.bz_home + ( 0, 0, rise );
+	if ( !pending )
+	{
+		self.origin = ready;
+		return;
+	}
+	self.bz_engaging = true;
+	self MoveTo( ready, 0.25, 0.05, 0.10 );
+	self waittill( "movedone" );
+	self.bz_engaging = undefined;
+	PlaySoundAtPosition( "bz_station_latch", self.origin );
+	// A shared flash of the cabinet lamps. Never cancel the buyer's signal.
+	for ( i = 0; i < level.bz_station_fixtures.size; i++ )
+	{
+		st = level.bz_station_fixtures[i];
+		if ( IsDefined( st.pilot ) && !bz_stations_is_match_locked() )
+		{
+			bz_stations_offer( st );
+		}
+	}
+}
+
+// The fan takes up the weight of the flap, then the hinge settles.
+bz_stations_damper()
+{
+	level endon( "end_game" );
+	level endon( "bz_stations_off" );
+	self endon( "death" );
+	wait 0.30;
+	self bz_stations_roll_and_wait( -68, 0.65, 0.25, 0.20 );
+	self bz_stations_roll_and_wait( 16, 0.35, 0.10, 0.15 );
+	self bz_stations_roll_and_wait( -10, 0.45, 0.20, 0.15 );
+	self bz_stations_roll_and_wait( 62, 1.15, 0.45, 0.25 );
+}
+
+// The mechanical contact follows the ward lamp. Before power it falls
+// back to the red row. After power the white windows stay exposed.
+bz_stations_contact( powered )
+{
+	level endon( "end_game" );
+	level endon( "bz_stations_off" );
+	self endon( "death" );
+	self endon( "bz_mains" );
+	upper = self.bz_home + ( 0, 0, 2.18 );
+	if ( !powered )
+	{
+		self MoveTo( upper, 0.30, 0.10, 0.10 );
+	}
+	wait 0.40;
+	self MoveTo( self.bz_home, 0.10, 0.05, 0 );
+	wait 0.15;
+	self MoveTo( upper, 0.10, 0, 0.05 );
+	wait 0.20;
+	self MoveTo( self.bz_home, 0.20, 0.05, 0.10 );
+	wait 1.55;
+	self MoveTo( upper, 0.20, 0.10, 0.05 );
+	if ( !powered )
+	{
+		wait 0.50;
+		self MoveTo( self.bz_home, 0.35, 0.05, 0.20 );
+	}
+}
+
+bz_stations_pressure_band( powered )
+{
+	level endon( "end_game" );
+	level endon( "bz_stations_off" );
+	self endon( "death" );
+	self endon( "bz_mains" );
+	// A second player can start the valve while the switch is still
+	// seating the band. Let that stroke finish before taking the mover.
+	if ( IsDefined( self.bz_engaging ) )
+	{
+		self waittill( "movedone" );
+	}
+	self MoveTo( self.bz_home + ( 0, 0, 3 ), 0.95, 0.35, 0.15 );
+	self waittill( "movedone" );
+	wait 0.20;
+	self MoveTo( self.bz_home, 0.40, 0.10, 0.15 );
+	self waittill( "movedone" );
+	if ( powered )
+	{
+		self MoveTo( self.bz_home + ( 0, 0, 1.15 ), 0.75, 0.15, 0.35 );
+	}
+}
+
+bz_stations_splash()
+{
+	level endon( "end_game" );
+	level endon( "bz_stations_off" );
+	self endon( "death" );
+	wait 0.30;
+	self Show();
+	self MoveTo( self.bz_home + ( 0, 0, 2.95 ), 0.10, 0, 0.05 );
+	self waittill( "movedone" );
+	self MoveTo( self.bz_home, 0.25, 0.20, 0 );
+	self waittill( "movedone" );
+	self Hide();
 }
 
 // Climb into the red, drop when the outlet opens, then build pressure
@@ -792,8 +925,9 @@ bz_stations_pop_relief()
 
 // Hide at the funnel before resetting the origin. Otherwise clients
 // interpolate an upward streak. The next fall starts on the same sound cue.
-bz_stations_rain_drop()
+bz_stations_rain_drop( crown )
 {
+	crown thread bz_stations_splash();
 	self Show();
 	self MoveTo( self.bz_home - ( 0, 0, 22.5 ), 0.35, 0.30, 0 );
 	self waittill( "movedone" );
@@ -810,12 +944,14 @@ bz_stations_room_motion( station )
 	if ( station.tone == "draft" )
 	{
 		// The gust spins the fan up, then the vanes coast between gusts.
+		station.indicator thread bz_stations_damper();
 		self bz_stations_roll_and_wait( 720, 3, 0.80, 1.4 );
 		self bz_stations_roll_and_wait( 360, 14, 0, 11 );
 	}
 	else if ( station.tone == "relay" )
 	{
 		// One contact bounce and a long brownout before the relay catches.
+		station.indicator thread bz_stations_contact( station.room_on );
 		wait 0.40;
 		self bz_stations_roll_and_wait( 145, 0.10, 0, 0.05 );
 		self bz_stations_roll_and_wait( -92, 0.15, 0.05, 0.05 );
@@ -826,15 +962,16 @@ bz_stations_room_motion( station )
 	else if ( station.tone == "drip" )
 	{
 		wait 0.10;
-		self bz_stations_rain_drop();
+		self bz_stations_rain_drop( station.indicator );
 		wait 0.50;
-		self bz_stations_rain_drop();
+		self bz_stations_rain_drop( station.indicator );
 		wait 0.65;
-		self bz_stations_rain_drop();
+		self bz_stations_rain_drop( station.indicator );
 	}
 	else if ( station.tone == "turbine" )
 	{
 		station.room_hand thread bz_stations_relief_gauge();
+		station.indicator thread bz_stations_pressure_band( station.room_on );
 		self bz_stations_roll_and_wait( 128, 1.15, 0.20, 0.35 );
 		station.room_cap thread bz_stations_pop_relief();
 		// Wait for the slots to open before the optional solo puff (#282).

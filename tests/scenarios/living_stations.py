@@ -252,6 +252,53 @@ VENDING_BRACKETS = {
 }
 
 
+INDICATORS = {"prototype": "vane", "asylum": "contact", "sumpf": "crown", "factory": "band"}
+
+
+def require_room_supply(ctx, short, powered):
+    """Allow an in-flight room accent to finish before measuring the parked indicator."""
+    deadline = time.monotonic() + 30
+    expected = {"asylum": 21.8, "factory": 11.5}[short] if powered else 0
+    while True:
+        state = ctx.probe("station_motion")
+        elapsed = int(state["time"]) - int(state["beat"])
+        settled = not int(state["beat"]) or elapsed >= 3500
+        matches = (state["mains"] == str(int(powered)) and abs(int(state["lift"]) - expected) <= 1)
+        if (settled and matches) or time.monotonic() >= deadline:
+            break
+    key = "mains_on" if powered else "mains_off"
+    common.record(ctx, key, {k: state[k] for k in ("time", "beat", "mains", "indicator", "lift")})
+    ctx.require(key, settled and matches and state["indicator"] == "bz_room_" + INDICATORS[short], str(state))
+
+
+def indicator_checks(short, values, powered):
+    """The wall fitting must complete its own stroke and return to the correct power state."""
+    final = values[-1][1]
+    if short == "prototype":
+        return {
+            "damper_opens": any(500 <= t <= 1750 and x <= -55 for t, x in values),
+            "damper_closes": abs(final) <= 1,
+        }
+    if short == "asylum":
+        return {
+            "contact_lifts": any(x >= 2 for _, x in values),
+            "contact_falls": any(1150 <= t <= 2100 and x < 0.1 for t, x in values),
+            "contact_seats": abs(final - (2.18 if powered else 0)) < 0.12,
+        }
+    if short == "factory":
+        return {
+            "band_rises": any(t <= 1300 and x >= 2.7 for t, x in values),
+            "band_vents": any(1450 <= t <= 2000 and x <= 0.3 for t, x in values),
+            "band_seats": abs(final - (1.15 if powered else 0)) < 0.12,
+        }
+    # The scripted falls and mover completions are on a 50 ms game clock.
+    return {
+        "splashes_at_impacts": all(any(lo <= t <= hi and x > 0.5 for t, x in values)
+                                   for lo, hi in ((400, 850), (1250, 1750), (2250, 2850))),
+        "funnel_clears": final == 0,
+    }
+
+
 def room_stand(short: str, roguelite: bool) -> tuple[int, int, int]:
     """Track the shifted bracket except at Verrückt, where Quick Revive blocks the lens."""
     stand = ROOM_VIEWS[short][1]
@@ -269,6 +316,7 @@ def film_room(ctx, short, *, roguelite=False):
     ctx.capture("room_wide")
     fields = ctx.probe("station_motion")
     ctx.require("installed", fields.get("fixture") == model, str(fields))
+    ctx.require("indicator_installed", fields.get("indicator") == "bz_room_" + INDICATORS[short], str(fields))
     if short == "factory":
         ctx.require("relief_probe", "cap" in fields and "relief_roll" in fields,
                     "Missing cap or gauge telemetry. Check the deployed test build. " + str(fields))
@@ -296,6 +344,7 @@ def film_room(ctx, short, *, roguelite=False):
     samples = []
     pressure = []
     cap_lift = []
+    indicators = []
     with motion(ctx, "fixture", 90, stop_on_exit=True):
         initial = ctx.probe("station_motion")
         beat = int(initial["beat"])
@@ -305,6 +354,8 @@ def film_room(ctx, short, *, roguelite=False):
             if int(state["beat"]) != beat:
                 roll = (int(state["fixture_roll"]) + 180) % 360 - 180
                 samples.append((elapsed, roll, int(state["fall"]) / 10.0))
+                value = (int(state["vane"]) + 180) % 360 - 180 if short == "prototype" else int(state["lift"]) / 10
+                indicators.append((elapsed, value))
                 if short == "factory":
                     pressure.append((elapsed, (int(state["relief_roll"]) + 180) % 360 - 180))
                     cap_lift.append((elapsed, int(state["cap"]) / 10.0))
@@ -313,6 +364,9 @@ def film_room(ctx, short, *, roguelite=False):
             if int(state["time"]) - int(initial["time"]) >= 23000:
                 ctx.fail(f"No complete room accent within 23 game seconds: {state}")
     common.record(ctx, "room_motion", samples)
+    common.record(ctx, "indicator_motion", indicators)
+    for name, passed in indicator_checks(short, indicators, state["mains"] == "1").items():
+        ctx.check(name, passed, str(indicators))
     frames = _room_motion.read_clip(ctx.evidence.frames_dir / "fixture.mp4")
     changes = _room_motion.measure(short, frames)
     common.record(ctx, "fixture_pixels", changes)

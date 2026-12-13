@@ -130,6 +130,32 @@ class TestStationSampling(unittest.TestCase):
                                                      living_stations.VENDING_BRACKETS[short]))
                 self.assertEqual(living_stations.room_stand(short, True), tuple(a + b for a, b in zip(fixed, offset)))
 
+    def test_switch_requires_a_parked_indicator_after_the_last_accent(self):
+        ctx = Mock()
+        ctx.evidence.steps = []
+        ctx.require.side_effect = lambda label, ok, detail: self.assertTrue(ok, label)
+        ready = dict(time="13600", beat="10000", mains="1", indicator="bz_room_contact", lift="21")
+        ctx.probe.side_effect = [dict(ready, time="10350"), dict(ready, lift="0"), ready]
+        living_stations.require_room_supply(ctx, "asylum", True)
+        self.assertEqual(ctx.probe.call_count, 3)
+        ctx.probe.side_effect = None
+        ctx.probe.return_value = dict(ready, mains="0")
+        with patch.object(living_stations.time, "monotonic", side_effect=[0, 31]):
+            with self.assertRaisesRegex(AssertionError, "mains_on"):
+                living_stations.require_room_supply(ctx, "asylum", True)
+
+    def test_wall_indicators_have_distinct_powered_and_unpowered_rest_positions(self):
+        for short, peak, parked in (("asylum", 2.1, 2.1), ("factory", 3, 1.1)):
+            for powered in (True, False):
+                values = [(900, peak), (1600, 0), (3400, parked if powered else 0)]
+                self.assertTrue(all(living_stations.indicator_checks(short, values, powered).values()))
+                self.assertFalse(all(living_stations.indicator_checks(short, values, not powered).values()))
+                self.assertFalse(all(living_stations.indicator_checks(short, values[::2], powered).values()))
+        water = [(550, 2.8), (1500, 2.4), (2600, 2.6), (3400, 0)]
+        self.assertTrue(all(living_stations.indicator_checks("sumpf", water, False).values()))
+        for i in range(4):
+            self.assertFalse(all(living_stations.indicator_checks("sumpf", water[:i] + water[i + 1:], False).values()))
+
     def test_rack_traces_require_real_turns_and_one_complete_delivery(self):
         self.assertTrue(rogue.rack_pose_ok("200,0,12,0,0,0", "open"))
         self.assertTrue(rogue.rack_pose_ok("200,200,0,0,0,0", "off"))
@@ -255,20 +281,23 @@ class TestVisibleRoomMotion(unittest.TestCase):
         self.assertTrue(checks["wheel_visible"])
         self.assertFalse(checks["cap_visible"])
         self.assertFalse(checks["hand_visible"])
-        extra = self.frame((29, 26, 36, 33), (113, 26, 122, 37))
+        self.assertFalse(checks["band_visible"])
+        extra = self.frame((29, 26, 36, 33), (113, 26, 122, 37), (68, 137, 90, 144))
         self.assertTrue(all(self.checks("factory", self.dark, wheel, extra).values()))
 
     def test_relay_has_to_recover_and_a_full_screen_flash_is_rejected(self):
         lamp = self.frame((51, 69, 104, 80))
         self.assertFalse(self.checks("asylum", lamp, self.dark)["tube_relights"])
-        self.assertTrue(all(self.checks("asylum", lamp, self.dark, lamp).values()))
+        self.assertFalse(self.checks("asylum", lamp, self.dark, lamp)["contacts_visible"])
+        contact = self.frame((68, 48, 90, 53))
+        self.assertTrue(all(self.checks("asylum", lamp, contact, lamp).values()))
         flash = bytes([240]) * len(self.dark)
         self.assertFalse(self.checks("asylum", flash, self.dark, flash)["wall_steady"])
 
     def test_ward_wall_checks_both_sides_of_the_tube_inside_the_corner_trim(self):
         lamp = self.frame((51, 69, 104, 80))
         # In the aisle the bright edge of the return wall starts at x=146.
-        trim = self.frame((146, 20, 160, 108))
+        trim = self.frame((146, 20, 160, 108), (68, 48, 90, 53))
         self.assertTrue(all(self.checks("asylum", lamp, trim, lamp).values()))
         for x in (16, 123):
             flash = self.frame((x, 62, x + 16, 100))
@@ -278,18 +307,25 @@ class TestVisibleRoomMotion(unittest.TestCase):
         high = self.frame((86, 52, 90, 57))
         low = self.frame((86, 94, 90, 99))
         self.assertFalse(self.checks("sumpf", high, self.dark)["funnel_visible"])
-        self.assertTrue(all(self.checks("sumpf", high, low).values()))
+        self.assertTrue(self.checks("sumpf", high, low)["funnel_visible"])
+        self.assertFalse(self.checks("sumpf", high, low)["splash_left_visible"])
+        left = self.frame((79, 99, 83, 103))
+        self.assertFalse(self.checks("sumpf", high, low, left)["splash_right_visible"])
+        splash = self.frame((79, 94, 83, 98), (94, 94, 98, 98))
+        self.assertFalse(self.checks("sumpf", high, splash)["funnel_visible"])
+        self.assertTrue(all(self.checks("sumpf", high, low, left, splash).values()))
 
     def test_a_drop_can_only_reappear_at_the_spout_after_the_funnel_clears(self):
         high = self.frame((86, 52, 90, 57))
         middle = self.frame((86, 68, 90, 73))
         low = self.frame((86, 94, 90, 99))
-        good = self.checks("sumpf", high, middle, middle, low, self.dark, high, low)
+        splash = self.frame((79, 99, 83, 103), (94, 99, 98, 103))
+        good = self.checks("sumpf", high, middle, middle, low, splash, high, low)
         self.assertTrue(all(good.values()))
         rewind = self.checks("sumpf", high, middle, low, middle, self.dark)
         self.assertFalse(rewind["drops_only_fall"])
         slow = [self.frame((86, y, 90, y + 5)) for y in range(54, 96, 2)]
-        self.assertTrue(all(self.checks("sumpf", *slow).values()))
+        self.assertTrue(all(self.checks("sumpf", *slow, splash).values()))
         self.assertFalse(self.checks("sumpf", *slow, *reversed(slow))["drops_only_fall"])
         self.assertFalse(self.checks("sumpf", low, high)["drops_fall"])
         self.assertFalse(self.checks("sumpf", high, self.dark, low)["drops_fall"])
@@ -298,7 +334,9 @@ class TestVisibleRoomMotion(unittest.TestCase):
         top = self.frame((60, 56, 92, 74))
         bottom = self.frame((60, 83, 92, 99))
         self.assertFalse(all(self.checks("prototype", self.dark, top).values()))
-        self.assertTrue(all(self.checks("prototype", top, bottom).values()))
+        self.assertFalse(self.checks("prototype", top, bottom)["damper_visible"])
+        vane = self.frame((65, 115, 92, 122))
+        self.assertTrue(all(self.checks("prototype", top, bottom, vane).values()))
         self.assertFalse(all(self.checks("prototype", top, top).values()))
 
     def test_decoder_rejects_partial_and_one_frame_recordings(self):

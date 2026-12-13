@@ -57,6 +57,8 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
                 "bz_station_sill": (8, 8, 1),
                 "bz_station_motes": (16, 16, 1),
                 "bz_room_tube": (24, 24, 2),
+                "bz_room_band": (27, 32, 1),
+                "bz_room_crown": (102, 120, 1),
                 "bz_room_drops": (36, 60, 1),
                 "bz_station_needle": (10, 16, 1),
                 "bz_station_doser": (24, 36, 1),
@@ -340,10 +342,11 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
         meshes = {m.name: m for m in bz_models.build_all_meshes()}
         styles = {s.name: s.material_type for s in bz_models.MATERIAL_SPECS}
         self.assertEqual({name for name in meshes if name.startswith("bz_room_")},
-                         {name for pair in bz_models.ROOM_FIXTURES for name in pair} | {"bz_room_relief"})
-        for body, drive in bz_models.ROOM_FIXTURES:
+                         {name for pair in bz_models.ROOM_FIXTURES for name in pair} |
+                         {"bz_room_relief", *bz_models.ROOM_INDICATORS})
+        for (body, drive), indicator in zip(bz_models.ROOM_FIXTURES, bz_models.ROOM_INDICATORS, strict=True):
             with self.subTest(body=body):
-                parts = (meshes[body], meshes[drive])
+                parts = (meshes[body], meshes[drive], meshes[indicator])
                 if drive == "bz_room_wheel":
                     parts += (meshes["bz_station_needle"], meshes["bz_room_relief"])
                 materials = {m for part in parts for m in part.materials}
@@ -366,6 +369,60 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
         self.assertGreater(max(math.hypot(x, y) for (x, y, z), _ in cap.verts if z > 0), 2.89)
         slots = [f for f in cap.faces if cap.materials[f.mat_idx] == "mtl_bz_room_glass" and f.uv0[0] < 0.25]
         self.assertEqual(len(slots), 8)
+
+    def test_indicator_travel_stays_inside_the_fixture(self) -> None:
+        vane = bz_models.build_room_vane()
+        for angle in range(-68, 1):
+            for point, _ in vane.verts:
+                along, inward, height = bz_models.rot_x(point, angle)
+                self.assertLess(abs(along), 10.8)
+                self.assertTrue(4.27 < 5.32 - inward < 13)
+                self.assertTrue(-19.1 < -12.7 + height < -11.1)
+        contact = bz_models.build_room_contact()
+        for (_, y, z), _ in contact.verts:
+            self.assertLess(abs(y), 7.6)
+            self.assertTrue(6.4 < 8.1 + z <= 10.28 + z < 12.15)
+        for face in contact.faces:
+            # Sleeves wrap around their rails, outside the three windows.
+            pts = [contact.verts[k][0] for k in (face.v0, face.v1, face.v2)]
+            if min(p[1] for p in pts) <= 5.39 and max(p[1] for p in pts) >= -5.39:
+                self.assertGreater(min(p[0] for p in pts) + 10.22, 9.62)
+        crown = bz_models.build_room_crown()
+        for (x, y, z), _ in crown.verts:
+            self.assertLess(math.hypot(x, y), 4.8)
+            self.assertLess(-10.24 + z, -7.24)
+        self.assertGreater(max(p[2] for p, _ in crown.verts), 2.7)
+        for (x, y, z), _ in bz_models.build_room_band().verts:
+            # Even the chord between two vertices clears the pipe.
+            self.assertGreater(math.hypot(x, y) * math.cos(math.radians(15)), 4.4)
+            self.assertTrue(-19.9 < -19 + z <= -16 + z < -15.1)
+            self.assertLess(5.4 + x, 10.9)
+
+    def test_relay_windows_clear_the_top_guard_when_seen_from_below(self) -> None:
+        box, _ = bz_models.build_room_relay()
+        # Eye at the near cabinet mark, 21 units below the centre of the tube.
+        guard = max((x, z) for (x, y, z), _ in box.verts if abs(y) < 12 and 4.5 < z < 5)
+        lenses = []
+        for face in box.faces:
+            if box.materials[face.mat_idx] == "mtl_bz_room_glass":
+                pts = [box.verts[k][0] for k in (face.v0, face.v1, face.v2)]
+                lenses.extend(p for p in pts if abs(p[1]) < 6)
+        self.assertEqual(len(lenses), 6 * 6)
+        # The back of the travelling leaf must still mask the lower edge
+        # of the covered row at the steepest playable viewing angle.
+        contact = bz_models.build_room_contact()
+        leaf = []
+        for face in contact.faces:
+            pts = [contact.verts[k][0] for k in (face.v0, face.v1, face.v2)]
+            if min(y for _, y, _ in pts) < 0 < max(y for _, y, _ in pts):
+                leaf.extend((10.22 + x, z) for x, _, z in pts)
+        back = min(x for x, _ in leaf)
+        extent = max(z for x, z in leaf if x == back)
+        for x, _, z in lenses:
+            height_at_guard = z - (guard[0] - x) / (26 - x) * (z + 21)
+            self.assertGreater(height_at_guard, guard[1])
+            height_at_leaf = z - (back - x) / (26 - x) * (z + 21)
+            self.assertLess(abs(height_at_leaf - (8.10 if z < 9.19 else 10.28)), extent)
 
     def test_valve_dial_and_painted_rim_use_separate_faces_of_the_same_sheet(self) -> None:
         pipe, wheel = bz_models.build_room_valve()

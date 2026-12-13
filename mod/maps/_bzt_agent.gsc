@@ -2276,6 +2276,10 @@ bzt_agent_probe_station_motion( p )
 			fields += ";fixture=" + st.room_drive.model + ";beat=" + st.room_drive.bz_room_beat;
 			fields += ";bracket=" + bzt_agent_vec( st.room_body.origin );
 			fields += ";fixture_roll=" + Int( st.room_drive.angles[2] );
+			fields += ";mains=" + bzt_agent_bool( st.room_on );
+			fields += ";indicator=" + st.indicator.model;
+			fields += ";vane=" + Int( st.indicator.angles[2] );
+			fields += ";lift=" + Int( 10 * Distance( st.indicator.origin, st.indicator.bz_home ) );
 			if ( IsDefined( st.room_hand ) )
 			{
 				fields += ";relief_roll=" + Int( st.room_hand.angles[2] );

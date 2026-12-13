@@ -119,7 +119,7 @@ def require_wall_only(ctx, short: str) -> None:
     motion = ctx.probe("station_motion")
     common.record(ctx, "moving_parts", motion)
     ctx.require("room_hardware", motion.get("fixture") == living_stations.ROOM_VIEWS[short][0], str(motion))
-    cabinet = {"perks_lamp", "perks_roll", "perks_travel", "sleeves", "dust", "far_dust"}
+    cabinet = {"perks_lamp", "perks_roll", "perks_travel", "sleeves", "dust", "far_dust", "tap", "flow", "pour"}
     ctx.require("no_orphaned_parts", cabinet.isdisjoint(motion), str(motion))
 
 
@@ -289,11 +289,13 @@ def run_machines(ctx, short: str) -> None:
         standard = [m for m in spawned if m["perk"] in STANDARD_PRICE]
         ctx.require("a_standard_perk_machine", bool(standard), str(spawned))
         if short in POWERED_MAPS:
+            living_stations.require_room_supply(ctx, short, False)
             refused = ctx.start_trace("vend", 50)
             refuse_before_power(ctx, standard[0])
             require_racks(ctx, refused, spawned, "off")
             turning = world.flip_power(ctx, world.PLANS[short], trace=("vend", 80))
             require_racks(ctx, turning, spawned, "open")
+            living_stations.require_room_supply(ctx, short, True)
         buy_tiers(ctx, standard[0], racks=spawned)
     with ctx.step("no_script_errors"):
         living_stations.check_station_audio(ctx)

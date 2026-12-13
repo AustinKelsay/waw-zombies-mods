@@ -123,6 +123,8 @@ ROOM_FIXTURES = (
     ("bz_room_valve", "bz_room_wheel"),
 )
 
+ROOM_INDICATORS = ("bz_room_vane", "bz_room_contact", "bz_room_crown", "bz_room_band")
+
 ALL_CUSTOM_XMODELS: tuple[str, ...] = (
     "viewmodel_bz_acid_sprayer",
     "world_bz_acid_sprayer",
@@ -163,6 +165,7 @@ ALL_CUSTOM_XMODELS: tuple[str, ...] = (
     *(f"bz_station_{kind}_pilot" for kind in _PILOT_GLASS),
     *(name for pair in ROOM_FIXTURES for name in pair),
     "bz_room_relief",
+    *ROOM_INDICATORS,
     "bz_vend_case",
     "bz_vend_carrier",
     # Wave 2 (NSV-W2, Sheet 09 — 7 XMODELs, +3 weapons, 0 FX)
@@ -3385,6 +3388,14 @@ def build_room_vent() -> tuple[MeshBuilder, MeshBuilder]:
     for y in (-10, 10):
         for z in (-10, 10):
             case.add_tapered_prism(_ROOM_BRASS, (2.48, y, z), (3.05, y, z), 0.94, 0.82, sides=6, cap_start=False)
+    # A second, narrow duct below the grille. The draft pushes open its
+    # striped damper to expose the warm louvers behind it.
+    case.add_beveled_box(case.metal, (1.28, 0, -15.5), (5.0, 21.6, 7.2), bevel=0.37)
+    _room_light(case, 3.84, 0, -15.6, 15.8, 4.25, (0.114, 0.17, 0.386, 0.25))
+    for z in (-16.7, -15.5, -14.3):
+        case.add_box(_ROOM_IRON, (4, 0, z), (0.54, 16.1, 0.44), omit_back=True)
+    for y in (-9.32, 9.32):
+        case.add_box(_ROOM_BRASS, (4.15, y, -12.7), (3.6, 1.9, 2.18), omit_back=True)
     case.finish_metal()
 
     fan = _FieldMesh("bz_room_fan", _ROOM_FRAME)
@@ -3406,6 +3417,26 @@ def build_room_vent() -> tuple[MeshBuilder, MeshBuilder]:
     return case, fan
 
 
+def build_room_vane() -> MeshBuilder:
+    """Brass hinge, counterweighted steel flap and downward-pointing witness mark."""
+    m = _FieldMesh("bz_room_vane", _ROOM_FRAME)
+    # Installed at yaw 90. Local -Y is the outward side of the flap.
+    m.add_tapered_prism(_ROOM_BRASS, (-9.24, 0, 0), (9.24, 0, 0), 0.76, 0.76,
+                        sides=8, cap_start=False, cap_end=False)
+    m.add_beveled_box(m.metal, (0, 0, -3.06), (16.6, 0.60, 5.8), bevel=0.14)
+    m.panel("stripe", (-8.0, -0.34, -5.72), (8.0, -0.34, -5.72), (8.0, -0.34, -3.11), (-8.0, -0.34, -3.11))
+    for side in (-1, 1):
+        x1, x2 = sorted((0, 3.5 * side))
+        z1, z2 = -2.87 + abs(x1) * 0.23, -2.87 + abs(x2) * 0.23
+        m.add_quad_uv(_ROOM_GLASS, (x1, -0.35, z1), (x2, -0.35, z2),
+                      (x2, -0.35, z2 + 1.12), (x1, -0.35, z1 + 1.12),
+                      (0.06, 0.68), (0.20, 0.68), (0.20, 0.60), (0.06, 0.60))
+        m.add_tapered_prism(_ROOM_IRON, (side * 6.7, 0, 0), (side * 7.95, 0, 0),
+                            0.94, 0.94, sides=8, rim_fan=True)
+    m.finish_metal()
+    return m
+
+
 def build_room_relay() -> tuple[MeshBuilder, MeshBuilder]:
     """Verruckt. A protected opal ward lamp on ceramic stand-offs."""
     box = _FieldMesh("bz_room_relay", _ROOM_FRAME)
@@ -3419,6 +3450,25 @@ def build_room_relay() -> tuple[MeshBuilder, MeshBuilder]:
         box.add_box(box.metal, (10.85, 0, side * 1.9), (0.45, 21, 0.39))
     for y in (-8, -4, 0, 4, 8):
         box.add_box(box.metal, (10.52, y, 0), (0.52, 0.44, 8.9))
+    # Carry the contacts out over the guard. From the cabinet below the
+    # lamp the player should still see the pilot windows under the grille.
+    box.add_beveled_box(box.metal, (3.55, 0, 9.05), (10.7, 21.6, 6.2), bevel=0.46)
+    for side in (-1, 1):
+        y = 9.38 * side
+        box.add_tapered_prism(_ROOM_IRON, (8.72, y, 8.7), (11.55, y, 8.7),
+                              2.26, 1.82, sides=10, cap_start=False, rim_fan=True)
+        box.add_tapered_prism(_ROOM_BRASS, (11.4, y, 8.7), (13.8, y, 8.7),
+                              1.28, 0.92, sides=8, cap_start=False, rim_fan=True)
+        _room_light(box, 11.59, y, 8.7, 2.46, 2.46, (0.06, 0.56, 0.19, 0.67))
+        guide = 6.70 * side
+        box.add_tapered_prism(_ROOM_BRASS, (10.22, guide, 6.35), (10.22, guide, 11.92),
+                              0.35, 0.35, sides=6, rim_fan=True)
+        for z in (6.67, 11.66):
+            box.add_box(box.metal, (9.54, guide, z), (2, 1.36, 0.74), omit_back=True)
+    for y in (-3.7, 0, 3.7):
+        box.add_beveled_box(_ROOM_IRON, (9.13, y, 9.16), (0.89, 3.38, 4.96), bevel=0.20)
+        _room_light(box, 9.62, y, 10.28, 2.64, 1.62, (0.29, 0.55, 0.42, 0.70))
+        _room_light(box, 9.62, y, 8.10, 2.64, 1.62, (0.70, 0.20, 0.80, 0.30))
     box.finish_metal()
 
     # The long axis is local X (installed at 90 degrees). One blackened
@@ -3434,6 +3484,23 @@ def build_room_relay() -> tuple[MeshBuilder, MeshBuilder]:
         else:
             tube.add_quad(_ROOM_IRON, a, d, c, b)
     return box, tube
+
+
+def build_room_contact() -> MeshBuilder:
+    """A spring contact, sliding over two rows of pilot windows."""
+    m = _FieldMesh("bz_room_contact", _ROOM_FRAME)
+    # The thin leaf slides just clear of the glass. A deep lip would
+    # expose both rows of lights to anyone under the lamp.
+    m.add_beveled_box(m.metal, (-0.46, 0, 0), (0.20, 12.0, 2.04), bevel=0.04)
+    m.add_tapered_prism(_ROOM_BRASS, (-0.27, -6.98, 0), (-0.27, 6.98, 0),
+                        0.16, 0.16, sides=6, cap_start=False, cap_end=False)
+    # The cheeks slide along the two upright guides on the lamp housing.
+    for side in (-1, 1):
+        m.add_box(_ROOM_IRON, (0, side * 6.7, 0), (1.95, 1.62, 1.5))
+        m.add_tapered_prism(_ROOM_BRASS, (0.90, side * 6.7, 0), (1.38, side * 6.7, 0),
+                            0.64, 0.55, sides=6, cap_start=False, rim_fan=True)
+    m.finish_metal()
+    return m
 
 
 def build_room_collector() -> tuple[MeshBuilder, MeshBuilder]:
@@ -3477,6 +3544,23 @@ def build_room_collector() -> tuple[MeshBuilder, MeshBuilder]:
     return tank, drop
 
 
+def build_room_crown() -> MeshBuilder:
+    """Six little jets and their beads, all returning below the funnel rim."""
+    m = MeshBuilder("bz_room_crown", BONES_RIGID, model_type="rigid")
+    for i, height in enumerate((2.52, 1.94, 1.48, 2.25, 1.61, 1.87)):
+        a = i * 60 + 17
+        start = len(m.faces)
+        base, tip = rot_z((0.7, 0, -0.63), a), rot_z((2.1, 0, height * 0.57), a)
+        m.add_tapered_prism(_ROOM_GLASS, base, tip, 0.35, 0.09, sides=4, cap_start=False, cap_end=False)
+        center = rot_z((2.7, 0, height), a)
+        m.add_tapered_prism(_ROOM_GLASS, v_add(center, (0, 0, -0.31)), center, 0.045, 0.26,
+                            sides=3, cap_start=False, cap_end=False)
+        m.add_tapered_prism(_ROOM_GLASS, center, v_add(center, (0, 0, 0.37)), 0.26, 0.045,
+                            sides=3, cap_start=False, cap_end=False)
+        _remap_faces_to_atlas(m, start, len(m.faces), _ROOM_GLASS, 0.53, 0.97, (0.88, 0.97))
+    return m
+
+
 def build_room_valve() -> tuple[MeshBuilder, MeshBuilder]:
     """Der Riese. A flanged return line with an offset gauge and relief outlet."""
     pipe = _FieldMesh("bz_room_valve", _ROOM_FRAME)
@@ -3485,14 +3569,14 @@ def build_room_valve() -> tuple[MeshBuilder, MeshBuilder]:
     pipe.add_tapered_prism(_ROOM_IRON, (5.4, 0, -28), (5.4, 0, 26), 4.4, 4.4, sides=12,
                            cap_start=False, cap_end=False)
     for z in (-21, -14, 14, 21):
-        pipe.add_tapered_prism(pipe.metal, (5.4, 0, z - 1.1), (5.4, 0, z + 1.1), 5.55, 5.55, sides=8)
+        pipe.add_tapered_prism(pipe.metal, (5.4, 0, z - 1.1), (5.4, 0, z + 1.1), 5.55, 5.55, sides=8, rim_fan=True)
     for z in (-27, 25):
         pipe.add_box(pipe.metal, (4, 0, z), (13, 14, 4.2), omit_back=True)
     pipe.conduit(_ROOM_BRASS, 5.0, [(0, 8.5), (-8, 8.5), (-12, 12.5), (-12, 16.0)], 1.3)
-    pipe.add_tapered_prism(pipe.metal, (2.6, -12, 17.4), (8, -12, 17.4), 4.86, 4.86, sides=12, cap_end=False)
+    pipe.add_tapered_prism(pipe.metal, (2.6, -12, 17.4), (8, -12, 17.4), 4.86, 4.86, sides=12, cap_end=False, rim_fan=True)
     pipe.gauge(8.1, -12, 17.4, 4.5, _ROOM_BRASS, dial=(_ROOM_GLASS, _PRESSURE_DIAL))
     pipe.conduit(pipe.metal, 6.5, [(0, 4.5), (8.2, 4.5), (13, 9.3), (13, 14.8)], 2.1)
-    pipe.add_tapered_prism(_ROOM_IRON, (6.5, 13, 10.7), (6.5, 13, 16), 2.82, 2.89, sides=8)
+    pipe.add_tapered_prism(_ROOM_IRON, (6.5, 13, 10.7), (6.5, 13, 16), 2.82, 2.89, sides=8, rim_fan=True)
     pipe.add_tapered_prism(_ROOM_BRASS, (8, 0, 0), (13, 0, 0), 3.8, 2.4, sides=8, cap_start=False)
     pipe.finish_metal()
 
@@ -3506,10 +3590,24 @@ def build_room_valve() -> tuple[MeshBuilder, MeshBuilder]:
         wheel.add_quad_uv(_ROOM_GLASS, *[rot_x(p, a) for p in
                           ((1.36, 9, -width), (1.36, 10.6, -width), (1.36, 10.6, width), (1.36, 9, width))],
                           (u, 0.71), (u + 0.04, 0.71), (u + 0.04, 0.66), (u, 0.66))
-    wheel.add_tapered_prism(_ROOM_BRASS, (-1.32, 0, 0), (1.75, 0, 0), 2.85, 2.4, sides=8)
+    wheel.add_tapered_prism(_ROOM_BRASS, (-1.32, 0, 0), (1.75, 0, 0), 2.85, 2.4, sides=8, rim_fan=True)
     wheel.add_tapered_prism(wheel.metal, (1.6, 0, 0), (2.35, 0, 0), 1.65, 1.58, sides=6, cap_start=False)
     wheel.finish_metal()
     return pipe, wheel
+
+
+def build_room_band() -> MeshBuilder:
+    """Pale pressure follower constrained by the two lower flanges."""
+    m = MeshBuilder("bz_room_band", BONES_RIGID, model_type="rigid")
+    # Only the visible arc of the collar is exposed outside the backplate.
+    for i in range(-4, 4):
+        a, b = math.radians(i * 30), math.radians((i + 1) * 30)
+        p = (4.83 * math.cos(a), 4.83 * math.sin(a))
+        q = (4.83 * math.cos(b), 4.83 * math.sin(b))
+        for z0, z1, lo, hi in ((-0.76, 0.32, 0.07, 0.21), (0.32, 0.76, 0.31, 0.45)):
+            m.add_quad_uv(_ROOM_GLASS, (*p, z0), (*q, z0), (*q, z1), (*p, z1),
+                          (lo, 0.69), (hi, 0.69), (hi, 0.57), (lo, 0.57))
+    return m
 
 
 def build_room_relief() -> MeshBuilder:
@@ -6468,6 +6566,10 @@ def build_all_meshes() -> list[MeshBuilder]:
         *build_room_collector(),
         *build_room_valve(),
         build_room_relief(),
+        build_room_vane(),
+        build_room_contact(),
+        build_room_crown(),
+        build_room_band(),
         *build_vend_rack(),
         # Wave 2 (NSV-W2, Sheet 09 — 7 XMODELs)
         build_pap_cluster_grenade("viewmodel_bz_pap_cluster", is_world=False),

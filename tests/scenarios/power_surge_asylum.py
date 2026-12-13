@@ -3,6 +3,7 @@
 import _common as common
 import _matrix
 import _world_state as world
+import living_stations
 from art_capture import game_ms, motion, wait_until_ms
 from waw_harness.client_log import fx_limit_lines
 from waw_harness.scenarios import Scenario
@@ -28,6 +29,7 @@ def run(ctx):
         beginning = ctx.wait_event("BZ_EVENT", "ROUND_START", since=ctx.tail.map_cursor(), timeout_s=180, round="6")
         ctx.send("freeze_ai 1")
         world.require_power(ctx, PLAN, ctx.probe("world"), "0")
+        living_stations.require_room_supply(ctx, "asylum", False)
         ctx.send("teleport -346 -225 235 0 5")
         # The same press during Prep misses the spike. Keep the power room in
         # view for the first thirteen seconds of round six, including the dust.
@@ -45,6 +47,7 @@ def run(ctx):
             # Include the last wire, the door's startup and all perk lights.
             wait_until_ms(ctx, powered + 8000)
         world.require_power(ctx, PLAN, ctx.probe("world"), "1")
+        living_stations.require_room_supply(ctx, "asylum", True)
         ctx.capture("after_switch")
         ctx.tail.poll()
         drops = fx_limit_lines(ctx.tail.slice(cursor))

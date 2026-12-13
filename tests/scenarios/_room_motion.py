@@ -23,13 +23,22 @@ WINDOWS = {
         "fan_ne": ((80, 53, 107, 80), 80),
         "fan_sw": ((53, 80, 80, 107), 80),
         "fan_se": ((80, 80, 107, 107), 80),
+        "damper": ((56, 111, 105, 135), 95),
     },
-    "asylum": {"tube": ((49, 68, 106, 81), 200)},
-    "sumpf": {"spout": ((72, 43, 105, 77), 10), "funnel": ((72, 77, 105, 109), 10)},
+    "asylum": {"tube": ((49, 68, 106, 81), 200), "contacts": ((60, 42, 100, 58), 45)},
+    # Track the falling bead down the centre, stopping above the lip. The
+    # crown rises on impact, so sample its two sides outside the fall.
+    "sumpf": {
+        "spout": ((85, 43, 92, 77), 10),
+        "funnel": ((85, 77, 92, 97), 10),
+        "splash_left": ((72, 92, 85, 108), 4),
+        "splash_right": ((92, 92, 104, 108), 4),
+    },
     "factory": {
         "hand": ((14, 4, 61, 49), 12),
         "cap": ((97, 2, 150, 50), 28),
         "wheel": ((30, 50, 120, 134), 100),
+        "band": ((59, 135, 95, 154), 80),
     },
 }
 
