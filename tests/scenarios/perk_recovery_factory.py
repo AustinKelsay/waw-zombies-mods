@@ -91,8 +91,10 @@ def run(ctx):
 
     with ctx.step("return_to_station"):
         ctx.send("freeze_ai 1")
+        # A last shove can carry the player a few units after teleport. Require
+        # the real Use, purchase, drink and full icon row even in that case.
         score = common.buy_from_station(ctx, "perks", "btn_perk_lightweight", "lightweight",
-                                        cost=common.LIGHTWEIGHT_COST, score_before=score)
+                                        cost=common.LIGHTWEIGHT_COST, score_before=score, tolerance=4)
         check_kit(ctx, "after_return", 0, score, (*KIT, row.key_for("lightweight")))
         ctx.capture("after_return")
         peak = int(row.census(ctx, "after_return")["peak"])
