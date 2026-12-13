@@ -258,6 +258,25 @@ class TestCompanionAnimation(unittest.TestCase):
             self._tick(gsc, comp, "move", 15100)
             self.assertIs(comp.get_field("bz_watch_start"), UNDEFINED)
 
+    def test_idle_order_acknowledgement_faces_the_owner_then_releases(self) -> None:
+        gsc, player, comp = self._comp()
+        comp.set_pos(0, 0, 0)
+        comp.set_angles(0, 0)
+        player.set_pos(0, -80, 0)
+        self._tick(gsc, comp, "hold", 500)
+        pose = list(comp.anim_log)
+        gsc.sim_time_ms = 1000
+        gsc.call(BZ_COMPANIONS_MOD, "bz_companions_set_order", player, "spare_crawlers", "use")
+        self._tick(gsc, comp, "hold", 1700)
+        self.assertAlmostEqual(comp.get_field("angles")[1], -30)
+        self._tick(gsc, comp, "hold", 2400)
+        self.assertAlmostEqual(comp.get_field("angles")[1], 0)
+        self.assertEqual(comp.anim_log, pose)
+        player.set_pos(0, 500, 0)
+        player.set_field("bz_order_at", 2500)
+        self._tick(gsc, comp, "hold", 3200)
+        self.assertAlmostEqual(comp.get_field("angles")[1], 0)
+
     def test_heading_wrap_preserves_scan_and_staging_cancels_it(self) -> None:
         gsc, _, comp = self._comp()
         comp.set_angles(0, 355)

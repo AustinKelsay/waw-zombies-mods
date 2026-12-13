@@ -456,6 +456,11 @@ bz_stations_pre_init()
 	PrecacheModel( "bz_station_float" );
 	PrecacheModel( "bz_station_perks_pilot" );
 	PrecacheModel( "bz_station_motes" );
+	PrecacheModel( "bz_station_sill" );
+	// These short emitters are already resident on all four stock maps.
+	level.bz_station_spark = LoadFX( "env/electrical/fx_elec_short_oneshot" );
+	level.bz_station_vapour = LoadFX( "system_elements/fx_smoke_trail_small_light_emit" );
+	level.bz_station_spray = LoadFX( "bio/player/fx_footstep_water" );
 	PrecacheModel( "bz_station_class_pilot" );
 	PrecacheModel( "bz_station_arsenal_pilot" );
 	PrecacheModel( "bz_station_pap_pilot" );
@@ -563,6 +568,7 @@ bz_stations_fit_parts( station )
 		station.slide = bz_stations_fit_part( station, "bz_station_doser", ( 9.92, 0, 50.8 ), 0, 0 );
 		station.pilot = bz_stations_fit_part( station, "bz_station_perks_pilot", ( 9.8, 0, 23.97 ), 90, -22 );
 		station.pilot_time = 1.25;
+		front = 11;
 		station.dust = bz_stations_fit_part( station, "bz_station_motes", ( 12, -4, 43 ), 0, 0 );
 		station.dust_far = bz_stations_fit_part( station, "bz_station_motes", ( 14, 4, 37 ), 0, 147 );
 	}
@@ -573,12 +579,14 @@ bz_stations_fit_parts( station )
 		station.slide = bz_stations_fit_part( station, "bz_station_plotter", ( 1.805, -8.6, 39.914 ), 0, 0 );
 		station.pilot = bz_stations_fit_part( station, "bz_station_class_pilot", ( 7.2, 0, 18.92 ), 90, -22 );
 		station.pilot_time = 1.70;
+		front = 13;
 	}
 	else if ( station.id == "arsenal" )
 	{
 		station.crank = bz_stations_fit_part( station, "bz_station_crank", ( 16.6, -17.2, 36.8 ), 0, -16 );
 		station.pilot = bz_stations_fit_part( station, "bz_station_arsenal_pilot", ( 3.4, 0, 59.7 ), 90, -22 );
 		station.pilot_time = 2.05;
+		front = 14;
 	}
 	else if ( station.id == "pap" )
 	{
@@ -587,7 +595,28 @@ bz_stations_fit_parts( station )
 		station.slide = bz_stations_fit_part( station, "bz_station_float", ( 10.2, 18.8, 40.3 ), 0, 0 );
 		station.pilot = bz_stations_fit_part( station, "bz_station_pap_pilot", ( 13.6, 0, 42.6 ), 90, -22 );
 		station.pilot_time = 1.50;
+		front = 15;
 	}
+	else
+	{
+		return;
+	}
+
+	// Select the weathered side that faces out of the base.
+	turn = 0;
+	if ( IsDefined( station.tone ) && station.tone == "relay" )
+	{
+		turn = 90;
+	}
+	else if ( IsDefined( station.tone ) && station.tone == "drip" )
+	{
+		turn = 180;
+	}
+	else if ( IsDefined( station.tone ) && station.tone == "turbine" )
+	{
+		turn = 270;
+	}
+	station.sill = bz_stations_fit_part( station, "bz_station_sill", ( front - 5.92, 0, 2.05 ), turn, 0 );
 }
 
 // Only called from child threads guarded by end_game and mover death.
@@ -852,12 +881,50 @@ bz_stations_turn_crank()
 {
 	level endon( "end_game" );
 	self endon( "death" );
-	self bz_stations_roll_and_wait( 132, 0.70, 0.20, 0.35 );
+	// Run up against the stop and let the spindle settle back one tooth.
+	self bz_stations_roll_and_wait( 177, 0.65, 0.20, 0.20 );
+	self bz_stations_roll_and_wait( -45, 0.25, 0.05, 0.15 );
 	wait 0.25;
 	if ( IsDefined( self ) )
 	{
 		self bz_stations_roll_and_wait( -132, 0.95, 0.20, 0.45 );
 		PlaySoundAtPosition( "bz_station_latch", self.origin );
+	}
+}
+
+// A single short discharge at a fixed cabinet port, timed to the working stroke.
+// The model owns the delay so dismantling the Station cancels a pending release.
+bz_stations_discharge( station )
+{
+	level endon( "end_game" );
+	self endon( "death" );
+	fwd = AnglesToForward( station.angles );
+	across = ( 0 - fwd[1], fwd[0], 0 );
+	if ( station.id == "class" )
+	{
+		wait 0.15;
+		PlayFX( level.bz_station_spark, self.origin - fwd * 7.6 + across * 6.8 + ( 0, 0, 53.5 ), fwd );
+		return;
+	}
+	if ( station.id == "pap" )
+	{
+		wait 1.35;
+		port = self.origin - fwd * 2.2 + across * 20.1 + ( 0, 0, 68 );
+	}
+	else
+	{
+		wait 0.60;
+		port = self.origin + fwd * 10 + across * 8.6 + ( 0, 0, 57 );
+		if ( station.tone == "drip" )
+		{
+			PlayFX( level.bz_station_spray, port, ( 0, 0, 1 ) );
+			return;
+		}
+	}
+	for ( i = 0; i < 4; i++ )
+	{
+		PlayFX( level.bz_station_vapour, port + ( 0, 0, i * 1.25 ), ( 0, 0, 1 ) );
+		wait 0.05;
 	}
 }
 
@@ -883,6 +950,10 @@ bz_stations_cycle( sid )
 		return;
 	}
 	station.cycle_end = now + 2600;
+	if ( sid != "arsenal" )
+	{
+		station.model thread bz_stations_discharge( station );
+	}
 	PlaySoundAtPosition( "bz_station_" + sid, station.origin + ( 0, 0, 38 ) );
 	if ( IsDefined( station.needle ) )
 	{
@@ -964,6 +1035,7 @@ bz_stations_spawn_one( map_name, spec )
 	if ( IsDefined( vis ) )
 	{
 		level.bz_station_entities[level.bz_station_entities.size] = vis;
+		station.tone = bz_stations_room_tone( map_name );
 		bz_stations_fit_parts( station );
 		station.pilot thread bz_stations_idle_pilot( station.pilot_time );
 		if ( IsDefined( station.dust ) )
