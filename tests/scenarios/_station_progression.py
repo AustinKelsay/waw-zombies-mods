@@ -12,7 +12,8 @@ from waw_harness.scenarios import Scenario, ScenarioFailure
 
 def scenario(short, order, start_round):
     plan = _matrix.PLANS[short]
-    dvars = dict(world.run_dvars(1, 2, order))
+    # These routes measure stock Prep. Bargain Bin rolls a 30-second timer and has its own scenarios.
+    dvars = dict(world.run_dvars(1, 2, order, ("gauntlet_test_directive", "none")))
     dvars.update(gauntlet_start_round=str(start_round), gauntlet_target_round=str(start_round + 4),
                  gauntlet_total_rounds=str(start_round - 1), gauntlet_player_points="")
     return Scenario(

@@ -56,6 +56,21 @@ class FakeCtx:
 
 
 class TestStationProgressionFunds(unittest.TestCase):
+    def test_stock_route_excludes_bargain_bin_without_overriding_prep_length(self) -> None:
+        for scenario in (prototype.SCENARIO, asylum.SCENARIO):
+            with self.subTest(route=scenario.id):
+                dvars = dict(scenario.dvars)
+                self.assertEqual(dvars.get("gauntlet_test_directive"), "none")
+                self.assertNotIn("gauntlet_test_prep_duration", dvars)
+
+    def test_short_prep_still_fails_before_seeding_route_funds(self) -> None:
+        ctx = FakeCtx(score=600)
+        prep = SimpleNamespace(fields={"duration": "30"}, raw="PREP_PHASE_START")
+        with mock.patch.object(ctx, "wait_event", return_value=prep):
+            with self.assertRaisesRegex(AssertionError, "stock_prep_duration"):
+                route.start_prep(ctx, _matrix.NACHT, floor=600, funds=3000)
+        self.assertEqual(ctx.sent, [])
+
     def test_floors_match_points_floor_formula(self) -> None:
         self.assertEqual(stage_floor(prototype.START_ROUND), prototype.ROUTE_FLOOR)
         self.assertEqual(stage_floor(asylum.START_ROUND), asylum.ROUTE_FLOOR)
