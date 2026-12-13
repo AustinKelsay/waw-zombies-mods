@@ -265,7 +265,7 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
         self.assertTrue(z_cone.get_field("bz_stunned"))
         self.assertGreater(len(z_cone.damage_events), 0)  # DID take frontal cleave damage (dist ~95 <= 112)
         self.assertTrue(
-            all(fx in ("misc/fx_zombie_powerup_on", "misc/fx_exp_raygun_impact", "env/electrical/fx_elec_short_oneshot", "bio/player/fx_footstep_water", "misc/fx_zombie_bloodsplat", "misc/fx_trail_raygun_geotrail", "weapon/grenade/fx_trail_rifle_grenade") for fx in gsc.load_fx_calls),
+            all(fx in ("misc/fx_zombie_powerup_on", "misc/fx_exp_raygun_impact", "env/electrical/fx_elec_short_oneshot", "bio/player/fx_footstep_water", "misc/fx_zombie_bloodsplat", "misc/fx_trail_raygun_geotrail", "weapon/grenade/fx_trail_rifle_grenade", "system_elements/fx_smoke_trail_small_light_emit") for fx in gsc.load_fx_calls),
             f"Unexpected LoadFX calls: {gsc.load_fx_calls}",
         )
 
@@ -1482,7 +1482,7 @@ class TestPortalGrenadeSpecialWeapon(unittest.TestCase):
         self.assertTrue(portal_fx_ent.get_field("triggered"))
         self.assertEqual(gsc.played_fx, [])
         self.assertTrue(
-            all(fx in ("misc/fx_zombie_powerup_on", "misc/fx_exp_raygun_impact", "env/electrical/fx_elec_short_oneshot", "bio/player/fx_footstep_water", "misc/fx_zombie_bloodsplat", "misc/fx_trail_raygun_geotrail", "weapon/grenade/fx_trail_rifle_grenade") for fx in gsc.load_fx_calls),
+            all(fx in ("misc/fx_zombie_powerup_on", "misc/fx_exp_raygun_impact", "env/electrical/fx_elec_short_oneshot", "bio/player/fx_footstep_water", "misc/fx_zombie_bloodsplat", "misc/fx_trail_raygun_geotrail", "weapon/grenade/fx_trail_rifle_grenade", "system_elements/fx_smoke_trail_small_light_emit") for fx in gsc.load_fx_calls),
             f"Unexpected LoadFX calls: {gsc.load_fx_calls}",
         )
         self.assertTrue(
@@ -1569,6 +1569,7 @@ class TestPortalGrenadeSpecialWeapon(unittest.TestCase):
                     "misc/fx_zombie_bloodsplat",
                     "misc/fx_trail_raygun_geotrail",
                     "weapon/grenade/fx_trail_rifle_grenade",
+                    "system_elements/fx_smoke_trail_small_light_emit",
                     *BOX_CHAIN_FX,  # Mystery Box union stock FX (Base Zombies ADR-0012)
                 )
                 for fx in gsc_n.load_fx_calls

@@ -959,6 +959,7 @@ class TestEnhancedFlamethrower(unittest.TestCase):
                         "misc/fx_zombie_bloodsplat",
                         "misc/fx_trail_raygun_geotrail",
                         "weapon/grenade/fx_trail_rifle_grenade",
+                        "system_elements/fx_smoke_trail_small_light_emit",
                         *BOX_CHAIN_FX,  # Mystery Box union stock FX (Base Zombies ADR-0012)
                     )
                     for fx in gsc.fx_loads
