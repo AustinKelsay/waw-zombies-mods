@@ -34,6 +34,9 @@ CART = (
     ("perks", "btn_apex_second_chance", "second_chance", 10000),
 )
 KIT = tuple(row.key_for(k) for k in ("juggernog", "quick_revive", "second_chance"))
+# A claw in progress can still push the player after a teleport. Only the
+# two combat staging positions allow drift. Station purchases remain exact.
+CONTACT_TOLERANCE = 16
 
 
 def check_kit(ctx, label, charges, score, owned=KIT):
@@ -77,7 +80,7 @@ def run(ctx):
                                    ("first_revive", "PERK_QR2_REVIVE", 1),
                                    ("last_revive", "PERK_QR2_REVIVE", 0)):
         with ctx.step(label):
-            common.stand_at(ctx, common.FACTORY_OPEN_FLOOR, 90)
+            common.stand_at(ctx, common.FACTORY_OPEN_FLOOR, 90, tolerance=CONTACT_TOLERANCE)
             ctx.send("freeze_ai 0")
             start = ctx.tail.cursor()
 
@@ -90,7 +93,7 @@ def run(ctx):
             # The test invuln command clears the real perk timer. Move out of
             # reach instead, and let the client draw both sides of its expiry.
             ctx.send("freeze_ai 1")
-            common.stand_at(ctx, common.FACTORY_STATIONS["class"])
+            common.stand_at(ctx, common.FACTORY_STATIONS["class"], tolerance=CONTACT_TOLERANCE)
             common.record(ctx, label + "_save", saved.raw)
             wait_until_ms(ctx, at + 500)
             check_save_hud(ctx, label, charges, protected=True)

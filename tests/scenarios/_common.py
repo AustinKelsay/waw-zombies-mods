@@ -137,11 +137,11 @@ def settle(ctx, region: tuple[int, int, int, int] | None = None, *, strict: bool
 
 
 def open_station(ctx, station: str, *, max_hold_s: float = 4.0, spots: dict[str, StationSpot] | None = None,
-                 pitch: int = 0, tolerance: int = 0):
+                 pitch: int = 0):
     """Teleport in front of ``station`` and hold real F until ``STATION_OPEN|source=ui``."""
     _DRINK_CLOSED.discard(id(ctx))
     spot = (spots or FACTORY_STATIONS)[station]
-    stand_at(ctx, spot, pitch=pitch, tolerance=tolerance)
+    stand_at(ctx, spot, pitch=pitch)
     settle(ctx)
     cursor = ctx.tail.cursor()
     ctx.refocus()
@@ -243,12 +243,12 @@ def expect_purchase(ctx, event, *, status: str, cost: int, score_before: int) ->
 
 def buy_from_station(
     ctx, station: str, button: str, item: str, *, cost: int, status: str = "ok", score_before: int | None = None,
-    close: bool = True, spots: dict[str, StationSpot] | None = None, tolerance: int = 0,
+    close: bool = True, spots: dict[str, StationSpot] | None = None,
 ) -> int:
     """Open ``station`` with real F, click ``button``, check status + exact debit; returns score after."""
     if score_before is None:
         score_before = int(ctx.probe("hud")["score"])
-    open_station(ctx, station, spots=spots, tolerance=tolerance)
+    open_station(ctx, station, spots=spots)
     event = click_item(ctx, station, button, item, spots=spots)
     if close:
         close_station(ctx)

@@ -2450,7 +2450,30 @@ def inject_hound_round_boss_parity(script_bytes: bytes, map_name: str) -> bytes:
     return text.encode("latin1")
 
 
+SPAWNER_PLAYER_PATH_LOG = 'debug_print( "Zombie couldn\'t path to player at origin: " + self.favoriteenemy.origin'
+
 SPAWNER_STOCK_GUARDS = (
+    # Shi No Numa / Der Riese: the target can disappear during the bad_path
+    # wait (seen after Second Chance). Take the stock no-target exit before
+    # reading its location for the diagnostic or fetching its breadcrumbs.
+    (
+        SPAWNER_PLAYER_PATH_LOG,
+        "if ( !IsDefined( self.favoriteenemy ) ) { self.zombie_path_timer = 0; return; } " + SPAWNER_PLAYER_PATH_LOG,
+    ),
+    # Nacht / Verrückt instead read the target in the loop condition. Recheck
+    # after each wait and use their existing invalid-enemy path to retry.
+    (
+        "for( i = 0; i < self.favoriteenemy.zombie_breadcrumbs.size; i++ )",
+        "for( i = 0; IsDefined( self.favoriteenemy ) && i < self.favoriteenemy.zombie_breadcrumbs.size; i++ )",
+    ),
+    (
+        "self jitter_enemies_bad_breadcrumbs( i );",
+        "if ( IsDefined( self.favoriteenemy ) ) self jitter_enemies_bad_breadcrumbs( i );",
+    ),
+    (
+        "if( enemy_is_not_valid )",
+        "if( enemy_is_not_valid || !IsDefined( self.favoriteenemy ) )",
+    ),
     # Shi No Numa / Der Riese: zombie_follow_enemy() reads self.favoriteenemy.on_zipline while the
     # zombie has no enemy yet (145 runtime errors in the Playtest 3 host log).
     (
@@ -2466,7 +2489,7 @@ SPAWNER_STOCK_GUARDS = (
 
 
 def guard_spawner_stock_bugs(text: str) -> str:
-    """Guard stock _zombiemode_spawner.gsc lines that raise script runtime errors (Playtest 3)."""
+    """Guard stock _zombiemode_spawner.gsc lines that raise script runtime errors."""
     for old, new in SPAWNER_STOCK_GUARDS:
         if text.count(old) > 1:
             raise ValueError(f"Expected at most 1 {old!r} in _zombiemode_spawner.gsc")
