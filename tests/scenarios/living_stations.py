@@ -1,6 +1,7 @@
 """Measure and film purchase strokes on Nacht's installed Stations."""
 
 import _common as common
+import _elite_captures as views
 import _matrix
 from art_capture import game_ms, motion, wait_until_ms
 from waw_harness.scenarios import Scenario
@@ -126,7 +127,9 @@ def room_scenario(short):
         dvars=common.ENHANCED_DVARS,
         launch_cmd="+map",
         fresh_boot=True,
-        timeout_s=210.0,
+        # Loading art can pass the normal render probe before the intro goes black.
+        render_timeout_s=0.0,
+        timeout_s=540.0,
     )
 
 
@@ -134,10 +137,21 @@ def room_runner(short):
     def run_room(ctx):
         spots = _matrix.PLANS[short].stations
         with ctx.step("arrange"):
-            common.arrange_solo(ctx, points=500)
+            common.arrange_solo(ctx, points=500, freeze=False)
+            ctx.wait_event("BZ_EVENT", "ROUND_START", since=ctx.tail.map_cursor(), timeout_s=120.0)
+            # Freezing AI during the stock intro can stall the fade on Shi No Numa.
+            lit = views.wait_lit(ctx, views.DARK_INTRO_LIT_TIMEOUT_S)
+            ctx.require("visible_playfield", lit >= views.MIN_LUMA, str(lit))
+            ctx.send("freeze_ai 1")
             common.stand_at(ctx, spots["perks"], pitch=26)
-            # Include the next ambient accent even on a slow initial fade.
-            wait_until_ms(ctx, 24300)
+            # Aim for the next 17.5-second accent even when a long intro skips one.
+            target = 24300
+            now = game_ms(ctx)
+            while target < now:
+                target += 17500
+            wait_until_ms(ctx, target)
+            lit = views.view_luma(ctx)
+            ctx.require("visible_cabinet", lit >= views.MIN_LUMA, str(lit))
         film_idle(ctx, spots)
         with ctx.step("station_audio"):
             check_station_audio(ctx)
