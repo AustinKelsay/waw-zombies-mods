@@ -23,8 +23,8 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 import box_weapons
 import build_audit
-import companion_motion
 import bz_vending_reskin
+import companion_motion
 import generate_bz_weapon_models as bz_models
 import station_audio
 import streamed_wav
@@ -997,6 +997,37 @@ GAUNTLET_GEAR_HOOKS = {
 }
 
 
+# Verrückt's client script walks five separate chains of wire sparks. At Stage 2
+# they can exhaust FX_ELEM_LIMIT together. The switch, electric doors and perk
+# machines use separate server notifications and stay on the original clock.
+_ASYLUM_WIRES = ("revive_on", "middle_door_open", "fast_reload_on", "doubletap_on", "jugger_on")
+
+
+def _sequence_asylum_wires(script: str, newline: str) -> str:
+    calls = [f'clientnotify("{wire}");' for wire in _ASYLUM_WIRES]
+    if not any(call in script for call in calls):
+        return script  # small maps used by the hook and order tests have no switch
+    block = newline.join("\t" + call for call in calls)
+    if script.count(block) != 1 or any(script.count(call) != 1 for call in calls):
+        raise ValueError("Unexpected wire calls at the Verrückt power switch")
+    replacement = newline.join((
+        '\tif ( GetDvarInt( "gauntlet_enabled" ) == 1 )',
+        "\t{",
+        "\t\tlevel thread bz_asylum_wire_surge();",
+        "\t}",
+        "\telse",
+        "\t{",
+        *("\t\t" + call for call in calls),
+        "\t}",
+    ))
+    # Show the central door line first, then each branch. Start after the
+    # switch's own sparks and finish all calls within the stock six-second rise.
+    surge = ["", "bz_asylum_wire_surge()", "{", '\tlevel endon( "end_game" );']
+    for i, branch in enumerate((1, 0, 2, 3, 4)):
+        surge.extend(("\twait 0.15;" if i == 0 else "\twait 0.75;", "\t" + calls[branch]))
+    return script.replace(block, replacement) + newline.join(["", *surge, "}", ""])
+
+
 def inject_map_hooks(
     script_bytes: bytes,
     map_name: str,
@@ -1079,6 +1110,8 @@ def inject_map_hooks(
             f"\t{{{newline}\t\t{intro}{newline}\t}}",
             1,
         )
+    if map_name == "nazi_zombie_asylum":
+        patched = _sequence_asylum_wires(patched, newline)
     late_body = "".join(f"\t{ref}{newline}" for ref in (*BZ_LATE_INIT_REFS, *BZ_LATE_INIT_MAP_REFS.get(map_name, ())))
     patched = (
         patched.rstrip("\r\n")

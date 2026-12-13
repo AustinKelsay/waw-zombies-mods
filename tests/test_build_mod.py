@@ -88,6 +88,41 @@ class TestBuildModPatching(unittest.TestCase):
         )
         self.assertNotIn("maps\\_zombiemode::main(", patched_factory)
 
+    def test_asylum_wire_sequence_only_moves_cosmetic_clients_in_gauntlet(self) -> None:
+        wires = ("revive_on", "middle_door_open", "fast_reload_on", "doubletap_on", "jugger_on")
+        for nl in ("\n", "\r\n"):
+            block = nl.join(f'\tclientnotify("{wire}");' for wire in wires)
+            switch = nl.join(("power()", "{", block, '\tlevel notify("switch_flipped");',
+                               '\tflag_set("electric_switch_used");', "}"))
+            src = SYNTHETIC_MAP_PROTOTYPE.replace(b"\n", nl.encode()) + switch.encode()
+            for map_name in build_mod.STOCK_MAPS:
+                patched = build_mod.inject_map_hooks(src, map_name).decode("latin1")
+                if map_name != "nazi_zombie_asylum":
+                    self.assertIn(switch, patched)
+                    self.assertNotIn("bz_asylum_wire_surge", patched)
+                    continue
+                body, surge = patched.split("bz_asylum_wire_surge()" + nl + "{")
+                self.assertIn('if ( GetDvarInt( "gauntlet_enabled" ) == 1 )', body)
+                self.assertIn('level thread bz_asylum_wire_surge();', body)
+                # Keep all five calls and their order on Classic and Enhanced.
+                self.assertIn(block.replace("\t", "\t\t"), body)
+                self.assertEqual(body.count('level notify("switch_flipped");'), 1)
+                self.assertEqual(body.count('flag_set("electric_switch_used");'), 1)
+                surge = surge.split(nl + "}")[0]
+                self.assertIn('level endon( "end_game" );', surge)
+                self.assertNotIn("flag_", surge)
+                self.assertNotIn("level notify", surge)
+                self.assertLess(surge.index("middle_door_open"), surge.index("revive_on"))
+                self.assertEqual(surge.count("wait "), 5)
+                for wire in wires:
+                    self.assertEqual(surge.count('"' + wire + '"'), 1)
+                    self.assertEqual(body.count('"' + wire + '"'), 1)
+
+    def test_asylum_wire_sequence_rejects_a_changed_stock_switch(self) -> None:
+        with self.assertRaisesRegex(ValueError, "wire"):
+            build_mod.inject_map_hooks(SYNTHETIC_MAP_PROTOTYPE + b'\tclientnotify("revive_on");\n',
+                                       "nazi_zombie_asylum")
+
     def test_inject_zombiemode_hooks_gates_all_seams(self) -> None:
         patched = build_mod.inject_zombiemode_hooks(
             SYNTHETIC_ZOMBIEMODE, "nazi_zombie_factory"
