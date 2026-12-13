@@ -1143,6 +1143,59 @@ class TestBzStationProximityPrompt(unittest.TestCase):
         self.player.set_field("origin", GscArray(list(origin)))
         self.gsc.call(BZ_STATIONS_MOD, "bz_stations_update_prompt_hud", self.player)
 
+    def test_approach_is_shared_silent_and_yields_to_every_transaction(self) -> None:
+        st = self.gsc.level.get_field("bz_stations")["perks"]
+        pos = st.origin.to_list()
+        self.gsc.thread_intents.clear()
+        self.gsc.level.set_field("gauntlet_stage_cleared", True)
+        self.update_at(pos)
+        self.assertEqual(self.gsc.thread_intents, [])
+        self.gsc.level.set_field("gauntlet_stage_cleared", False)
+        self.update_at(pos)
+        visitor = FakeEntity("Guest", ent_num=1)
+        visitor.set_field("origin", st.origin)
+        self.gsc.players.append(visitor)
+        self.gsc.call(BZ_STATIONS_MOD, "bz_stations_update_prompt_hud", visitor)
+        # Both prompts and the next five seconds of looking claim one welcome.
+        for _ in range(10):
+            self.gsc.sim_time_ms += 500
+            self.update_at(pos)
+        self.assertEqual(self.gsc.thread_intents, [
+            (st.pilot, "bz_stations_welcome", [st.pilot_time]),
+            (st.needle, "bz_stations_tick_gauge", [34]),
+        ])
+        self.gsc.async_driver = lambda *args: None
+        for part, name, args in list(self.gsc.thread_intents):
+            self.gsc.call_on(part, BZ_STATIONS_MOD, name, *args)
+        self.assertEqual(self.gsc.station_roll_targets, [90, -22])
+        self.assertEqual([turn[0] for turn in st.needle.rotate_roll_calls], [-34, 34])
+        self.assertEqual(self.gsc.station_sounds, [])
+        self.assertIs(st.get_field("cycle_end"), UNDEFINED)
+        self.update_at((9000, 9000, 0))
+        self.gsc.sim_time_ms += 2550
+        self.update_at(pos)
+        self.assertEqual(self.gsc.thread_intents[-2][1], "bz_stations_welcome")
+        for paid, priming in ((False, False), (True, True), (True, False)):
+            with self.subTest(paid=paid, priming=priming):
+                self.gsc.call(BZ_STATIONS_MOD, "bz_stations_signal", st, paid, priming)
+                self.assertEqual(self.gsc.thread_intents[-1][1], "bz_stations_response")
+                self.gsc.sim_time_ms += 2550
+                self.update_at(pos)
+                self.assertEqual(self.gsc.thread_intents[-1][1], "bz_stations_response")
+                self.assertTrue(st.pilot.bz_busy)
+                st.set_field("cycle_end", self.gsc.sim_time_ms + 3000)
+                self.gsc.call_on(st.pilot, BZ_STATIONS_MOD, "bz_stations_response", st, paid, priming)
+                self.assertFalse(st.pilot.bz_busy)
+                st.set_field("cycle_end", UNDEFINED)
+
+    def test_approach_never_starts_a_second_gauge_driver(self) -> None:
+        needle = self.gsc.level.get_field("bz_stations")["class"].needle
+        for busy in ("bz_sweeping", "bz_ticking"):
+            needle.set_field(busy, True)
+            self.gsc.call_on(needle, BZ_STATIONS_MOD, "bz_stations_tick_gauge", 34)
+            self.assertNotIn("rotate_roll_calls", needle.__dict__)
+            needle.set_field(busy, False)
+
     def test_moving_between_stations_updates_text_on_one_white_client_hud(self) -> None:
         cases = (
             ("perks", "Hold [{+activate}] to open the Specialty Perk Station"),

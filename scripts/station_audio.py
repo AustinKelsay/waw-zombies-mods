@@ -20,6 +20,25 @@ RUNS = {
 }
 
 
+def _crossing(fraction: float, duration: float, rise: float, fall: float) -> float:
+    """Invert the GSC MoveTo/RotateRoll speed ramp at a mechanical contact."""
+    distance = fraction * (duration - 0.5 * (rise + fall))
+    if distance < rise * 0.5:
+        return math.sqrt(2 * rise * distance)
+    remaining = duration - 0.5 * (rise + fall) - distance
+    if remaining < fall * 0.5:
+        return duration - math.sqrt(2 * fall * remaining)
+    return distance + rise * 0.5
+
+
+def reader_times() -> tuple[float, ...]:
+    """Both passes over the brass stops, in the order the pins are reached."""
+    stops = [0.5 + (u - 0.5) * 19.6 / 17.2 for u in (0.20, 0.755)]
+    (out, forward), (back, reverse) = RUNS["class"]
+    return tuple([out + _crossing(u, forward, 0.15, 0.20) for u in stops] +
+                 [back + _crossing(1 - u, reverse, 0.20, 0.30) for u in reversed(stops)])
+
+
 @cache
 def render(name: str) -> bytes:
     """Build each stroke from a speed envelope, filtered friction and resonant impacts."""
@@ -114,11 +133,12 @@ def render(name: str) -> bytes:
     for index, (start, duration) in enumerate(runs):
         offset = round(start * RATE)
         contact(start, 0.15 if index else 0.22, 245 + 49 * index)
-        phase = low = high = 0.0
+        phase = low = high = wheel = 0.0
+        ramp_up, ramp_down = ((0.35, 0.75) if name == "pap" else
+                              (0.20, 0.30) if index else (0.15, 0.20))
         for i in range(round(duration * RATE)):
             t = i / RATE
-            speed = min(1, t / (0.35 if name == "pap" else 0.15),
-                        (duration - t) / (0.75 if name == "pap" else 0.25))
+            speed = min(1, t / ramp_up, (duration - t) / ramp_down)
             noise = rng.uniform(-1, 1)
             low += 0.08 * (noise - low)
             high += 0.55 * (noise - high)
@@ -134,30 +154,55 @@ def render(name: str) -> bytes:
             elif name == "arsenal":
                 voice = 0.33 * low + 0.09 * math.sin(phase * 127 + 0.48 * math.sin(phase * 7))
             else:
+                # Three turns of the flywheel. Each of its six blades
+                # passes the grille once per revolution, even while braking.
+                wheel += math.tau * 3 * speed / ((duration - 0.5 * (ramp_up + ramp_down)) * RATE)
+                air = (0.18 + 0.10 * math.sin(6 * wheel)) * low
+                bearing = 0.031 * math.sin(54 * wheel + 0.35 * math.sin(wheel))
                 voice = (0.13 * math.sin(phase * 69) + 0.08 * math.sin(phase * 138) +
-                         0.035 * math.sin(phase * 345) + 0.24 * low) * (0.8 + 0.2 * math.sin(phase * 8))
+                         0.035 * math.sin(phase * 345) + air + bearing) * (0.86 + 0.14 * math.sin(6 * wheel))
             samples[offset + i] += speed * voice
         if name in ("class", "arsenal", "pap"):
             teeth = {"class": 13, "arsenal": 5, "pap": 16}[name]
             for tooth in range(1, teeth):
                 # Even spacing on the wheel gives longer gaps near both stops.
-                frac = math.acos(1 - 2 * tooth / teeth) / math.pi
-                contact(start + duration * frac, 0.075 if name == "class" else 0.13,
+                at = _crossing(tooth / teeth, duration, ramp_up, ramp_down)
+                contact(start + at, 0.075 if name == "class" else 0.13,
                         (570 if name == "class" else 163) + rng.uniform(-12, 12))
         if index == 0 and len(runs) > 1:
             contact(start + duration, 0.28, 302)
     # The secondary mechanisms land independently of the main carriage.
     # Bake their contacts into the same spatial stream to preserve voice slots.
     if name == "perks":
+        contact(0.45, 0.10, 810)
         contact(0.55, 0.13, 412)
+        # The stream reaches the drain at 0.60 and cuts off at 1.25.
+        # Brief, overlapping chirps give the splash a liquid texture.
+        t = 0.60
+        while t < 1.25:
+            phase = 0.0
+            pitch, gain = rng.uniform(410, 1060), rng.uniform(0.024, 0.073)
+            for i in range(round(0.095 * RATE)):
+                age = i / RATE
+                phase += math.tau * pitch * (1 + 4 * age) / RATE
+                bubble = math.sin(phase) + 0.16 * math.sin(2.11 * phase)
+                samples[round(t * RATE) + i] += gain * bubble * min(1, age * 900) * math.exp(-54 * age)
+            t += rng.uniform(0.007, 0.031)
+        contact(1.35, 0.12, 518)
         contact(2.05, 0.13, 260)
     elif name == "class":
         contact(0.55, 0.18, 432)
         contact(0.70, 0.12, 681)
+        for at, pitch in zip(reader_times(), (943, 1257, 1257, 943)):
+            contact(at, 0.12 if at < 1.30 else 0.078, pitch)
     elif name == "arsenal":
         contact(0.65, 0.23, 145)
+        # The keys rebound against the stop in quick succession.
+        for i, pitch in enumerate((612, 756, 834)):
+            contact(0.68 + 0.032 * i, 0.11 - 0.016 * i, pitch)
         contact(0.90, 0.12, 248)
-        contact(2.05, 0.17, 156)
+        contact(2.05, 0.13, 156)
+        contact(2.10, 0.14, 107)
     elif name == "pap":
         contact(0.85, 0.26, 104)
         contact(1.60, 0.18, 167)

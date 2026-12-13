@@ -11,10 +11,37 @@ import tempfile
 import unittest
 import wave
 
-from scripts import station_audio, streamed_wav
+from scripts import generate_bz_weapon_models, station_audio, streamed_wav
 
 
 class StationAudioTests(unittest.TestCase):
+    def test_reader_clicks_land_on_the_two_survey_pins_in_both_directions(self):
+        pins = [u for u, _ in generate_bz_weapon_models._CHART_PINS[1:]]
+        times = station_audio.reader_times()
+        self.assertEqual(len(times), 4)
+        self.assertEqual(sorted(times), list(times))
+        for t, pin in zip(times, pins + pins[::-1]):
+            returning = t > 1.3
+            start, duration = station_audio.RUNS["class"][int(returning)]
+            rise, fall = (0.20, 0.30) if returning else (0.15, 0.20)
+            elapsed = t - start
+            # Integrate the mover's velocity independently of the cue scheduler.
+            speed = [min(1, (i + 0.5) / (1000 * rise), (duration - (i + 0.5) / 1000) / fall)
+                     for i in range(round(duration * 1000))]
+            fraction = sum(speed[:round(elapsed * 1000)]) / sum(speed)
+            position = 17.2 * (fraction - 0.5) * (-1 if returning else 1)
+            self.assertAlmostEqual(position, 19.6 * (pin - 0.5), delta=0.02)
+
+    def test_perk_stream_reaches_the_drain_during_the_piston_hold(self):
+        with wave.open(io.BytesIO(station_audio.render("perks"))) as stream:
+            pcm = array("h", stream.readframes(stream.getnframes()))
+        if sys.byteorder == "big":
+            pcm.byteswap()
+        # The old motor and impact have faded in this gap, before refill at 0.85.
+        for ms in range(690, 810, 30):
+            segment = pcm[round(ms * stream.getframerate() / 1000):round((ms + 30) * stream.getframerate() / 1000)]
+            self.assertGreater(math.sqrt(sum(s * s for s in segment) / len(segment)), 210, ms)
+
     def test_three_water_impacts_are_separated_by_quiet_falls(self):
         with wave.open(io.BytesIO(station_audio.render("drip")), "rb") as stream:
             rate = stream.getframerate()

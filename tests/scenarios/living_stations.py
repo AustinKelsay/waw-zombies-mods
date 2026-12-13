@@ -106,6 +106,27 @@ def dust_roll_errors(fields):
     return errors
 
 
+def check_approach(ctx, sid, spot):
+    """Turn away long enough to re-arm the shared lamp, then face the cabinet."""
+    common.stand_at(ctx, spot.stand, yaw=(spot.yaw + 180) % 360)
+    wait_until_ms(ctx, game_ms(ctx) + 2700)
+    start = game_ms(ctx)
+    common.stand_at(ctx, spot, pitch=26)
+    rows = []
+    deadline = time.monotonic() + 40
+    while time.monotonic() < deadline:
+        fields = ctx.probe("station_motion")
+        elapsed = int(fields["time"]) - start
+        lamp = (int(fields[sid + "_lamp"]) + 180) % 360 - 180
+        rows.append((elapsed, lamp, int(fields["hint_alpha"]), float(fields.get(sid + "_travel", 0))))
+        if elapsed >= 2350:
+            break
+    common.record(ctx, sid + "_approach", rows)
+    ctx.check(sid + "_welcomes", any(350 <= t <= 1500 and a >= 89 and h == 100 for t, a, h, _ in rows), str(rows))
+    ctx.check(sid + "_settles", any(t >= 1550 and a <= -13 for t, a, _, _ in rows), str(rows))
+    ctx.check(sid + "_parked", all(d < 0.1 for _, _, _, d in rows), str(rows))
+
+
 def film_idle(ctx, spots):
     with ctx.step("idle_pilots"):
         common.stand_at(ctx, spots["perks"], pitch=26)
@@ -136,6 +157,9 @@ def run(ctx):
         ctx.wait_event("BZ_EVENT", "ROUND_START", since=0, timeout_s=120)
         ctx.send("freeze_ai 1")
 
+    with ctx.step("approach"):
+        for sid, spot in spots.items():
+            check_approach(ctx, sid, spot)
     film_idle(ctx, spots)
     with ctx.step("refused"):
         ctx.send("points 500")

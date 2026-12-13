@@ -1019,6 +1019,39 @@ bz_stations_start_dust( station, map_name )
 	station.dust_far thread bz_stations_drift( false );
 }
 
+// A glance from either player wakes the cabinet once. Looking away briefly
+// or crossing another player's sightline must not keep restarting the lamp.
+bz_stations_offer( station )
+{
+	now = GetTime();
+	arriving = !IsDefined( station.last_seen ) || now - station.last_seen >= 2500;
+	station.last_seen = now;
+	if ( !arriving || ( IsDefined( station.pilot.bz_busy ) && station.pilot.bz_busy ) )
+	{
+		return;
+	}
+	station.pilot notify( "bz_signal" );
+	station.pilot thread bz_stations_welcome( station.pilot_time );
+	if ( IsDefined( station.needle ) )
+	{
+		station.needle thread bz_stations_tick_gauge( 34 );
+	}
+}
+
+bz_stations_welcome( duration )
+{
+	level endon( "end_game" );
+	self endon( "death" );
+	self endon( "bz_signal" );
+	yaw = self.angles[1];
+	self RotateTo( ( 0, yaw, 90 ), 0.35, 0.10, 0.15 );
+	self waittill( "rotatedone" );
+	wait 0.85;
+	self RotateTo( ( 0, yaw, -22 ), 0.80, 0.20, 0.40 );
+	self waittill( "rotatedone" );
+	self thread bz_stations_idle_pilot( duration );
+}
+
 // Cancel the previous lamp driver before retargeting its moving shutter.
 // Absolute endpoints keep interrupted idle rolls from accumulating drift.
 bz_stations_signal( station, paid, priming )
@@ -1033,6 +1066,7 @@ bz_stations_signal( station, paid, priming )
 		return;
 	}
 	station.pilot notify( "bz_signal" );
+	station.pilot.bz_busy = true;
 	station.pilot thread bz_stations_response( station, paid, priming );
 }
 
@@ -1071,6 +1105,7 @@ bz_stations_response( station, paid, priming )
 	}
 	self RotateTo( ( 0, yaw, -22 ), 0.60, 0.15, 0.30 );
 	self waittill( "rotatedone" );
+	self.bz_busy = false;
 	self thread bz_stations_idle_pilot( station.pilot_time );
 }
 
@@ -1107,15 +1142,24 @@ bz_stations_idle_gauge( interval )
 		{
 			return;
 		}
-		if ( !IsDefined( self.bz_sweeping ) || !self.bz_sweeping )
-		{
-			self.bz_ticking = true;
-			self bz_stations_roll_and_wait( -13, 0.15, 0.05, 0.05 );
-			self bz_stations_roll_and_wait( 13, 0.35, 0.10, 0.20 );
-			self.bz_ticking = false;
-			self notify( "bz_tick_done" );
-		}
+		self bz_stations_tick_gauge( 13 );
 	}
+}
+
+bz_stations_tick_gauge( degrees )
+{
+	level endon( "end_game" );
+	self endon( "death" );
+	if ( ( IsDefined( self.bz_sweeping ) && self.bz_sweeping ) ||
+		( IsDefined( self.bz_ticking ) && self.bz_ticking ) )
+	{
+		return;
+	}
+	self.bz_ticking = true;
+	self bz_stations_roll_and_wait( 0 - degrees, 0.15, 0.05, 0.05 );
+	self bz_stations_roll_and_wait( degrees, 0.35, 0.10, 0.20 );
+	self.bz_ticking = false;
+	self notify( "bz_tick_done" );
 }
 
 bz_stations_sweep_gauge()
@@ -1930,6 +1974,10 @@ bz_stations_update_prompt_hud( player )
 	{
 		label = "Stations are closed until the next Stage";
 		player.bz_station_prompt_id = "";
+	}
+	else if ( IsDefined( best.pilot ) )
+	{
+		bz_stations_offer( best );
 	}
 	if ( player.bz_station_prompt_text != label )
 	{
