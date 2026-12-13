@@ -41,6 +41,14 @@ AMMO_SPLIT = {"clip": (26, 0, 44, 20), "reserve": (46, 18, 90, 34)}
 # and ends higher. Keep the original title/close bands for the single-band corpus (#289).
 PANEL_TITLES = ((225, 55, 700, 104), (225, 176, 530, 208))
 PANEL_CLOSES = ((862, 632, 1075, 675), (930, 405, 1075, 440))
+# Once a title is known, only its own Close button can certify the layout. Extra words
+# from the taller menus spill into the Squad crop and can obscure a real Close.
+CLOSE_BUTTONS = {
+    "station:perk": BANDS["close"],
+    "station:class": (930, 630, 1075, 666),
+    "station:arsenal": PANEL_CLOSES[1],
+    "station:pap": (861, 630, 1006, 666),
+}
 
 # Tesseract settings. Grayscale upscaling (no binarisation) read the real prompts best: a
 # binarised or top-hat band crashes tesseract's layout pass on many frames.
@@ -362,7 +370,8 @@ def _read(frame, key, band, fn):
     if key in results:
         return results[key]
     try:
-        picture = crop(frame, BANDS[band]) if band is not None else frame
+        box = BANDS[band] if isinstance(band, str) else band
+        picture = crop(frame, box) if box is not None else frame
         result = fn(picture) if picture is not None else None
     except OcrUnavailable as exc:
         if not _unavailable_logged:
@@ -419,9 +428,11 @@ def station_panel_open(frame) -> bool | None:
 def read_station_panel(frame) -> str | None:
     """Proof of a specific menu needs one unambiguous title AND Close in the same rendered frame."""
     titles = _panel_titles(frame)
-    if not titles or len(titles) != 1 or not _panel_close(frame):
+    if not titles or len(titles) != 1:
         return None
-    return STATIONS[titles[0]][1]
+    label = titles[0]
+    button = _read(frame, "close_" + label, CLOSE_BUTTONS[label], read_close_band)
+    return STATIONS[label][1] if button else None
 
 
 def _hud_visible(frame) -> bool:

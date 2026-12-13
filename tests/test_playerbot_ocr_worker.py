@@ -348,12 +348,14 @@ class CertificateLatencyTests(unittest.TestCase):
         from waw_harness import playerbot_ocr as ocr_mod
 
         def band(value):
-            def read(_picture):
+            def read(*args):
                 time.sleep(self.BAND_S)
                 return value
             return read
 
-        return mock.patch.multiple(ocr_mod, read_title_band=band(False), read_close_band=band(False),
+        # A title and a Close each stack two strips into one OCR request. Stub the
+        # actual stacked calls so this measures three 150 ms reads even without Tesseract.
+        return mock.patch.multiple(ocr_mod, _panel_words=band([]),
                                    read_prompt_band=band("kar98k:gun"), read_score_band=band(300),
                                    read_name_band=band("Kar98k"), read_clip_band=band(5), read_reserve_band=band(20))
 

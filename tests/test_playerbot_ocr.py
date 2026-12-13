@@ -145,6 +145,26 @@ class FailClosedTests(unittest.TestCase):
                 self.assertIsNone(ocr.read_score(f))
                 self.assertEqual(read.call_count, 2)
 
+    def test_only_the_close_button_from_the_named_panel_confirms_it(self):
+        # White sample in Squad's lower corner, outside PaP's Close button.
+        f = frame()
+        f.pixels = bytearray(f.pixels)
+        f.pixels[(425 * 1280 + 1030) * 3] = 255
+        with mock.patch.object(ocr, "_words", return_value=words("PACK-A-PUNCH STATION")), \
+                mock.patch.object(ocr, "read_close_band", side_effect=lambda img: 255 in img.pixels):
+            self.assertTrue(ocr.station_panel_open(f))
+            self.assertIsNone(ocr.read_station_panel(f))
+        ocr._cache.clear()
+        with mock.patch.object(ocr, "_words", return_value=words("SQUAD STATION")), \
+                mock.patch.object(ocr, "read_close_band", side_effect=lambda img: 255 in img.pixels):
+            self.assertEqual(ocr.read_station_panel(f), "bz_station_arsenal")
+
+    def test_unreadable_button_cannot_certify_a_known_title(self):
+        with mock.patch.object(ocr, "_panel_titles", return_value=["station:class"]), \
+                mock.patch.object(ocr, "read_close_band") as read:
+            self.assertIsNone(ocr.read_station_panel(frame(800, 600)))
+            read.assert_not_called()
+
     def test_an_ambiguous_panel_blocks_use_but_proves_no_identity(self):
         for title, close in (("SQUAD STATION", ""), ("", "CLOSE [ESC]"),
                              ("SQUAD STATION CLASS ALTAR", "CLOSE [ESC]")):
