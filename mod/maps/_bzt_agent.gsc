@@ -25,8 +25,8 @@
 // targeted player, or ignores everyone and runs to the goal when one is given),
 // glide_dog_model x y z yaw goal_x goal_y goal_z ms (negative control: the Hellhound xmodel as a
 // plain script_model, so it has no animation and slides in bind pose; ms 0 removes it),
-// drop_bonus_points dist [capped] (#266: one forced Bonus Points dist units ahead through the production
-// bz_drop_bonus_points(); capped first fills the round's drop count to the stock cap),
+// drop_bonus_points dist [capped|on_open] (#266: one forced Bonus Points dist units ahead through the production
+// bz_drop_bonus_points(); capped fills the round's drop count, on_open waits for a Station menu),
 // roll_drops n x y z (#132: n pairs of kills through the patched stock powerup_drop(), then one
 // BZT|TRACE|kind=drops with the drop counts),
 // zombie_health n (#115: health and maxhealth of every live zombie and Hellhound; Zombie Variants keep theirs),
@@ -1351,20 +1351,52 @@ bzt_agent_drop_bonus_points( p, toks )
 	{
 		return bzt_agent_result( false, "no_bonus_points", "" );
 	}
+	if ( toks.size > 2 && toks[2] == "on_open" )
+	{
+		p thread bzt_agent_drop_on_open( dist );
+		return bzt_agent_result( true, "", "on_open=1" );
+	}
 	if ( toks.size > 2 && toks[2] == "capped" )
 	{
 		level.powerup_drop_count = level.zombie_vars["zombie_powerup_drop_max_per_round"];
 	}
-	angles = p GetPlayerAngles();
-	fwd = AnglesToForward( ( 0, angles[1], 0 ) );
-	spot = p.origin + ( fwd[0] * dist, fwd[1] * dist, 0 );
-	drop = [[ level.bz_drop_bonus_points_fn ]]( spot );
+	drop = bzt_agent_bonus_drop_ahead( p, dist );
 	if ( !IsDefined( drop ) )
 	{
 		return bzt_agent_result( false, "not_dropped", "" );
 	}
 	return bzt_agent_result( true, "", "origin=" + Int( drop.origin[0] ) + "," + Int( drop.origin[1] ) + "," + Int( drop.origin[2] ) +
 		";round_drops=" + level.powerup_drop_count + ";cap=" + level.zombie_vars["zombie_powerup_drop_max_per_round"] );
+}
+
+bzt_agent_bonus_drop_ahead( p, dist )
+{
+	angles = p GetPlayerAngles();
+	fwd = AnglesToForward( ( 0, angles[1], 0 ) );
+	spot = p.origin + ( fwd[0] * dist, fwd[1] * dist, 0 );
+	return [[ level.bz_drop_bonus_points_fn ]]( spot );
+}
+
+// The live menu consumes F11. Arm this before Use, then let the stock grab
+// and payout run while the Station is already on screen.
+bzt_agent_drop_on_open( dist )
+{
+	self endon( "disconnect" );
+	level endon( "end_game" );
+	deadline = GetTime() + 15000;
+	while ( !IsDefined( self.bz_active_station_id ) || self.bz_active_station_id == "" )
+	{
+		if ( GetTime() >= deadline )
+		{
+			return;
+		}
+		wait( 0.05 );
+	}
+	wait( 2 );
+	if ( IsDefined( self.bz_active_station_id ) && self.bz_active_station_id != "" )
+	{
+		bzt_agent_bonus_drop_ahead( self, dist );
+	}
 }
 
 // ---------------------------------------------------------------------------

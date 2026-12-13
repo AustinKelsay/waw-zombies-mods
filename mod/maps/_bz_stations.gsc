@@ -2159,6 +2159,7 @@ bz_stations_watch_player_prompt()
 	{
 		wait( 0.05 );
 		bz_stations_update_prompt_hud( self );
+		bz_stations_refresh_open_balance( self );
 		// A teammate can call a drop while this player has the Squad menu open.
 		if ( IsDefined( self.bz_active_station_id ) && self.bz_active_station_id == "arsenal" &&
 			IsDefined( self.gauntlet_supply_used ) && self.gauntlet_supply_used != bz_stations_supply_used() )
@@ -2175,6 +2176,21 @@ bz_stations_watch_player_prompt()
 			}
 		}
 	}
+}
+
+// A squad payout can cross a price boundary while the menu stays open.
+// Use the same cached labels as a purchase, and leave closed clients alone.
+bz_stations_refresh_open_balance( player )
+{
+	if ( !IsDefined( player.bz_station_open ) || !player.bz_station_open )
+	{
+		return;
+	}
+	if ( IsDefined( player.bz_station_ui_score ) && player.bz_station_ui_score == bz_state_get_score_safe( player ) )
+	{
+		return;
+	}
+	bz_stations_sync_player_ui( player, undefined, true );
 }
 
 bz_stations_cleanup()
@@ -2485,6 +2501,11 @@ bz_stations_sync_player_ui( player, feedback, defer_arsenal )
 	active_class = [[ state.bz_state_get_class ]]( player );
 	weapon_name = bz_stations_get_player_weapon_safe( player );
 
+	if ( !IsDefined( feedback ) && IsDefined( player.bz_station_shortfall ) && player.bz_station_shortfall != score )
+	{
+		feedback = "Your balance changed.";
+	}
+	player.bz_station_ui_score = score;
 	bz_stations_set_client_dvar_cached( player, "ui_bz_score", "POINTS: " + score );
 	companions_ui = bz_stations_sync_companions_gate( player );
 	if ( active_class == "" )
@@ -2587,6 +2608,7 @@ bz_stations_sync_player_ui( player, feedback, defer_arsenal )
 
 	if ( IsDefined( feedback ) )
 	{
+		player.bz_station_shortfall = undefined;
 		bz_stations_set_client_dvar_cached( player, "ui_bz_feedback", "" + feedback );
 	}
 }
@@ -3613,6 +3635,10 @@ bz_stations_on_menu_response( player, menu, response )
 	}
 
 	bz_stations_sync_player_ui( player, feedback );
+	if ( res.status == "insufficient_points" )
+	{
+		player.bz_station_shortfall = res.remaining_score;
+	}
 	return true;
 }
 

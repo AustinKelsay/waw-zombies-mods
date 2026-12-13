@@ -1086,6 +1086,17 @@ class TestArsenalCompanionUpgradeMenu(unittest.TestCase):
         self.assertEqual(player.client_dvars["ui_bz_companion_hire"], "NEED 5000")
         self.assertEqual(int(player.client_dvars["ui_bz_companion_hire_state"]), 2)
 
+    def test_squad_points_refresh_for_the_recipient_with_the_menu_open(self) -> None:
+        _, gsc, (host, guest) = _setup(player_count=2)
+        for p in (host, guest):
+            p.set_field("score", 4999)
+            self.assertTrue(gsc.call(r"maps\_bz_stations", "bz_stations_open_for_player", p, "arsenal"))
+        guest.set_field("score", 5000)
+        gsc.call(r"maps\_bz_stations", "bz_stations_refresh_open_balance", guest)
+        self.assertEqual(host.client_dvars["ui_bz_companion_hire"], "NEED 5000")
+        self.assertEqual(guest.client_dvars["ui_bz_companion_hire"], "HIRE 5000")
+        self.assertEqual(int(guest.client_dvars["ui_bz_companion_hire_state"]), 1)
+
     def test_companion_shelf_items_follow_the_grid_without_overlap(self) -> None:
         text = ARSENAL_MENU.read_text(encoding="ascii")
         items = parse_menu_source(text)[ARSENAL]["items"]

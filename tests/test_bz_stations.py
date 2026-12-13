@@ -1792,6 +1792,43 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
         self.assertEqual(self.p1.closed_menus, 1)
         self.assertEqual(self.gsc.played_local_sounds, [(self.p1, "lid_open"), (self.p1, "lid_close")])
 
+    def test_live_payout_refreshes_only_the_open_players_offer_and_clears_the_shortfall(self) -> None:
+        self.p2.set_field("score", 2499)
+        self.assertTrue(self.gsc.call(BZ_STATIONS_MOD, "bz_stations_open_for_player", self.p2, "perks"))
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p2, "bz_station_perks", "buy_perk:lightweight")
+        self.assertEqual(self.p2.client_dvars["ui_bz_feedback"], "1 point short. The HUD rounds up.")
+        other = self.p1.client_dvars.copy()
+        self.p2.set_field("score", 2999)
+        for player in (self.p1, self.p2):
+            self.gsc.call(BZ_STATIONS_MOD, "bz_stations_refresh_open_balance", player)
+        self.assertEqual(self.p1.client_dvars, other)
+        self.assertEqual(self.p2.client_dvars["ui_bz_feedback"], "Your balance changed.")
+        self.assertEqual(self.p2.client_dvars["ui_bz_score"], "POINTS: 2999")
+        self.assertEqual(self.p2.client_dvars["ui_bz_perk_lightweight"], "BUY 2500")
+        self.assertEqual(self.p2.client_dvars["ui_bz_perk_lightweight_state"], "1")
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p2, "bz_station_perks", "buy_perk:lightweight")
+        self.assertEqual(self.p2.get_field("score"), 499)
+        self.p2.set_field("score", 999)
+        self.gsc.call(BZ_STATIONS_MOD, "bz_stations_refresh_open_balance", self.p2)
+        self.assertEqual(self.p2.client_dvars["ui_bz_score"], "POINTS: 999")
+        self.assertEqual(self.p2.client_dvars["ui_bz_perk_lightweight"], "OWNED")
+        self.assertIn("Purchased Lightweight", self.p2.client_dvars["ui_bz_feedback"])
+
+    def test_class_and_press_refresh_in_both_directions_and_stop_on_close(self) -> None:
+        for sid, price, key, ready in (("class", 7000, "ui_bz_class_titan", "SELECT 7000"),
+                                       ("pap", 5000, "ui_bz_pap_single_pap", "UPGRADE 5000")):
+            with self.subTest(sid=sid):
+                self.p1.set_field("score", price - 1)
+                self.assertTrue(self.gsc.call(BZ_STATIONS_MOD, "bz_stations_open_for_player", self.p1, sid))
+                for balance, label in ((price, ready), (price - 1, f"NEED {price}")):
+                    self.p1.set_field("score", balance)
+                    self.gsc.call(BZ_STATIONS_MOD, "bz_stations_refresh_open_balance", self.p1)
+                    self.assertEqual(self.p1.client_dvars[key], label)
+                self.gsc.call(BZ_STATIONS_MOD, "bz_stations_close_for_player", self.p1)
+                self.p1.set_field("score", price)
+                self.gsc.call(BZ_STATIONS_MOD, "bz_stations_refresh_open_balance", self.p1)
+                self.assertEqual(self.p1.client_dvars[key], f"NEED {price}")
+
     def test_pap_readout_reflects_funds_and_the_held_weapon(self) -> None:
         def sync_and_read():
             self.gsc.call(BZ_STATIONS_MOD, "bz_stations_sync_player_ui", self.p1, "")
