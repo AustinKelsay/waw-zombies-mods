@@ -301,7 +301,7 @@ def recognize_station_landmark(image, *, client_height=None, region=None, tolera
     """Recognize the narrow sparse green-lit facade, not arbitrary green scenery."""
     tolerance = tolerance or STATION_TOLERANCE
     x0, y0, x1, y1 = region or (STATION_REGION if client_height is None else (0, 0, 1, 1))
-    points = []
+    lit = set()
     lo, hi = int(image.width * x0), int(image.width * x1)
     c = image.channels
     if c >= 3:
@@ -315,7 +315,12 @@ def recognize_station_landmark(image, *, client_height=None, region=None, tolera
             channels = (row[lo*c+i:hi*c:c] for i in range(3))
             for x, (r, g, b) in enumerate(zip(*channels), start=lo):
                 if g >= green_min and g-r >= green_minus_red and g-b >= green_minus_blue:
-                    points.append((x, y))
+                    lit.add((x, y))
+    # One isolated glint beside the cabinet can stretch the box enough
+    # to reject all three tubes. Keep even single-pixel-wide strokes if
+    # they touch another lit pixel, including diagonally along the arch.
+    neighbours = ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1))
+    points = [(x, y) for x, y in lit if any((x + dx, y + dy) in lit for dx, dy in neighbours)]
     if not points:
         return {"recognized": False, "lit_pixels": 0}
     xs, ys = zip(*points)

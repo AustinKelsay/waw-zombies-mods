@@ -10,7 +10,7 @@ from waw_harness import capture
 from waw_harness.playerbot_calibration import (LOOK_MAGNITUDES, STATION_REGION, STATION_TOLERANCE, Pose, edge_verdict, effective_settings, pose_delta,
                                                recognize_station_landmark, save_record, summarize_pose_trials, transition_bounds)
 from waw_harness.playerbot_controls import Chord, Observation, PlayerController
-from waw_harness.scenarios import Scenario
+from waw_harness.scenarios import Scenario, wait_rendered
 
 SCENARIO = Scenario(
     id="playerbot_look_calibration",
@@ -30,7 +30,7 @@ RELEASE_BUDGET_MS = 100
 FRAME_TIMEOUT_S = 1.5
 HOLD_S = 0.75
 OVERLAP_SAMPLE_DELAY_S = 0.25
-RELEASE_SETTLE_S = 0.45
+RELEASE_SETTLE_MS = 450
 SETTLE_S = 0.55
 LANDMARK_TIMEOUT_S = 2.5
 
@@ -51,6 +51,19 @@ def snapshot(ctx):
 def sampled(pose):
     return {**asdict(pose), "clock_offset_ms": pose.clock_offset_ms,
             "uncertainty_ms": (pose.reply_s - pose.request_s) * 1000}
+
+
+def snapshot_after(ctx, start, elapsed_ms):
+    """Allow a fixed amount of game time for braking, regardless of render speed."""
+    deadline = time.monotonic() + 4
+    pose = start
+    while pose.engine_ms - start.engine_ms < elapsed_ms:
+        if time.monotonic() >= deadline or pose.engine_ms < start.engine_ms:
+            ctx.fail("Game clock stalled or reset during the release check")
+        left = elapsed_ms - (pose.engine_ms - start.engine_ms)
+        time.sleep(left / 1000)
+        pose = snapshot(ctx)
+    return pose
 
 
 def look_trial(ctx, label, counts):
@@ -200,11 +213,12 @@ def control_trial(ctx, kind, chord, *, interruption=None):
         during = snapshot(ctx)
         # Release confirmation above is still measured against the original
         # local deadline. Allow ordinary engine inertia to settle separately.
-        time.sleep(max(0, deadline - time.monotonic()) + RELEASE_SETTLE_S)
+        time.sleep(max(0, deadline - time.monotonic()) + RELEASE_BUDGET_MS / 1000)
         neutral = not ctx.input.held and not ctx.input.held_buttons and controller.rig_error is None
-        after = snapshot(ctx)
-        time.sleep(.12)
-        settled = snapshot(ctx)
+        braking = snapshot(ctx)
+        after = snapshot_after(ctx, braking, RELEASE_SETTLE_MS)
+        settled = snapshot_after(ctx, after, 120)
+        neutral = neutral and not ctx.input.held and not ctx.input.held_buttons and controller.rig_error is None
     finally:
         controller.close()
     verdict = edge_verdict(display.edges, chord.controls, chord.look, deadline,
@@ -215,13 +229,14 @@ def control_trial(ctx, kind, chord, *, interruption=None):
             and pose_delta(after, settled) == (0, 0),
             "late_rejected": late_rejected, "motion_u": motion, "delta": pose_delta(before, during),
             "before": sampled(before), "during": sampled(during),
-            "after": sampled(after), "settled": sampled(settled)}
+            "braking": sampled(braking), "after": sampled(after), "settled": sampled(settled)}
 
 
 def controls(ctx, measurements):
     weapons = ctx.probe("weapons")
     trials = []
-    measurements["release"] = {"budget_ms": RELEASE_BUDGET_MS, "settle_s": RELEASE_SETTLE_S,
+    measurements["release"] = {"budget_ms": RELEASE_BUDGET_MS, "settle_s": RELEASE_SETTLE_MS / 1000,
+                               "settle_clock": "engine",
                                "overlap_sample_delay_s": OVERLAP_SAMPLE_DELAY_S, "trials": trials,
                                "weapons_before_reload": weapons}
     plan = (
@@ -249,6 +264,13 @@ def controls(ctx, measurements):
 
 
 def scenery(ctx, measurements):
+    # The first non-black picture can still be deep in Nacht's intro fade.
+    # Check the centre window's contrast before looking for the green lights
+    # on the left. A missing facade must still fail the very first reading.
+    measurements["spawn_variance"] = wait_rendered(
+        ctx.display, ctx.window, ctx.evidence.ensure() / ".spawn_probe.png",
+        timeout_s=18, min_variance=1050,
+    )
     # The green illuminated Station facade is fixed scenery, distinct from the
     # concrete walls and window. Classification never returns a position or
     # chooses a turn; all trials use identical predetermined counts.

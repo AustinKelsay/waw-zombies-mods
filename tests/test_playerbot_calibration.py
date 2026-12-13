@@ -5,9 +5,12 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "scenarios"))
 
+import playerbot_look_calibration as look
 from waw_harness.playerbot_calibration import CalibrationError, load_latest, save_record
 
 
@@ -191,6 +194,25 @@ class CalibrationRecordTests(unittest.TestCase):
             load_latest(self.root, self.settings)
 
 class PoseMeasurementTests(unittest.TestCase):
+    def test_braking_uses_game_time_independent_of_the_host_release_deadline(self):
+        ctx = mock.Mock()
+        poses = [look.Pose(i, t, 0, 0, (i, 0, 0), 1 + i, 1.05 + i)
+                 for i, t in enumerate((100, 300, 500, 550))]
+        with mock.patch.object(look, "snapshot", side_effect=poses[1:]), mock.patch.object(look.time, "sleep"):
+            self.assertIs(look.snapshot_after(ctx, poses[0], 450), poses[-1])
+        self.assertEqual(look.RELEASE_BUDGET_MS, 100)
+
+    def test_repeated_or_reset_game_time_cannot_certify_a_stationary_player(self):
+        for t in (800, 950):
+            with self.subTest(engine_ms=t):
+                ctx = mock.Mock()
+                ctx.fail.side_effect = AssertionError("clock")
+                with mock.patch.object(look, "snapshot", return_value=mock.Mock(engine_ms=t)), \
+                        mock.patch.object(look.time, "sleep"), \
+                        mock.patch.object(look.time, "monotonic", side_effect=(1, 1.05, 5.1)):
+                    with self.assertRaisesRegex(AssertionError, "clock"):
+                        look.snapshot_after(ctx, mock.Mock(engine_ms=950), 450)
+
     def test_yaw_delta_wraps_both_directions(self):
         from waw_harness.playerbot_calibration import Pose, pose_delta
 
@@ -228,13 +250,14 @@ class PoseMeasurementTests(unittest.TestCase):
 
         # A sparse narrow illuminated facade with a cap and vertical strips.
         w, h = 128, 72
-        def scene(mode):
+        def scene(mode, specks=()):
             rows = []
             for y in range(h):
                 row = bytearray()
                 for x in range(w):
                     inside = 25 <= x <= 30 and 30 <= y <= 41
                     lit = inside and (mode == "patch" or (x in (25, 30) if mode == "two" else y == 30 or x in (25, 27, 30)))
+                    lit = lit or (x, y) in specks
                     row.extend((70, 150, 90) if lit and mode != "blank" else (50, 50, 50))
                 rows.append(bytes(row))
             return Image(w, h, 3, rows)
@@ -243,6 +266,12 @@ class PoseMeasurementTests(unittest.TestCase):
         self.assertFalse(recognize_station_landmark(scene("patch"))["recognized"])
         self.assertFalse(recognize_station_landmark(scene("blank"))["recognized"])
         self.assertFalse(recognize_station_landmark(scene("two"))["recognized"])
+        self.assertEqual(recognize_station_landmark(scene("facade", {(18, 32), (29, 54)})),
+                         recognize_station_landmark(scene("facade")))
+        self.assertFalse(recognize_station_landmark(scene("two", {(27, 32), (27, 35), (27, 38)}))["recognized"])
+        # A real stroke at the side still widens the box. This is not a
+        # search for any three columns inside a larger green shape.
+        self.assertFalse(recognize_station_landmark(scene("facade", {(18, 32), (19, 33)}))["recognized"])
 
     def test_duplicate_release_edge_cannot_confirm_neutral(self):
         from waw_harness.playerbot_calibration import edge_verdict

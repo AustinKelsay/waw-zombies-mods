@@ -160,6 +160,13 @@ leased test-profile harness:
 python3 scripts/verify_e2e.py --scenario playerbot_look_calibration --scenario-retries 0
 ```
 
+Before the first landmark frame the diagnostic waits for contrast in the centre
+window, outside the Station. The reader drops isolated green pixels and still
+requires three lit bars. Key releases must reach the input backend within 100 ms
+of the local deadline. Only the subsequent check that the player has stopped
+uses the game clock, allowing 450 ms for braking before two readings at least
+120 ms apart. A stalled clock fails the test.
+
 This diagnostic measures fixed relative look steps with read-only
 `probe players` poses. The additive `pose_t_ms`, `view_pitch_cdeg` and
 `view_yaw_cdeg` fields are test-only; signed angles have 0.01 degree
