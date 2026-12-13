@@ -59,6 +59,16 @@ xanim,pb_combatrun_back_loop
 xanim,pb_stand_ads
 xanim,pt_stand_shoot_ads
 xanim,pt_reload_stand_rifle
+xanim,bz_watch_radio_left
+xanim,bz_watch_radio_right
+xanim,bz_watch_cells_left
+xanim,bz_watch_cells_right
+xanim,bz_watch_reel_left
+xanim,bz_watch_reel_right
+xanim,bz_watch_turn_left
+xanim,bz_watch_turn_right
+xanim,bz_watch_nod
+xanim,bz_watch_fall
 rawfile,maps/_bz_gauntlet_bridge.gsc
 
 // #123: stock Hellhound animtree and complete zombie-dog xanim set. Both dog

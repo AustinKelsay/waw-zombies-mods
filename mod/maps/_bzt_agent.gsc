@@ -3231,6 +3231,15 @@ bzt_agent_probe_companions( player )
 		if ( IsDefined( c.bz_leg_name ) )
 		{
 			out += ";legs" + i + "=" + c.bz_leg_name;
+			if ( !c.bz_down )
+			{
+				out += ";head" + i + "=" + bzt_agent_vec( c GetTagAngles( "j_head" ) );
+				out += ";spine" + i + "=" + bzt_agent_vec( c GetTagAngles( "j_spine4" ) );
+			}
+			if ( IsDefined( c.bz_look_kind ) )
+			{
+				out += ";look" + i + "=" + c.bz_look_kind;
+			}
 		}
 		if ( IsDefined( player ) )
 		{

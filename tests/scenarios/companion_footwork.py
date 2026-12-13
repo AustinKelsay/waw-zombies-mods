@@ -3,6 +3,7 @@
 import math
 
 import _common as common
+import _companion_visuals as visuals
 import _matrix
 from art_capture import game_ms, motion, wait_until_ms
 from waw_harness.scenarios import Scenario
@@ -56,16 +57,18 @@ def run(ctx):
         ctx.check("settled", final.get("legs0") == "pb_stand_alert", str(final))
 
     with ctx.step("idle_watch"):
-        home = int(final["c0"].split("/")[2])
-        origin = final["c0"].split("/")[1]
-        turns = []
+        home = final["c0"].split("/")[:3]
+        poses = []
         with motion(ctx, "idle_watch", 60, stop_on_exit=True):
             start = game_ms(ctx)
-            for offset in range(0, 6500, 400):
+            for offset in range(0, 6500, 300):
                 wait_until_ms(ctx, start + offset)
                 current = ctx.probe("companions")
                 row = current["c0"].split("/")
-                turns.append((int(row[2]) - home + 180) % 360 - 180)
-                ctx.require("feet_planted", row[1] == origin and current["legs0"] == "pb_stand_alert", str(current))
-        common.record(ctx, "glance_degrees", turns)
-        ctx.check("look_around", 10 <= max(turns) <= 15 and abs(turns[-1]) < 2, str(turns))
+                poses.append((*visuals.head_direction(current, 0), current.get("look0")))
+                ctx.require("feet_planted", row[:3] == home and current["legs0"] == "pb_stand_alert", str(current))
+        common.record(ctx, "idle_look", poses)
+        scanning = [yaw for yaw, pitch, cue in poses if cue == "scan"]
+        ctx.require("watch_played", len(scanning) >= 4, str(poses))
+        ctx.check("look_around", max(scanning) >= 6 and max(scanning) - min(scanning) >= 6, str(poses))
+        ctx.check("released", poses[-1][2] is None and abs(poses[-1][0]) <= 36, str(poses))

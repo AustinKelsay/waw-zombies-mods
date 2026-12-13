@@ -25,21 +25,34 @@ SCENARIO = Scenario(
 SLOTS = range(visuals.SQUAD)
 
 
-def _sample(ctx, home, label, start, duration):
+def _sample(ctx, home, cue, start, duration):
     rows = []
-    for offset in range(0, duration + 1, 200):
+    for offset in range(0, duration + 1, 150):
         wait_until_ms(ctx, start + offset)
         probe = ctx.probe("companions")
-        turns = []
+        poses = []
         for i in SLOTS:
             before = home[f"c{i}"].split("/")
             after = probe[f"c{i}"].split("/")
-            ctx.require(f"{label}_planted_{i}", before[:2] == after[:2] and probe[f"legs{i}"] == "pb_stand_alert",
+            ctx.require(f"{cue}_planted_{i}", before[:3] == after[:3] and probe[f"legs{i}"] == "pb_stand_alert",
                         str(probe))
-            turns.append((int(after[2]) - int(before[2]) + 180) % 360 - 180)
-        rows.append(turns)
-    common.record(ctx, label + "_degrees", rows)
-    return list(zip(*rows))
+            poses.append((*visuals.head_direction(probe, i), probe.get(f"look{i}")))
+        rows.append(poses)
+    common.record(ctx, cue + "_look", rows)
+    # The untouched stock pose already turns up to 32 degrees, sometimes against our
+    # turn. Check direction during the gesture and the return to the breathing loop.
+    # The exact per-slot limits and animation envelopes are tested on the source clips.
+    nods = []
+    for i, poses in enumerate(zip(*rows)):
+        active = [(yaw, pitch) for yaw, pitch, name in poses if name == cue]
+        ctx.require(f"{cue}_played_{i}", len(active) >= 3, str(poses))
+        turns, pitches = zip(*active)
+        ctx.check(f"{cue}_toward_owner_{i}", min(turns) <= -6 and max(turns) - min(turns) >= 6, str(poses))
+        ctx.check(f"{cue}_released_{i}", poses[-1][2] != cue and abs(poses[-1][0]) <= 36, str(poses))
+        if max(pitches) - pitches[0] >= 5:
+            nods.append(i)
+    if cue == "order":
+        ctx.check("nod_on_order", len(nods) >= 2, str(rows))
 
 
 def run(ctx):
@@ -77,13 +90,10 @@ def run(ctx):
                     if math.dist(origin, trail[-1]) >= 28:
                         break
             start = game_ms(ctx)
-            turns = _sample(ctx, home, "glance", start, 2300)
+            _sample(ctx, home, "step", start, 2550)
             end = oracles.parse_vec(ctx.probe("players")["origin"])
             common.record(ctx, "owner_trail", trail + [end])
             ctx.check("short_walk", 48 <= math.dist(origin, end) < 80 and end[1] > origin[1], str(end))
-        for i, angles in enumerate(turns):
-            limit = 20 + i * 5
-            ctx.check(f"notice_{i}", limit - 4 <= -min(angles) <= limit + 1 and abs(angles[-1]) < 2, str(angles))
 
     with ctx.step("give_order"):
         player = ctx.probe("players")
@@ -95,9 +105,7 @@ def run(ctx):
         ctx.refocus()
         with motion(ctx, "order", 45, stop_on_exit=True):
             orders._cycle(ctx, "spare_crawlers", player["player"])
-            turns = _sample(ctx, home, "order", game_ms(ctx), 1800)
-        for i, angles in enumerate(turns):
-            ctx.check(f"acknowledge_{i}", 25 <= -min(angles) <= 31 and abs(angles[-1]) < 2, str(angles))
+            _sample(ctx, home, "order", game_ms(ctx), 1950)
 
     with ctx.step("packs"):
         # Only the close-up is posed. Keep these stills separate from the

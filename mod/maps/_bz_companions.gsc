@@ -2669,12 +2669,10 @@ bz_companions_set_anim_state( comp, state, shot, torso )
 	}
 }
 
-// A turn starts where the last glance left off. Clamp its apex relative
-// to the planted stance, even when an order interrupts a shoulder check.
+// Only the additive spine, neck and head layer turns. Measure from the planted stance.
 bz_companions_set_glance( comp, owner, limit )
 {
-	comp.bz_glance_from = comp.bz_watch_last;
-	comp.bz_glance_to = comp.bz_watch_home;
+	comp.bz_glance_yaw = 0;
 	delta = owner.origin - comp.origin;
 	if ( delta[0] * delta[0] + delta[1] * delta[1] < 1 )
 	{
@@ -2698,23 +2696,34 @@ bz_companions_set_glance( comp, owner, limit )
 	{
 		turn = 0 - limit;
 	}
-	comp.bz_glance_to += turn;
+	comp.bz_glance_yaw = turn;
 }
 
-bz_companions_play_glance( comp, age, duration )
+// The engine samples between thinking ticks. Start each clip once and avoid jumping into
+// a stale cue after a hitch or applying a blend every frame.
+bz_companions_start_look( comp, cue, stamp, now_ms )
 {
-	if ( age < 0 )
+	if ( now_ms < stamp || now_ms - stamp > 250 )
 	{
 		return;
 	}
-	from_yaw = comp.bz_glance_from;
-	if ( age * 2 >= duration )
+	if ( IsDefined( comp.bz_look_at ) && comp.bz_look_at == stamp && comp.bz_look_kind == cue )
 	{
-		from_yaw = comp.bz_watch_home;
+		return;
 	}
-	weight = 0.5 - 0.5 * Cos( 360.0 * age / duration );
-	comp.bz_watch_last = from_yaw + ( comp.bz_glance_to - from_yaw ) * weight;
-	comp.angles = ( 0, comp.bz_watch_last, 0 );
+	comp.bz_look_at = stamp;
+	comp.bz_look_kind = cue;
+	bz_companions_anim( "look", comp, cue );
+}
+
+bz_companions_clear_look( comp )
+{
+	if ( IsDefined( comp.bz_look_kind ) )
+	{
+		bz_companions_anim( "clear_look", comp, undefined );
+		comp.bz_look_kind = undefined;
+		comp.bz_look_at = undefined;
+	}
 }
 
 // A spoken order takes precedence over a passing glance. Keep the
@@ -2754,12 +2763,11 @@ bz_companions_notice_owner( comp, now_ms )
 			{
 				comp.bz_notice_down = false;
 			}
-			bz_companions_play_glance( comp, age, 1400 );
+			bz_companions_start_look( comp, "order", comp.bz_ack_at + comp.bz_slot * 100, now_ms );
 			return true;
 		}
 		comp.bz_ack_at = undefined;
-		comp.bz_watch_last = comp.bz_watch_home;
-		comp.angles = ( 0, comp.bz_watch_home, 0 );
+		bz_companions_clear_look( comp );
 	}
 	if ( !IsDefined( comp.bz_notice_owner_pos ) )
 	{
@@ -2778,9 +2786,11 @@ bz_companions_notice_owner( comp, now_ms )
 		{
 			comp.bz_notice_at = now_ms + comp.bz_slot * 150;
 			comp.bz_notice_next = now_ms + 5000;
+			comp.bz_notice_kind = "step";
 			limit = 20 + comp.bz_slot * 5;
 			if ( fell )
 			{
+				comp.bz_notice_kind = "fall";
 				limit = 35;
 			}
 			bz_companions_set_glance( comp, owner, limit );
@@ -2793,13 +2803,12 @@ bz_companions_notice_owner( comp, now_ms )
 	age = now_ms - comp.bz_notice_at;
 	if ( age < 1800 )
 	{
-		bz_companions_play_glance( comp, age, 1800 );
+		bz_companions_start_look( comp, comp.bz_notice_kind, comp.bz_notice_at, now_ms );
 		return true;
 	}
 	comp.bz_notice_at = undefined;
 	comp.bz_watch_start = now_ms;
-	comp.bz_watch_last = comp.bz_watch_home;
-	comp.angles = ( 0, comp.bz_watch_home, 0 );
+	bz_companions_clear_look( comp );
 	return false;
 }
 
@@ -2812,11 +2821,12 @@ bz_companions_idle_watch( comp, now_ms )
 	changed = !IsDefined( comp.bz_watch_start );
 	if ( !changed )
 	{
-		difference = Abs( comp.angles[1] - comp.bz_watch_last );
+		difference = Abs( comp.angles[1] - comp.bz_watch_home );
 		changed = difference > 0.5 && Abs( difference - 360 ) > 0.5;
 	}
 	if ( changed )
 	{
+		bz_companions_clear_look( comp );
 		comp.bz_watch_start = now_ms;
 		comp.bz_ack_at = undefined;
 		comp.bz_notice_at = undefined;
@@ -2828,7 +2838,6 @@ bz_companions_idle_watch( comp, now_ms )
 			comp.bz_notice_down = bz_companions_is_player_downed( comp.bz_owner );
 		}
 		comp.bz_watch_home = comp.angles[1];
-		comp.bz_watch_last = comp.angles[1];
 		return;
 	}
 	if ( bz_companions_notice_owner( comp, now_ms ) )
@@ -2842,41 +2851,24 @@ bz_companions_idle_watch( comp, now_ms )
 	}
 	period = 6300 + comp.bz_slot * 850;
 	t = elapsed % period;
-	if ( t > 3200 && comp.bz_watch_last == comp.bz_watch_home )
+	if ( t >= 3200 )
 	{
+		bz_companions_clear_look( comp );
 		return;
 	}
-	arc = 14;
-	if ( comp.bz_slot == 1 )
+	if ( t <= 250 )
 	{
-		arc = -19;
-	}
-	else if ( comp.bz_slot == 2 )
-	{
-		arc = 10;
-	}
-	if ( Int( elapsed / period ) % 2 == 1 )
-	{
-		arc = 0 - arc;
-	}
-	yaw = comp.bz_watch_home;
-	if ( t < 3200 )
-	{
-		// The second soldier holds a quick check. The third hesitates
-		// before a smaller glance. Both return smoothly to the same heading.
-		phase = Abs( t - 1600 ) / 1600.0;
+		comp.bz_glance_yaw = 1;
 		if ( comp.bz_slot == 1 )
 		{
-			phase *= phase;
+			comp.bz_glance_yaw = -1;
 		}
-		else if ( comp.bz_slot == 2 )
+		if ( Int( elapsed / period ) % 2 == 1 )
 		{
-			phase = phase * ( 2 - phase );
+			comp.bz_glance_yaw = 0 - comp.bz_glance_yaw;
 		}
-		yaw += arc * ( 0.5 + 0.5 * Cos( 180 * phase ) );
+		bz_companions_start_look( comp, "scan", now_ms - t, now_ms );
 	}
-	comp.angles = ( 0, yaw, 0 );
-	comp.bz_watch_last = yaw;
 }
 
 // Picks the pose for this tick: run while following, else the fire pose just after a shot,
@@ -2925,6 +2917,7 @@ bz_companions_tick_anim( comp, follow_result, now_ms )
 	}
 	else
 	{
+		bz_companions_clear_look( comp );
 		comp.bz_watch_start = undefined;
 	}
 	bz_companions_set_anim_state( comp, state, shot, torso );
@@ -3014,6 +3007,7 @@ bz_companions_go_down( comp, reason )
 {
 	comp.bz_health = 0;
 	comp.bz_down = true;
+	bz_companions_clear_look( comp );
 	comp.bz_watch_start = undefined;
 	comp.bz_respawn_due = false;
 	bz_companions_reset_combat( comp );

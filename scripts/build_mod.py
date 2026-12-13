@@ -23,6 +23,7 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 import box_weapons
 import build_audit
+import companion_motion
 import bz_vending_reskin
 import generate_bz_weapon_models as bz_models
 import station_audio
@@ -4278,6 +4279,28 @@ def _manifest_cache_valid(manifest: dict, raw_dir: Path, expected_digest: str) -
     return True
 
 
+def _convert_single(asset_type: str, asset_name: str, steam_root: Path, dev_root: Path) -> None:
+    env = os.environ.copy()
+    env["WAW_STEAM_ROOT"] = str(steam_root)
+    env["WAW_DEV_ROOT"] = str(dev_root)
+
+    cmd = [str(OPEN_TOOL_SH), "converter", "-single", asset_type, asset_name, "-n"]
+    res = subprocess.run(
+        cmd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        env=env,
+        check=False,
+    )
+    if res.returncode != 0 or "Conversion failed" in (res.stdout or ""):
+        raise RuntimeError(
+            f"converter.exe failed for {asset_type} {asset_name!r} (rc={res.returncode}):\n"
+            f"{(res.stdout or '').strip()}"
+        )
+
+
 def compile_custom_weapon_assets(
     tools_root: Path,
     steam_root: Path,
@@ -4448,35 +4471,14 @@ def _compile_custom_weapon_assets_locked(
             for stale in _find_xmodel_payloads(raw_dir / sub, xm):
                 stale.unlink(missing_ok=True)
 
-    env = os.environ.copy()
-    env["WAW_STEAM_ROOT"] = str(steam_root)
-    env["WAW_DEV_ROOT"] = str(dev_root)
-
-    def _convert_single(asset_type: str, asset_name: str) -> None:
-        cmd = [str(OPEN_TOOL_SH), "converter", "-single", asset_type, asset_name, "-n"]
-        res = subprocess.run(
-            cmd,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            env=env,
-            check=False,
-        )
-        if res.returncode != 0 or "Conversion failed" in (res.stdout or ""):
-            raise RuntimeError(
-                f"converter.exe failed for {asset_type} {asset_name!r} (rc={res.returncode}):\n"
-                f"{(res.stdout or '').strip()}"
-            )
-
     pre_spec_meta: dict[str, dict[str, tuple[int, int]]] = {
         stem: {p.name: (p.stat().st_mtime_ns, p.stat().st_size) for p in _find_spec_iwis(raw_dir / "images", stem)}
         for stem in spec_stems
     }
     for mtl in summary["materials"]:
-        _convert_single("material", mtl)
+        _convert_single("material", mtl, steam_root, dev_root)
     for xm in summary["xmodels"]:
-        _convert_single("xmodel", xm)
+        _convert_single("xmodel", xm, steam_root, dev_root)
 
     missing: list[str] = []
     recorded_materials: list[str] = []
@@ -6275,8 +6277,17 @@ def _build_profile_locked(
             f"{profile} build audit failed before linking:\n{build_audit.audit_failure_summary(audits)}"
             + "".join(f"\nanimtree order: {f}" for f in audits["animtree_order"].get("findings", []))
         )
+    clips = companion_motion.compile_clips(
+        tools_root, lambda name: _convert_single("xanim", name, steam_root, dev_root)
+    )
     out_dir = profile_dist_dir(profile)
     dist_ff = run_linker(tools_root=tools_root, steam_root=steam_root, dev_root=dev_root, out_dir=out_dir)
+    payload = read_fastfile_payload(dist_ff)
+    missing_clips = [name for name in clips if name.encode() + b"\0" not in payload]
+    if missing_clips:
+        dist_ff.unlink(missing_ok=True)
+        raise RuntimeError(f"Companion XANIMs missing from mod.ff: {missing_clips}")
+    audits["companion_motion"] = {"status": "pass", "clips": clips}
     # run_linker() already refused a mod.ff outside the FX allowlist before publishing; record it.
     audits["mod_ff_fx"] = audit_mod_ff_fx(dist_ff, tools_root)
     audits["loaded_sound_budget"] = audit_loaded_sound_budget(dist_ff, tools_root)
