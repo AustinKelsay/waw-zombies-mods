@@ -115,7 +115,7 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
         for mesh in bz_models.build_all_meshes():
             if mesh.name not in (*bz_models.CUSTOM_STATION_XMODELS, *bz_models.COMPANION_PACKS):
                 continue
-            doors, dials = [], []
+            doors = []
             for f in mesh.faces:
                 if mesh.materials[f.mat_idx] not in ("mtl_bz_kiosk_frame", "mtl_bz_companion_steel"):
                     continue
@@ -123,14 +123,61 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
                 self.assertTrue(all(0 < u < 1 and 0 < v < 1 for u, v in coords), mesh.name)
                 self.assertEqual(len({(u < 0.5, v < 0.5) for u, v in coords}), 1, mesh.name)
                 if f.uv0[1] < 0.5 and mesh.name not in bz_models.COMPANION_PACKS:
-                    (doors if f.uv0[0] < 0.5 else dials).append(f)
+                    self.assertLess(f.uv0[0], 0.5)
+                    doors.append(f)
             with self.subTest(asset=mesh.name):
                 self.assertEqual(len(doors), 0 if mesh.name in bz_models.COMPANION_PACKS else 4)
                 for f in doors:
                     self.assertGreater(mesh.verts[f.v0][0][1] * f.n0[1], 0)
-                has_gauge = mesh.name in ("bz_station_perks_kiosk", "bz_station_class_kiosk")
-                self.assertEqual(len(dials), 12 if has_gauge else 0)
-                self.assertTrue(all(face.n0[0] > 0.99 for face in dials))
+
+    def test_workbench_separates_the_pegboard_lamps_and_drafting_square(self) -> None:
+        board, pad = [], []
+        for mesh in bz_models.build_all_meshes():
+            for f in mesh.faces:
+                if mesh.materials[f.mat_idx] != "mtl_bz_kiosk_arsenal_glow":
+                    continue
+                u, v = zip(f.uv0, f.uv1, f.uv2)
+                if .46 <= min(v) and max(v) <= .52:
+                    continue
+                self.assertEqual(mesh.name, "bz_station_arsenal_kiosk")
+                xyz = [mesh.verts[index][0] for index in (f.v0, f.v1, f.v2)]
+                coords = [f.uv0, f.uv1, f.uv2]
+                scales = [math.dist(xyz[i], xyz[i - 1]) / math.dist(coords[i], coords[i - 1]) for i in range(3)]
+                self.assertAlmostEqual(min(scales), max(scales), places=4)
+                if max(v) < .42:
+                    self.assertGreater(f.n0[0], .99)
+                    board.append(f)
+                else:
+                    self.assertGreaterEqual(min(v), .55)
+                    self.assertGreater(f.n0[2], .99)
+                    for x, y, z in xyz:
+                        self.assertTrue(-2 < x < 13.4 and -12 < y < 24 and 33 < z < 33.2)
+                    pad.append(f)
+        self.assertEqual((len(board), len(pad)), (2, 2))
+
+    def test_station_dials_are_separate_from_the_glass_and_keep_the_moving_hand_clear(self) -> None:
+        models = bz_models.build_all_meshes()
+        for kind in ("class", "perks"):
+            material = f"mtl_bz_kiosk_{kind}_glow"
+            l, t, r, b = bz_models._STATION_DIALS[kind]
+            dial = []
+            for mesh in models:
+                for f in mesh.faces:
+                    if mesh.materials[f.mat_idx] != material:
+                        continue
+                    u, v = zip(f.uv0, f.uv1, f.uv2)
+                    if max(u) < l - .006 or min(u) > r + .006 or max(v) < t - .006 or min(v) > b + .006:
+                        continue
+                    self.assertEqual(mesh.name, f"bz_station_{kind}_kiosk")
+                    self.assertTrue(l <= min(u) and max(u) <= r and t <= min(v) and max(v) <= b)
+                    self.assertGreater(f.n0[0], .99)
+                    dial.append(f)
+            self.assertEqual(len(dial), 12)
+            self.assertAlmostEqual(r - l, b - t)
+            for side in (.325, .675):
+                enamel = bz_models._station_dial(kind, l + (r - l) * side, t + (b - t) * .3)
+                self.assertGreater(min(enamel), 65, "No painted second needle")
+            self.assertIsNone(bz_models._station_dial(kind, .125, .5))
 
     def test_pap_pattern_leaves_dark_corner_for_plain_steel(self) -> None:
         # Narrow fittings sample the corner of the first motif. A brass
@@ -224,7 +271,7 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
             self.assertEqual(len(panels), 2, side)
 
     def test_station_glass_texels_stay_square_on_the_mesh(self) -> None:
-        for kind, x, expected in (("perks", 9.55, 6), ("pap", 13.72, 2)):
+        for kind, x, expected in (("perks", 9.55, 6), ("arsenal", -5.45, 2), ("pap", 13.72, 2)):
             mesh = bz_models.build_station_kiosk(f"bz_station_{kind}_kiosk", kind)
             checked = 0
             for f in mesh.faces:
@@ -241,7 +288,8 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
 
     def test_serum_tubes_and_transom_have_separate_atlas_lanes(self) -> None:
         cabinet = bz_models.build_station_kiosk("bz_station_perks_kiosk", "perks")
-        panels = [face for face in cabinet.faces if cabinet.materials[face.mat_idx].endswith("_glow")]
+        panels = [f for f in cabinet.faces if cabinet.materials[f.mat_idx].endswith("_glow")
+                  and bz_models._station_dial("perks", *f.uv0) is None]
         counts = [0] * 4
         for face in panels:
             lanes = {int(u * 4) for u, _ in (face.uv0, face.uv1, face.uv2)}
@@ -516,6 +564,27 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
                 self.assertGreater(f.n0[0], 0.99)
                 drawers.append(mesh.name)
         self.assertCountEqual(drawers, ["bz_station_arsenal_kiosk"] * 16 + ["bz_station_till"] * 2)
+
+    def test_only_the_five_shutter_faces_sample_the_upper_right_insert(self) -> None:
+        expected = {bz_models._FIELD_UV[f"shutter{i}"]: "bz_station_screen" for i in range(5)}
+        self.assertEqual(len(expected), 5)
+        seen = []
+        for mesh in bz_models.build_all_meshes():
+            for f in mesh.faces:
+                if mesh.materials[f.mat_idx] != "mtl_bz_kiosk_frame":
+                    continue
+                u, v = zip(f.uv0, f.uv1, f.uv2)
+                if max(u) < 0.5 or min(v) > 0.5:
+                    continue
+                bounds = (min(u), min(v), max(u), max(v))
+                self.assertIn(bounds, expected, mesh.name)
+                self.assertEqual(mesh.name, expected[bounds])
+                self.assertGreater(f.n0[0], 0.99)
+                seen.append(bounds)
+        self.assertCountEqual(seen, list(expected) * 2)
+        by_height = sorted(expected, key=lambda bounds: bounds[1])
+        for a, b in zip(by_height, by_height[1:]):
+            self.assertGreaterEqual((b[1] - a[3]) * 512, 4)
 
     def test_cabinet_trim_keeps_bevels_exposed_edges_and_open_shells(self) -> None:
         for closed in (False, True):

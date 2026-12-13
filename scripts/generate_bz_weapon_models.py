@@ -107,11 +107,27 @@ CUSTOM_STATION_XMODELS: tuple[str, ...] = (
     "bz_station_pap_kiosk",
 )
 
+# Leave the three ampoule strips intact. Fit the chart at its actual aspect
+# ratio so there is a dedicated strip below it for the illuminated instrument.
+_CHART_HEIGHT = 14.8 / 19.6
+_PEGBOARD_HEIGHT = 18.6 / 45.6
+_BENCH_WIDTH = 0.96
+_BENCH_HEIGHT = _BENCH_WIDTH * 15 / 32.7
+_STATION_DIALS = {
+    "perks": (0.165, 0.02, 0.335, 0.19),
+    "class": (0.025, 0.775, 0.235, 0.985),
+}
+
+
+def _chart_uv(u: float, v: float) -> tuple[float, float]:
+    return u, v * _CHART_HEIGHT
+
+
 # Sample each Station's existing glass between the panel markings. UVs run
 # across the width of the pilot, then around its two luminous facets.
 _PILOT_GLASS = {
     "perks": (0.85, 0.30, 0.90, 0.72),
-    "class": (0.235, 0.299, 0.265, 0.321),
+    "class": (*_chart_uv(0.235, 0.299), *_chart_uv(0.265, 0.321)),
     "arsenal": (0.490, 0.48, 0.510, 0.52),
     "pap": (0.12, 0.43, 0.38, 0.57),
 }
@@ -2573,11 +2589,11 @@ def _body_to_spine(p: Vec3) -> Vec3:
 
 
 # Each panel gets one complete stamping, including its edge wear. The top
-# half of the sheet holds the service door and gauge, the bottom half a
+# half holds the service door and shutters, the bottom half a
 # bolted panel, a warning stripe and the bare casting for small parts.
 _FIELD_UV = {
     "door": (0.01, 0.01, 0.49, 0.49),
-    "dial": (0.51, 0.01, 0.99, 0.49),
+    **{f"shutter{i}": (262 / 512, (4 + 25 * i) / 512, 506 / 512, (23 + 25 * i) / 512) for i in range(5)},
     "panel": (0.01, 0.51, 0.49, 0.99),
     "stripe": (0.51, 0.515, 0.99, 0.655),
     "casting": (0.51, 0.69, 0.99, 0.815),
@@ -2601,6 +2617,21 @@ class _FieldMesh(MeshBuilder):
         first = len(self.faces)
         self.add_quad_uv(self.metal, bl, br, tr, tl, (u, b), (r, b), (r, v), (u, v))
         self.covered.update((first, first + 1))
+
+    def folded_panel(self, region: str, center: Vec3, size: Vec3, edge: str, *, closed: bool = False) -> None:
+        """Front stamping and four returns, with an optional back for a moving drawer."""
+        x, y, z = center
+        depth, w, h = size[0], size[1] / 2, size[2] / 2
+        front = [(x + depth / 2, y + dy, z + dz) for dy, dz in ((-w, -h), (w, -h), (w, h), (-w, h))]
+        back = [(px - depth, py, pz) for px, py, pz in front]
+        self.panel(region, *front)
+        # Keep even the full-width slat returns on the plain casting,
+        # clear of the drawer lock to its right.
+        scale = min(0.08, 2 / max(size))
+        for i in range(4):
+            self.add_quad(edge, back[i - 1], back[i], front[i], front[i - 1], uv_scale=scale)
+        if closed:
+            self.add_quad(edge, *reversed(back), uv_scale=scale)
 
     def add_quad(self, mat_name: str, p0: Vec3, p1: Vec3, p2: Vec3, p3: Vec3,
                  bone_idx: int = 0, uv_scale: float = 0.08, double_sided: bool = False) -> None:
@@ -2642,10 +2673,10 @@ class _FieldMesh(MeshBuilder):
                 self.add_quad(self.metal, end, start, v_add(start, inset), v_add(end, inset))
 
     def gauge(self, x: float, y: float, z: float, r: float, bezel: str, *,
-              dial: tuple[str, tuple[float, float, float, float]] | None = None) -> None:
+              dial: tuple[str, tuple[float, float, float, float]]) -> None:
         self.add_tapered_prism(bezel, (x - 0.2, y, z), (x + 0.55, y, z),
                                r * 1.10, r, sides=12, cap_start=False, cap_end=False)
-        paint, (u, v, right, bottom) = dial or (self.metal, _FIELD_UV["dial"])
+        paint, (u, v, right, bottom) = dial
         center = self.add_vert((x + 0.55, y, z))
         rim = []
         for i in range(12):
@@ -3044,7 +3075,7 @@ def build_station_kiosk(name: str, kind: str) -> MeshBuilder:
                 m.add_box(frame, (9.7, side * 8.6, z), (2, 2.4, 1.8), omit_back=True)
         m.panel("stripe", (12.76, -6.9, 13), (12.76, 6.9, 13), (12.76, 6.9, 15.2), (12.76, -6.9, 15.2))
         m.service_doors(-1.4, 11.65, 32, 13.6, 29)
-        m.gauge(7.22, 0, 60.45, 3.75, brass)
+        m.gauge(7.22, 0, 60.45, 3.75, brass, dial=(glow, _STATION_DIALS[kind]))
         # Cast returns at the shoulder and foot of the arched shell.
         for z in (9.6, 56.6):
             add_aabb(frame, -10.3, -11.8, z, 7.3, 11.8, z + 1.1)
@@ -3085,7 +3116,7 @@ def build_station_kiosk(name: str, kind: str) -> MeshBuilder:
         for side in (-1, 1):
             m.add_beveled_box(frame, (-0.3, side * 10.55, 10.25), (17.6, 1.9, 6.1),
                               bevel=0.4, rot_xyz=(side * 22, 0, 0))
-        m.gauge(7.24, 0, 24, 3.75, brass)
+        m.gauge(7.24, 0, 24, 3.75, brass, dial=(glow, _STATION_DIALS[kind]))
         # Circular stamped "935" plinth medallion on lower front pedestal (outward +X CCW: -Y -> +Y)!
         m.add_tapered_prism(frame, (6.8, 0.0, 13.5), (7.8, 0.0, 13.5), 4.2, 4.2, sides=9, cap_start=False)
         m.add_quad_uv(
@@ -3101,7 +3132,7 @@ def build_station_kiosk(name: str, kind: str) -> MeshBuilder:
         # Raised riveted side cheek bezels flanking ONE continuous backlit frosted map-glass tactical plate!
         m.add_beveled_box(frame, (1.6, -12.8, 37.8), (18.5, 4.2, 3.2), bevel=0.35, bone_idx=0, rot_xyz=(0.0, 20.0, 0.0))
         m.add_beveled_box(frame, (1.6, +12.8, 37.8), (18.5, 4.2, 3.2), bevel=0.35, bone_idx=0, rot_xyz=(0.0, 20.0, 0.0))
-        # Single crisp [0,1] UV-mapped backlit tactical blueprint screen (outward +X,+Z CCW: -Y -> +Y!)
+        # The chart takes the full width. Keep its glass texels square on the tilted plane.
         # Sloped plane centered at (1.8, 0, 39.2), pitch +20 deg (+X slopes down toward viewer)
         cp = math.cos(math.radians(20.0))
         sp = math.sin(math.radians(20.0))
@@ -3111,7 +3142,7 @@ def build_station_kiosk(name: str, kind: str) -> MeshBuilder:
         p_br = (sc_c[0] + dx_h * cp, sc_c[1] + dy_h, sc_c[2] - dx_h * sp)
         p_tr = (sc_c[0] - dx_h * cp, sc_c[1] + dy_h, sc_c[2] + dx_h * sp)
         p_tl = (sc_c[0] - dx_h * cp, sc_c[1] - dy_h, sc_c[2] + dx_h * sp)
-        m.add_quad_uv(glow, p_bl, p_br, p_tr, p_tl, bone_idx=0)
+        m.add_quad_uv(glow, p_bl, p_br, p_tr, p_tl, _chart_uv(0, 1), _chart_uv(1, 1), (1, 0), (0, 0))
         # A raised rim follows the map glass pitch, closing the gap to the desk.
         for dx, dy, length, width in ((-7.8, 0, 0.84, 21.2), (7.8, 0, 0.84, 21.2),
                                       (0, -10.2, 14.8, 0.84), (0, 10.2, 14.8, 0.84)):
@@ -3149,7 +3180,8 @@ def build_station_kiosk(name: str, kind: str) -> MeshBuilder:
                                 1.21, 1.06, sides=8, cap_start=False, rim_fan=True)
             m.add_quad_uv(glow, (-6.35, y - 0.58, 52.12), (-6.35, y + 0.58, 52.12),
                           (-6.35, y + 0.58, 53.28), (-6.35, y - 0.58, 53.28),
-                          (0.243, 0.324), (0.257, 0.324), (0.257, 0.296), (0.243, 0.296))
+                          _chart_uv(0.243, 0.324), _chart_uv(0.257, 0.324),
+                          _chart_uv(0.257, 0.296), _chart_uv(0.243, 0.296))
 
     elif kind == "arsenal":
         # 3) Arsenal & Squad Workbench (54u W x 28u D x 62u H, Amber #de7616, <=1,450v / <=1,100t, 4 mats)
@@ -3168,6 +3200,11 @@ def build_station_kiosk(name: str, kind: str) -> MeshBuilder:
             m.add_box(iron, (3.1, y, 55.0), (5.6, 2.7, 1.9), rot_xyz=(0, -46, 0))
         # Thick dark forged-iron armored benchtop slab (z=30.2..33.0) with lighter steel front edge trim!
         add_aabb(iron, -13.8, -26.8, 30.2, 13.8, 26.8, 33.0, bevel=0.40)
+        # Inset drafting square between the vise and the right-hand upright.
+        bottom = .55 + _BENCH_HEIGHT
+        m.add_quad_uv(glow, (13.1, -10.7, 33.08), (13.1, 22.0, 33.08),
+                      (-1.9, 22.0, 33.08), (-1.9, -10.7, 33.08),
+                      (.02, bottom), (.98, bottom), (.98, .55), (.02, .55))
         # Worn safety rail and a bank of amber inspection lights under the canopy.
         m.panel("stripe", (13.86, -26, 30.6), (13.86, 26, 30.6), (13.86, 26, 32.6), (13.86, -26, 32.6))
         for y in (-16, -8, 0, 8, 16):
@@ -3185,7 +3222,7 @@ def build_station_kiosk(name: str, kind: str) -> MeshBuilder:
         add_aabb(iron, 10.8, -20.6, 38.2, 11.6, -13.8, 40.0)                  # contrasting front jaw face
         add_aabb(iron, 8.6, -19.0, 34.6, 12.2, -15.4, 37.2)                   # forged slide beam
         m.add_tapered_prism(brass, (15.0, -17.2, 36.8), (16.98, -17.2, 36.8), 0.72, 0.72, sides=6, cap_start=False, rim_fan=True)
-        # Rear armored tool wall + single [0,1]-mapped warm dark-amber perforated pegboard panel (outward +X CCW: -Y -> +Y!)
+        # The backlit pegboard occupies the top strip. Keep its holes round on the wide panel.
         add_aabb(frame, -13.6, -26.2, 33.0, -5.6, 26.2, 57.5, bevel=0.4)
         m.add_quad_uv(
             glow,
@@ -3193,7 +3230,7 @@ def build_station_kiosk(name: str, kind: str) -> MeshBuilder:
             (-5.45, +22.8, 36.2),
             (-5.45, +22.8, 54.8),
             (-5.45, -22.8, 54.8),
-            bone_idx=0,
+            (0, _PEGBOARD_HEIGHT), (1, _PEGBOARD_HEIGHT), (1, 0), (0, 0),
         )
         # 3 contoured extruded WWII weapon silhouette cards mounted in front of the amber pegboard (A6/S6/G3/O16!)
         # Top: Kar98k bolt-action rifle (angled sloped buttstock, narrow wrist, receiver, long tapered barrel + front sight)
@@ -3719,7 +3756,7 @@ def build_station_reader() -> MeshBuilder:
         if i % 3 == 0:
             m.add_tri("mtl_bz_kiosk_class_glow", m.add_vert(rim(a - 0.19, 1.06, 0.50)),
                       m.add_vert(rim(a + 0.19, 1.06, 0.50)), m.add_vert(rim(a, 0.38, 0.50)),
-                      (0.237, 0.315), (0.263, 0.315), (0.25, 0.303))
+                      _chart_uv(0.237, 0.315), _chart_uv(0.263, 0.315), _chart_uv(0.25, 0.303))
     return m
 
 
@@ -3727,13 +3764,7 @@ def _drawer(m: _FieldMesh, x: float, y: float, z: float, tab: int, *, moving: bo
     """Four folds around a stamped face, an enamel number and a brass pull."""
     brass = "mtl_bz_kiosk_brass"
     iron = "mtl_bz_kiosk_iron"
-    front = [(x + 0.5, y + dy, z + dz) for dy, dz in ((-6.8, -2.6), (6.8, -2.6), (6.8, 2.6), (-6.8, 2.6))]
-    back = [(x - 0.5, py, pz) for _, py, pz in front]
-    m.panel("drawer", *front)
-    for i in range(4):
-        m.add_quad(iron, back[i - 1], back[i], front[i], front[i - 1])
-    if moving:
-        m.add_quad(iron, *reversed(back))
+    m.folded_panel("drawer", (x, y, z), (1, 13.6, 5.2), iron, closed=moving)
     m.panel(f"tag{tab}", (x + 0.55, y + 4.51, z - 1.59), (x + 0.55, y + 6.53, z - 1.59),
             (x + 0.55, y + 6.53, z + 1.59), (x + 0.55, y + 4.51, z + 1.59))
     m.add_tapered_prism(brass, (x + 1, y - 3.4, z), (x + 1, y + 3.4, z), 0.38, 0.38,
@@ -3815,7 +3846,8 @@ def build_station_seal() -> MeshBuilder:
             radius = (4.1, 1.35, 2.85, 1.35)[k % 4]
             vertices.append(m.add_vert((-1.12, radius * math.cos(a), -0.3 + radius * math.sin(a))))
         u = 0.25 if i % 2 else 0.46
-        m.add_tri("mtl_bz_kiosk_class_glow", centre, *vertices, (u, 0.31), (u - 0.012, 0.32), (u + 0.012, 0.32))
+        m.add_tri("mtl_bz_kiosk_class_glow", centre, *vertices,
+                  _chart_uv(u, 0.31), _chart_uv(u - 0.012, 0.32), _chart_uv(u + 0.012, 0.32))
     m.finish_metal()
     # RotateRoll acts on local X. The installed axle runs along the cabinet's Y.
     def on_axle(point: Vec3) -> Vec3:
@@ -3833,7 +3865,7 @@ def build_station_screen() -> MeshBuilder:
     glow = "mtl_bz_kiosk_arsenal_glow"
     for i in range(5):
         z = -2.1 - i * 4.18
-        m.add_box(m.metal, (0, 0, z), (0.6, 45.6, 3.6), uv_scale=0.04, omit_back=True)
+        m.folded_panel(f"shutter{i}", (0, 0, z), (0.6, 45.6, 3.6), m.metal)
     m.panel("stripe", (0.33, -22.5, -3.6), (0.33, 22.5, -3.6),
             (0.33, 22.5, -0.45), (0.33, -22.5, -0.45))
     # Twin amber chevrons echo the field radios. Stay between pegboard holes.
@@ -4991,6 +5023,77 @@ def _cabinet_marks(u: float, v: float, wear: float) -> tuple[Vec3, float, float]
     return porcelain
 
 
+def _shutter_surface(u: float, v: float, dirt: float, chip: float, grain: float) -> tuple[Vec3, float, float]:
+    """Rolled steel shutter leaves in the old dial quadrant."""
+    x, y = u * 512 - 262, v * 512
+    end = min(x, 244 - x)
+    patina = .79 + .27 * dirt + .16 * grain
+    n = min(4, int(y // 25))
+    y = y - 25 * n - 4
+    # Rolled steel lips, shadows under the folds and a long pressed channel.
+    if y < 1.8:
+        return v_scale((171, 167, 149), patina), .8, .95
+    if y > 17:
+        return (24, 26, 27), .29, .42
+    if end < 3 or 25 < end < 27:
+        return (34, 36, 35), .35, .32
+    # Four slotted bronze studs on two retaining straps. Small nicks
+    # vary with the physical slat instead of tiling along the rack.
+    if end < 26:
+        screw_x = end - (8 if end < 14 else 20)
+        screw_y = y - 9.5
+        radius = math.hypot(screw_x, screw_y)
+        if radius < 4.5:
+            slot = abs(screw_x + (.25 - .15 * n) * screw_y) < .8
+            if radius > 3.2 or slot:
+                return (35, 31, 27), .27, .4
+            return v_scale((175, 147, 92), 1 - .12 * screw_y), .77, 1.0
+        ledge = min(end - 3, 25 - end, y, 19 - y)
+        tone = .73 + .38 * (ledge < 2) - .2 * chip
+        return v_scale((120, 122, 112), tone * patina), .56, .79
+    # Small worn index marks pair up at either end when the shield rises.
+    if abs(end - 36 + y * .36) < 2.6 and 3 < y < 16 and chip < .72:
+        return v_scale((180, 157, 105), patina), .65, .56
+    bevel = max(abs(y - 9.5), 43 - end)
+    depth = clamp01((6 - bevel) * .45)
+    lip = clamp01(1 - abs(bevel - 4.5) * .8)
+    light = (1 - .42 * depth + .44 * lip * (1 if y > 9 else -1)) * patina
+    return v_scale((86, 91, 93), light), .58 - .28 * depth, .71 - .32 * depth
+
+
+def _bench_liner(u: float, v: float, cloud: float, grain: float) -> Vec3:
+    """Green drafting square below the pegboard. Opaque ink under the hood, no amber spill."""
+    x = 244 * (u - .02) / _BENCH_WIDTH
+    y = 112 * (v - .55) / _BENCH_HEIGHT
+    edge = min(x, 244 - x, y, 112 - y)
+    # The forged slab goes almost black in Nacht. Keep the insert matte
+    # under the cabinet lamps, darker along the back and under the vise.
+    light = .35 + .24 * clamp01(y / 66) - .14 * clamp01((46 - x) / 40)
+    light *= .80 + .20 * cloud + .14 * grain
+    if edge < 1.7:
+        return (14, 16, 17)
+    if edge < 4:
+        return v_scale((161, 156, 130), light)
+    rule = min(110 - y, x - 2)
+    if rule < 15:
+        # Long divisions every fourth mark survive the lower mip levels.
+        tick = (x - 16) / 6 if y >= 95 else (96 - y) / 6
+        if abs(tick - round(tick)) < .13 and rule < (12 if round(tick) % 4 == 0 else 7):
+            return (19, 18, 17)
+        return v_scale((173, 164, 135), light)
+    # Compass arcs, a quartered centre and an enamel shop stamp.
+    if 169 < x < 226 and 35 < y < 66:
+        mark = _sample_935_stencil_alpha((x - 172) / 51, (y - 37) / 27, .01)
+        return v_scale((49 + 157 * mark, 49 + 146 * mark, 45 + 118 * mark), light)
+    dx, dy = x - 93, y - 52
+    radius = math.hypot(dx, dy)
+    rule_dist = min(abs(dx), abs(dy), *(abs(radius - r) for r in (11, 27, 36, 39)))
+    line = clamp01((1.20 - rule_dist) * 1.75)
+    grid = min(abs((dx + 6) % 12 - 6), abs((dy + 6) % 12 - 6))
+    chalk = (37 * clamp01((1 - grid) * 1.8) * (1 - line) + 113 * line) * (.73 + .34 * cloud)
+    return v_scale((61 + chalk, 86 + .79 * chalk, 79 + .56 * chalk), light)
+
+
 def _field_surface(u: float, v: float, a: float, b: float, wear: float, grain: float,
                    pixel: float) -> tuple[tuple[float, float, float], float, float]:
     """Colour, relief and specular response from the same stamping masks."""
@@ -5025,27 +5128,7 @@ def _field_surface(u: float, v: float, a: float, b: float, wear: float, grain: f
         return color, height, gloss
 
     if u >= 0.5:
-        # Porcelain dial, red sector and blued bezel. The hand pivots in front of the dial.
-        dx, dy = x - 0.5, y - 0.5
-        radius = math.hypot(dx, dy)
-        angle = math.atan2(dx, -dy)
-        if radius > 0.42:
-            lip = 0.5 + 0.5 * math.cos((radius - 0.455) * 100)
-            val = 31 + lip * (85 - dy * 94)
-            return (val, val * 0.98, val * 0.92), 0.4 + lip * 0.34, 1.0
-        tone = 0.88 + 0.16 * dirt - 0.32 * (radius / 0.42) ** 6
-        color = (227 * tone, 211 * tone, 168 * tone)
-        if 0.32 < radius < 0.40 and 1.2 < angle < 2.18:
-            color = (158, 52, 31)
-        if abs(angle) < 2.22 and radius < 0.39:
-            tick = angle * 10.0
-            if radius > (0.265 if round(tick) % 4 == 0 else 0.33) and abs(tick - round(tick)) < 0.13:
-                color = (30, 28, 25)
-        if y > 0.59 and _sample_935_stencil_alpha((x - 0.29) / 0.42, (y - 0.56) / 0.28, pixel * 4) > 0.5:
-            color = (62, 55, 41)
-        if radius < 0.057:
-            color = (34, 28, 23) if radius > 0.024 else (159, 120, 67)
-        return color, 0.36, 0.27
+        return _shutter_surface(u, v, dirt, chip, grain)
 
     # A bevel, rubber seam and slotted screw heads follow the actual panel
     # perimeter. Keep the broad middle quiet for hardware on top of it.
@@ -5185,6 +5268,31 @@ def _instrument_pixel(x: float, y: float, family: str, tier: int, lower: bool,
     glint = math.exp(-((x + 0.43) ** 2 * 30 + (y + 0.52) ** 2 * 180))
     return v_add(v_add((8, 14, 15), v_scale(lamp, crescent * 0.29)),
                  v_scale((76, 94, 95), sky + glint))
+
+
+def _station_dial(kind: str, u: float, v: float, pixel: float = 0) -> Vec3 | None:
+    """Opaque backlit porcelain. Only the separate steel hand moves over this face."""
+    l, t, r, b = _STATION_DIALS[kind]
+    # A three-texel gutter keeps serum and chart colours out of the rim at distance.
+    if not (l - .006 < u < r + .006 and t - .006 < v < b + .006):
+        return None
+    cold = kind == "class"
+    band = (46, 110, 189) if cold else (38, 139, 90)
+    # At arm's length the gauge covers more screen pixels than the atlas
+    # provides. Integrate the printed scale over each texel before compression.
+    dx, dy = 2 * (u - l) / (r - l) - 1, 2 * (v - t) / (b - t) - 1
+    samples = (0.125, 0.375, 0.625, 0.875) if pixel else (0,)
+    width = 2 * pixel / (r - l)
+    result = (0.0, 0.0, 0.0)
+    for j in samples:
+        for i in samples:
+            x, y = dx + i * width, dy + j * width
+            ink = _porcelain_dial(x, y, cold, band, painted_hand=False)
+            # Recessed rim and an off-axis reflection on the enamel.
+            falloff = 1 - 0.24 * clamp01((math.hypot(x, y) - 0.61) * 3) - 0.08 * (x - y)
+            glint = 9 * clamp01(1 - 6 * abs(y + .56 - .32 * x))
+            result = v_add(result, v_add(v_scale(ink, falloff), (glint, glint, glint)))
+    return v_scale(result, 1.0 / len(samples) ** 2)
 
 
 def _station_serum(u: float, v: float, noise: float) -> tuple[float, float]:
@@ -5914,30 +6022,47 @@ def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DE
                 shade = 0.83 + 0.21 * nb + 0.17 * brushed
                 h = 0.78 - 0.70 * min(radius, 0.46) + 0.11 * bevel + 0.02 * brushed
                 spec_mult = 0.84 + 0.32 * bevel + 0.12 * edge * inlay + 0.12 * brushed
-            elif style == "kiosk_perks_serum":
-                mix, shade = _station_serum(u, v, na)
-            elif style == "kiosk_class_map":
-                mix, shade = _station_chart(u, v, na)
-            elif style == "kiosk_arsenal_pegboard":
-                # Warm deep-amber backlit armorer's perforated pegboard (bloom-capped shade <= 0.72 so it stays rich amber, NEVER cream! F12)
-                du = abs(u - 0.5) * 2.0
-                dv = abs(v - 0.5) * 2.0
-                vignette = clamp01(1.0 - (du * du * 0.56 + dv * dv * 0.62))
-                pu = ((u * 16.0) % 1.0) - 0.5
-                pv = ((v * 12.0) % 1.0) - 0.5
-                hole = math.hypot(pu * 1.84, pv) < 0.21
-                frame_shadow = du > 0.92 or dv > 0.90
-                if frame_shadow:
-                    mix = 0.0
-                    shade = 0.16
-                elif hole:
-                    mix = 0.0
-                    shade = 0.18 * (0.45 + 0.55 * vignette)
+            elif style in ("kiosk_perks_serum", "kiosk_class_map"):
+                serum = style == "kiosk_perks_serum"
+                color = _station_dial("perks" if serum else "class", u, v, inv_size)
+                if color is not None:
+                    off = idx * 4
+                    color_buf[off:off + 4] = bytes((*map(clamp255, color), 255))
+                    continue
+                if serum:
+                    mix, shade = _station_serum(u, v, na)
                 else:
-                    mix = clamp01(0.10 + vignette * 0.36 + (na - 0.5) * 0.08)
-                    # Scalloped light pools fall from the five shades along the hood.
-                    pool = (0.5 + 0.5 * math.cos((u - 0.5) * math.tau * 5)) * (1 - v) ** 3
-                    shade = min(0.72, 0.28 + 0.42 * vignette + 0.32 * pool)
+                    mix, shade = _station_chart(u, v / _CHART_HEIGHT, na)
+            elif style == "kiosk_arsenal_pegboard":
+                if v > .535:
+                    color = _bench_liner(u, v, na, n_fine)
+                    off = idx * 4
+                    color_buf[off:off + 4] = bytes((*map(clamp255, color), 255))
+                    continue
+                # A uniform lens strip separates the board and the liner.
+                # The crank, hood, chevrons and drawer keys all sample here.
+                if v > .43:
+                    mix, shade = .46, .70
+                else:
+                    row = v / _PEGBOARD_HEIGHT
+                    du = abs(u - 0.5) * 2.0
+                    dv = abs(row - 0.5) * 2.0
+                    vignette = clamp01(1.0 - (du * du * 0.56 + dv * dv * 0.62))
+                    pu = ((u * 16.0) % 1.0) - 0.5
+                    pv = ((row * 12.0) % 1.0) - 0.5
+                    hole = math.hypot(pu * 1.84, pv) < 0.21
+                    frame_shadow = du > 0.92 or dv > 0.90
+                    if frame_shadow:
+                        mix = 0.0
+                        shade = 0.16
+                    elif hole:
+                        mix = 0.0
+                        shade = 0.18 * (0.45 + 0.55 * vignette)
+                    else:
+                        mix = clamp01(0.10 + vignette * 0.36 + (na - 0.5) * 0.08)
+                        # Scalloped light pools fall from the five shades along the hood.
+                        pool = (0.5 + 0.5 * math.cos((u - 0.5) * math.tau * 5)) * (1 - row) ** 3
+                        shade = min(0.72, 0.28 + 0.42 * vignette + 0.32 * pool)
             elif style == "kiosk_pap_slit":
                 if u >= 0.5 and v > 0.65:
                     color = _flywheel_glass((u - 0.75) / 0.14, (v - 0.825) / 0.14, n_fine)
