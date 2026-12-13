@@ -53,6 +53,31 @@ class GeometryTests(unittest.TestCase):
 
 
 class PromptClassificationTests(unittest.TestCase):
+    def test_only_the_complete_rebuild_instruction_identifies_a_board(self):
+        for key in ("F", "F or O"):
+            prompt = words("Press & hold", key, "to Rebuild Barrier")
+            self.assertEqual(ocr.classify_prompt(prompt), "board:repair")
+            self.assertEqual(ocr.classify_prompt(prompt + words("Cost: 200")), "unknown")
+            self.assertEqual(ocr.classify_prompt(prompt + words("Squad Station")), "station:arsenal")
+        for text in ("Rebuild Barrier", "Press & hold F to Rebuild", "Press & hold F to Open Barrier"):
+            self.assertEqual(ocr.classify_prompt(words(text)), "unknown")
+
+    def test_board_and_score_need_to_read_together(self):
+        prompt = words("Press", "&", "hold", "F", "to", "Rebuild", "Barrier")
+        for seen, expected in ((prompt + words("-", "2480"), 2480), (prompt + words("0"), 0),
+                               (prompt, None), (prompt + words("580", conf=12), None),
+                               (prompt + words("580 pts"), None), (prompt + words("2", "500"), None),
+                               (words("Hold F to open the Squad Station", "500"), None)):
+            with self.subTest(seen=seen), mock.patch.object(ocr, "_words", return_value=seen) as read:
+                f = frame()
+                f.pixels = b"\x00\x40\x80" * (f.width * f.height)
+                self.assertEqual(ocr.read_repair_balance(f), expected)
+                read.assert_called_once()
+        with mock.patch.object(ocr, "_words") as read:
+            self.assertIsNone(ocr.read_repair_balance(frame()))
+            self.assertIsNone(ocr.read_repair_balance(frame(800, 600)))
+            read.assert_not_called()
+
     def test_the_wall_buy_for_the_kar98k_reads_kar98k_gun(self):
         text = words("Press", "&", "hold", "F", "or", "O", "to", "buy", "Kar98k", "[Cost:", "200]")
         self.assertEqual(ocr.classify_prompt(text), "kar98k:gun")

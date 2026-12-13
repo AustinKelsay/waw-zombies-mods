@@ -254,8 +254,14 @@ def _station_labels(tokens, threshold):
     return labels
 
 
+def _rebuild_prompt(tokens):
+    # Single and dual bindings. Fragments, prices and overlapping text
+    # must never start a repair hold.
+    return " ".join(tokens) in ("press hold f to rebuild barrier", "press hold f or o to rebuild barrier")
+
+
 def classify_prompt(words) -> str:
-    """One interaction-prompt band's OCR words to ``kar98k:gun``, a Station label, ``none``, or ``unknown``.
+    """One interaction-prompt band's OCR words to a label, ``none``, or ``unknown``.
 
     ``wall:combined`` and ``other:door`` read as ``unknown``: real text, but never a press.
     """
@@ -267,6 +273,8 @@ def classify_prompt(words) -> str:
     stations = _station_labels(tokens, FUZZY)
     if stations:
         return stations[0] if len(stations) == 1 else "unknown"
+    if _rebuild_prompt(tokens):
+        return "board:repair"
     if _buy_kar(tokens):
         return "kar98k:gun"
     if _alnum_words(words):
@@ -310,7 +318,7 @@ def is_flat(picture: Picture) -> bool:
 
 
 def read_prompt_band(picture: Picture) -> str:
-    """``kar98k:gun``, a Station label, ``none``, or ``unknown`` for one prompt band."""
+    """Interaction label, ``none``, or ``unknown`` for one prompt band."""
     if is_flat(picture):
         return "unknown"
     return classify_prompt(read_words(picture, luma))
@@ -383,7 +391,7 @@ def _read(frame, key, band, fn):
 
 
 def read_prompt(frame) -> str | None:
-    """``kar98k:gun``, a Station label or ``none`` from the rendered prompt. ``None`` when unknown.
+    """A purchase, Station, repair or ``none`` from the rendered prompt. ``None`` when unknown.
 
     ``None`` covers real text that is not a purchase we make (the combined wall string, a door), a band
     tesseract cannot read, and a frame without the HUD client size. Only ``none`` means "no prompt".
@@ -394,6 +402,34 @@ def read_prompt(frame) -> str | None:
     return None if label in (None, "unknown") else label
 
 
+def _stack_words(strips):
+    width = max(strip.width for strip in strips)
+    rows = [row.ljust(width, b"\xff") for strip in strips for row in strip.rows]
+    return _words(Image(width, len(rows), 1, rows), psm=6)
+
+
+def _repair_balance(frame):
+    # The board prompt sits below the crosshair, entirely inside the
+    # Station panels. Read it together with the HUD digits in one pass
+    # so a stopped player can still use this frame within half a second.
+    prompt = crop(frame, (426, 450, 854, 480))
+    score = crop(frame, (1120, 606, 1190, 620))
+    if prompt is None or score is None or is_flat(prompt) or is_flat(score):
+        return None
+    words = _stack_words([_value_image(prompt, luma), _value_image(score, ink_dark_white)])
+    if not words or not _rebuild_prompt(_tokens(words[:-1])):
+        return None
+    digits, conf = words[-1]
+    if conf >= TEXT_CONF and re.fullmatch(r"[0-9]{1,5}", digits):
+        return int(digits)
+    return None
+
+
+def read_repair_balance(frame) -> int | None:
+    """Return points only with a complete Rebuild Barrier prompt on the very same frame."""
+    return _read(frame, "repair_balance", None, _repair_balance)
+
+
 def _panel_words(frame, boxes):
     """Stack both rows for one Tesseract call. A prompt certificate still costs at most three reads."""
     strips = []
@@ -402,9 +438,7 @@ def _panel_words(frame, boxes):
         if picture is None:
             return None
         strips.append(_value_image(picture, luma, scale=2))
-    width = max(strip.width for strip in strips)
-    rows = [row.ljust(width, b"\xff") for strip in strips for row in strip.rows]
-    return _words(Image(width, len(rows), 1, rows), psm=6)
+    return _stack_words(strips)
 
 
 def _panel_titles(frame):

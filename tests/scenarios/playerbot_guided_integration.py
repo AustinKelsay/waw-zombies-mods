@@ -27,7 +27,7 @@ WALL_OCR_WAIT_S = CERTIFY_WAIT_S
 from waw_harness.playerbot_integration_evidence import purchase_corroborated
 from waw_harness.playerbot_navigation import recovery_reposition, station_approach_cue
 from waw_harness.playerbot_scene import SceneReader, SceneTimeline, analyze_frame
-from waw_harness.playerbot_shop import (SHOP_PRICES, ShopView, spawn_room_for_prompt,
+from waw_harness.playerbot_shop import (FRESH_S, SHOP_PRICES, ShopView, spawn_room_for_prompt,
                                         wall_press_may_have_debited)
 from waw_harness import playerbot_survival_mode as survival_mode
 from waw_harness import playerbot_resupply as resupply_mod
@@ -532,6 +532,14 @@ def _run(ctx):
         return repair_trip.observe_frame(frame, reader.latest(), sample_game(ctx, clock=time.monotonic),
                                          recognized=recognized)
 
+    def repair_arrival():
+        """Read the stopped player's exact frame, then recheck threats before Use."""
+        frame = player.frame()
+        recognized = record_scene(frame, "repair")
+        points = ocr.wait_for("repair_balance", frame, timeout=FRESH_S, pump=pump_frames)
+        return repair_trip.observe_board(frame, points, sample_game(ctx, clock=time.monotonic),
+                                         recognized=recognized)
+
     def repair_read():
         """A balance-only observation for the held Use's confirmation. No engine probe while Use is held."""
         frame = player.frame()
@@ -539,7 +547,7 @@ def _run(ctx):
         return repair_trip.observe_frame(frame, reader.latest(), None, recognized=False)
 
     def repair_capture(observation):
-        """Unread prompt frames near the window, saved for a labelled board:repair exemplar (#289)."""
+        """Retain the window and prompt that the bot actually saw (#289)."""
         index = len(repair_frames) + 1
         window = repair_loop.window["targetname"]
         name = f"repair-capture-{index:02d}-round{survival_pilot.round_number}-{window}.png"
@@ -1126,7 +1134,7 @@ def _run(ctx):
                     # Between-waves board repair (#289): one trip at a time, never beside a pending resupply or a dry gun.
                     repair_record = repair_loop.step(time.monotonic(), owner=repair_port, observe=repair_observe,
                                                      read_frame=repair_read, clock=time.monotonic, sleep=time.sleep,
-                                                     capture=repair_capture,
+                                                     capture=repair_capture, arrival=repair_arrival,
                                                      resupply_busy=resupply["pending"] is not None,
                                                      gun_dry=gun_state["dry"])
                     if repair_record is not None:

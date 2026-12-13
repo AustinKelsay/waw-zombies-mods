@@ -656,6 +656,15 @@ header and a Close button in the same frame. Squad Station retains the internal
 id `bz_station_arsenal`. The Use event is checked separately. This diagnostic
 gives no credit for reaching the HELP door or earning points in the Player Bot run.
 
+The between-wave repair trip checks the full **Rebuild Barrier** instruction and
+HUD score together on a single stopped frame. Both must be legible within half a
+second of capture. Navigation and arrival use separate readings so a prompt seen
+during the walk cannot trigger a hold. A score increase from a frame captured
+before the hold gives no credit, even if OCR finishes late. The displayed delta
+can differ from the underlying award because the stock HUD rounds up to tens.
+The prompt and score strips in `tests/fixtures/playerbot_panel/nacht_repair_hud.png`
+come from one 1280×720 Nacht repair. Outside the two strips the image is blank.
+
 ### Host-vs-client visuals (`#123`, `#131`)
 
 Two pure oracles in `scripts/waw_harness/oracles.py`, with synthetic red/green fixtures in `tests/test_waw_oracles.py`:

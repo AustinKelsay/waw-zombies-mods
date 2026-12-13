@@ -34,7 +34,7 @@ def labels_from_readings(prompt, score, weapon):
 
 
 def read_prompt(frame, exemplars=()):
-    """The rendered interaction prompt label (``kar98k:gun``, a Station label, ``none``), or ``None`` when unknown."""
+    """The rendered interaction label (purchase, Station, repair, or ``none``), or ``None`` when unknown."""
     return playerbot_ocr.read_prompt(frame)
 
 
