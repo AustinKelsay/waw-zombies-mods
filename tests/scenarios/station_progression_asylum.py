@@ -31,14 +31,20 @@ def run(ctx):
 
     with ctx.step("buy_north_upper_doors"):
         route.walk(ctx, (-69, 637, None), (-70, 735, None), (180, 743, 226), (184, 849, 226),
-                   (-184, 850, 226), (-235, 800, 226), (-232, 726, 226), (-249, 639, 226))
+                   (-184, 850, 226), (-235, 800, 226), (-232, 726, 226))
+        # A long last step south can land on a neighbouring 1,000-point buy.
+        route.walk(ctx, (-245, 641, 226), tolerance=8, settle=True)
         route.buy_blocker(ctx, UPSTAIRS_DOOR, 180)
-        route.walk(ctx, (-321, 639, 226), (-745, 639, 226), (-772, 527, 226))
+        route.walk(ctx, (-321, 639, 226), (-745, 639, 226))
+        # Pressing up against the window loses the stock 1,000-point prompt.
+        # Stop a step back, within the same Use band on either side of centre.
+        route.walk(ctx, (-772, 535, 226), tolerance=9, settle=True)
         route.buy_blocker(ctx, WEST_HALL_DOOR, 270)
 
     with ctx.step("buy_power_room_and_visit_pack_a_punch"):
         route.walk(ctx, (-774, 402, 226), (-741, 316, 226), (-742, 151, 226), (-704, 125, 226),
-                   (-575, 125, 226), (-518, 100, 226), (-516, 41, 226), (-402, 39, 226), (-345, 6, 226))
+                   (-575, 125, 226), (-518, 100, 226), (-516, 41, 226), (-402, 39, 226))
+        route.walk(ctx, (-345, 12, 226), tolerance=8, settle=True)
         route.buy_blocker(ctx, POWER_ROOM_DOOR, 270)
         route.walk(ctx, (-345, -80, 226), (-382, -159, 226), (-385, -329, 226))
         pack_a_punch = _matrix.VERRUCKT.stations["pap"]
