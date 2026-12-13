@@ -656,6 +656,25 @@ header and a Close button in the same frame. Squad Station retains the internal
 id `bz_station_arsenal`. The Use event is checked separately. This diagnostic
 gives no credit for reaching the HELP door or earning points in the Player Bot run.
 
+Run `python3 scripts/verify_e2e.py --scenario station_receipt_prototype` to
+exercise a purchase at the same resolution on Xlib. The harness arranges
+position, facing and two balances. Client pixels drive the interactions. The
+test checks the prompt, the exact score in the header, the Lightweight price
+and the cursor on the row. It rechecks the panel and focus within half a second
+of input. A delayed receipt can trigger another read only.
+
+The first click must show a one-point shortfall with 2,499 in the Station and
+2,500 on the HUD. The second must spend 2,500 out of 5,800. On the third visit
+the row must say **Owned** with 3,300 left. The final step grades the log for
+three opens, three closes and exactly those two attempts. The test requires
+English Tesseract data and a fresh solo game.
+
+The nightly `station_balance_prototype` scenario arms a Bonus Points drop
+before opening the menu. The ordinary pickup must update the open offer from
+2,499 to 2,999, including its button state. The test then buys Lightweight
+once, closes the menu and checks for 499 points. This test uses the client
+labels and purchase events, with screenshots for review.
+
 The between-wave repair trip checks the full **Rebuild Barrier** instruction and
 HUD score together on a single stopped frame. Both must be legible within half a
 second of capture. Navigation and arrival use separate readings so a prompt seen
