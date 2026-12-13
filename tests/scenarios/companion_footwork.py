@@ -54,3 +54,18 @@ def run(ctx):
         ctx.check("lateral", any(f"pb_combatrun_{side}_loop" in clips for side in ("left", "right")), str(clips))
         ctx.check("forward", "pb_combatrun_forward_loop_rifles" in clips, str(clips))
         ctx.check("settled", final.get("legs0") == "pb_stand_alert", str(final))
+
+    with ctx.step("idle_watch"):
+        home = int(final["c0"].split("/")[2])
+        origin = final["c0"].split("/")[1]
+        turns = []
+        with motion(ctx, "idle_watch", 60, stop_on_exit=True):
+            start = game_ms(ctx)
+            for offset in range(0, 6500, 400):
+                wait_until_ms(ctx, start + offset)
+                current = ctx.probe("companions")
+                row = current["c0"].split("/")
+                turns.append((int(row[2]) - home + 180) % 360 - 180)
+                ctx.require("feet_planted", row[1] == origin and current["legs0"] == "pb_stand_alert", str(current))
+        common.record(ctx, "glance_degrees", turns)
+        ctx.check("look_around", 10 <= max(turns) <= 15 and abs(turns[-1]) < 2, str(turns))

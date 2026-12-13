@@ -25,6 +25,7 @@ class StationAudioTests(unittest.TestCase):
         with (mod / "soundaliases/bz_stations.csv").open(newline="") as data:
             aliases = list(csv.DictReader(data))
         lengths = {"perks": 2.10, "class": 2.05, "arsenal": 1.90, "pap": 3.0, "latch": 0}
+        lengths.update(dict.fromkeys(("draft", "relay", "drip", "turbine"), 3.0))
         self.assertCountEqual([a["name"] for a in aliases], ["bz_station_" + k for k in lengths])
         with tempfile.TemporaryDirectory() as tmp:
             station_audio.stage(Path(tmp))

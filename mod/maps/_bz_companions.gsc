@@ -1431,7 +1431,13 @@ bz_companions_tick_follow( comp, dt )
 	ground = BulletTrace( dest + ( 0, 0, 48 ), dest - ( 0, 0, 96 ), false, comp );
 	if ( IsDefined( ground ) && IsDefined( ground["fraction"] ) && ground["fraction"] < 1.0 && IsDefined( ground["position"] ) )
 	{
-		dest = ground["position"];
+		// Follow a stair tread, but reject an overhead landing or a drop
+		// through the gap between steps. The trail already carries height.
+		floor_pos = ground["position"];
+		if ( Abs( floor_pos[2] - dest[2] ) <= 18 )
+		{
+			dest = floor_pos;
+		}
 	}
 
 	if ( IsDefined( comp.bz_aim_until ) && GetTime() < comp.bz_aim_until && bz_companions_target_is_eligible( comp.bz_target ) &&
@@ -1444,7 +1450,19 @@ bz_companions_tick_follow( comp, dt )
 		bz_companions_turn_follow( comp, dest, dt );
 	}
 	bz_companions_stride( comp, dest, speed );
-	comp MoveTo( dest, dt );
+	// Ease only the ends of a run. Braking at every breadcrumb causes
+	// a visible hitch even on straight ground.
+	accel = 0;
+	brake = 0;
+	if ( comp.bz_anim_state != "run" )
+	{
+		accel = dt * 0.5;
+	}
+	if ( comp.bz_next_crumb_seq > goal_seq )
+	{
+		brake = dt * 0.5;
+	}
+	comp MoveTo( dest, dt, accel, brake );
 	return "move";
 }
 
@@ -2621,6 +2639,58 @@ bz_companions_set_anim_state( comp, state, shot, torso )
 	}
 }
 
+// Keep the stock full-body breathing and weight shift playing continuously.
+// A short eased glance alternates shoulders, followed by a longer still
+// interval. Give up the heading immediately when something else turns us.
+bz_companions_idle_watch( comp, now_ms )
+{
+	// Engine headings can wrap when a glance crosses north.
+	changed = !IsDefined( comp.bz_watch_start );
+	if ( !changed )
+	{
+		difference = Abs( comp.angles[1] - comp.bz_watch_last );
+		changed = difference > 0.5 && Abs( difference - 360 ) > 0.5;
+	}
+	if ( changed )
+	{
+		comp.bz_watch_start = now_ms;
+		comp.bz_watch_home = comp.angles[1];
+		comp.bz_watch_last = comp.angles[1];
+		return;
+	}
+	elapsed = now_ms - comp.bz_watch_start - 2400 - comp.bz_slot * 550;
+	if ( elapsed < 0 )
+	{
+		return;
+	}
+	period = 6300 + comp.bz_slot * 850;
+	t = elapsed % period;
+	if ( t > 3200 && comp.bz_watch_last == comp.bz_watch_home )
+	{
+		return;
+	}
+	arc = 14;
+	if ( comp.bz_slot == 1 )
+	{
+		arc = -19;
+	}
+	else if ( comp.bz_slot == 2 )
+	{
+		arc = 10;
+	}
+	if ( Int( elapsed / period ) % 2 == 1 )
+	{
+		arc = 0 - arc;
+	}
+	yaw = comp.bz_watch_home;
+	if ( t < 3200 )
+	{
+		yaw += arc * ( 0.5 - 0.5 * Cos( 360.0 * t / 3200.0 ) );
+	}
+	comp.angles = ( 0, yaw, 0 );
+	comp.bz_watch_last = yaw;
+}
+
 // Picks the pose for this tick: run while following, else the fire pose just after a shot,
 // else an aim hold while a target was recently engaged, else idle.
 bz_companions_tick_anim( comp, follow_result, now_ms )
@@ -2661,6 +2731,14 @@ bz_companions_tick_anim( comp, follow_result, now_ms )
 	// The torso shot layers over whatever the legs play (run included), as stock players shoot on the move.
 	shot = IsDefined( comp.bz_fire_restart ) && comp.bz_fire_restart;
 	comp.bz_fire_restart = false;
+	if ( state == "idle" && follow_result == "hold" && !IsDefined( comp.bz_target ) && !comp.bz_down )
+	{
+		bz_companions_idle_watch( comp, now_ms );
+	}
+	else
+	{
+		comp.bz_watch_start = undefined;
+	}
 	bz_companions_set_anim_state( comp, state, shot, torso );
 	return state;
 }
@@ -2698,7 +2776,7 @@ bz_companions_think_step( comp, dt )
 	}
 	if ( maps\_bz_test_seam::bz_test_companion_staged( comp ) )
 	{
-		bz_companions_tick_anim( comp, "hold", GetTime() );
+		bz_companions_tick_anim( comp, "staged", GetTime() );
 		return "hold";
 	}
 	// Every Companion samples (idempotent within a frame) so losing one never stalls the trail.
@@ -2748,6 +2826,7 @@ bz_companions_go_down( comp, reason )
 {
 	comp.bz_health = 0;
 	comp.bz_down = true;
+	comp.bz_watch_start = undefined;
 	comp.bz_respawn_due = false;
 	bz_companions_reset_combat( comp );
 	comp.bz_fire_anim_until = 0;

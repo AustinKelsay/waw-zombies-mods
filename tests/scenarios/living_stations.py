@@ -24,7 +24,7 @@ def _sample(ctx, sid, home):
     # The engine can wrap the crank's negative resting angle around 360.
     swing = abs((roll - home + 180) % 360 - 180)
     travel = float(fields.get(sid + "_travel", 0))
-    return int(fields["time"]), swing, travel
+    return int(fields["time"]), swing, travel, (int(fields[sid + "_lamp"]) + 180) % 360 - 180
 
 
 def check_station_audio(ctx):
@@ -35,6 +35,29 @@ def check_station_audio(ctx):
     ctx.check("station_audio_loaded", not failures, " | ".join(failures[:3]))
 
 
+def film_idle(ctx, spots):
+    with ctx.step("idle_pilots"):
+        common.stand_at(ctx, spots["perks"], pitch=26)
+        angles = {sid: [] for sid in spots}
+        motes = []
+        with motion(ctx, "pilot_lamps", 60, stop_on_exit=True):
+            start = game_ms(ctx)
+            for offset in range(0, 8500, 500):
+                wait_until_ms(ctx, start + offset)
+                fields = ctx.probe("station_motion")
+                motes.append((float(fields["dust"]), float(fields["far_dust"])))
+                for sid, samples in angles.items():
+                    # Unwrap the -22 to 90 degree arc across the engine's zero.
+                    samples.append((int(fields[sid + "_lamp"]) + 180) % 360 - 180)
+                    ctx.require(sid + "_resting", float(fields.get(sid + "_travel", 0)) < 0.1, str(fields))
+        common.record(ctx, "dust_displacement", motes)
+        for index, samples in enumerate(zip(*motes)):
+            ctx.check(f"drift_{index}", max(samples) - min(samples) > 2.0, str(motes))
+        common.record(ctx, "pilot_angles", angles)
+        for sid, samples in angles.items():
+            ctx.check(sid + "_light", max(samples) - min(samples) > 75, str(samples))
+
+
 def run(ctx):
     spots = _matrix.NACHT.stations
     with ctx.step("arrange"):
@@ -42,21 +65,19 @@ def run(ctx):
         ctx.wait_event("BZ_EVENT", "ROUND_START", since=0, timeout_s=120)
         ctx.send("freeze_ai 1")
 
-    with ctx.step("idle_pilots"):
-        common.stand_at(ctx, spots["perks"], pitch=26)
-        angles = {sid: [] for sid in ("perks", "class", "arsenal", "pap")}
-        with motion(ctx, "pilot_lamps", 60, stop_on_exit=True):
-            start = game_ms(ctx)
-            for offset in range(0, 8500, 500):
-                wait_until_ms(ctx, start + offset)
-                fields = ctx.probe("station_motion")
-                for sid, samples in angles.items():
-                    # Unwrap the -22 to 90 degree arc across the engine's zero.
-                    samples.append((int(fields[sid + "_lamp"]) + 180) % 360 - 180)
-                    ctx.require(sid + "_resting", float(fields.get(sid + "_travel", 0)) < 0.1, str(fields))
-        common.record(ctx, "pilot_angles", angles)
-        for sid, samples in angles.items():
-            ctx.check(sid + "_light", max(samples) - min(samples) > 75, str(samples))
+    film_idle(ctx, spots)
+    with ctx.step("refused"):
+        ctx.send("points 500")
+        common.open_station(ctx, "perks", spots=spots, pitch=26)
+        with motion(ctx, "refused", 30, stop_on_exit=True):
+            event = common.click_item(ctx, "perks", "btn_perk_juggernog", "juggernog", spots=spots)
+            common.close_station(ctx)
+            common.expect_purchase(ctx, event, status="insufficient_points", cost=common.JUGGERNOG_COST, score_before=500)
+            start, _, travel, lamp = _sample(ctx, "perks", 48)
+            ctx.check("shutter_closed", lamp < -22 and travel < 0.1, f"{lamp=} {travel=}")
+            wait_until_ms(ctx, start + 2800)
+            ctx.check("shutter_reopens", _sample(ctx, "perks", 48)[3] > 30)
+        ctx.send("points 50000")
 
     for sid, button, item, pitch, home, distance in (
         ("perks", "btn_perk_juggernog", "juggernog", 8, 48, 20.8),
@@ -82,13 +103,42 @@ def run(ctx):
                     samples.append(_sample(ctx, sid, home))
                 common.record(ctx, sid + "_motion", samples)
                 ctx.capture(sid + "_rest")
-            ctx.check(sid + "_turns", max(angle for _, angle, _ in samples) > 50, str(samples))
+            ctx.check(sid + "_turns", max(angle for _, angle, _, _ in samples) > 50, str(samples))
             if distance:
-                peak = max(travel for _, _, travel in samples)
+                peak = max(travel for _, _, travel, _ in samples)
                 ctx.check(sid + "_travels", distance * 0.65 < peak <= distance + 0.1, str(samples))
             # A small idle tick is allowed on the gauges, never on the crank.
-            _, angle, travel = samples[-1]
+            ctx.check(sid + "_lit", any(lamp >= 85 for _, _, _, lamp in samples[1:-1]), str(samples))
+            _, angle, travel, _ = samples[-1]
             ctx.check(sid + "_home", angle <= (13.1 if distance else 0.1) and travel < 0.1, str(samples))
 
     with ctx.step("station_audio"):
         check_station_audio(ctx)
+
+
+def room_scenario(short):
+    plan = _matrix.PLANS[short]
+    return Scenario(
+        id=f"room_tone_{short}",
+        title=f"Ambient machinery and dust on {plan.map_name}",
+        map_name=plan.map_name,
+        tiers=("nightly",),
+        dvars=common.ENHANCED_DVARS,
+        launch_cmd="+map",
+        fresh_boot=True,
+        timeout_s=210.0,
+    )
+
+
+def room_runner(short):
+    def run_room(ctx):
+        spots = _matrix.PLANS[short].stations
+        with ctx.step("arrange"):
+            common.arrange_solo(ctx, points=500)
+            common.stand_at(ctx, spots["perks"], pitch=26)
+            # Include the next ambient accent even on a slow initial fade.
+            wait_until_ms(ctx, 24300)
+        film_idle(ctx, spots)
+        with ctx.step("station_audio"):
+            check_station_audio(ctx)
+    return run_room

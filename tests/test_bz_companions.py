@@ -235,6 +235,50 @@ class TestCompanionAnimation(unittest.TestCase):
         self.assertEqual(comp.get_field("bz_anim_state"), "idle")
         self.assertTrue(any("COMPANION_ANIM" in ev and "state=idle" in ev for ev in gsc.emitted_events))
 
+    def test_idle_squad_scans_alternate_sides_without_restarting_the_pose(self) -> None:
+        _, gsc, (player,) = _setup()
+        for _ in range(3):
+            _hire(gsc, player)
+        squad = _companions(gsc)
+        self.assertEqual([comp.anim_calls[-1][3] for comp in squad], [0.92, 1.05, 0.84])
+        for slot, (comp, arc) in enumerate(zip(squad, (14, -19, 10))):
+            comp.set_angles(0, 20)
+            start = 2400 + slot * 550
+            pose = list(comp.anim_log)
+            home = comp.get_pos()
+            for now, expected in ((0, 0), (start, 0), (start + 1600, arc), (start + 3200, 0),
+                                  (start + 6300 + slot * 850 + 1600, -arc)):
+                self.assertEqual(self._tick(gsc, comp, "hold", now), "idle")
+                self.assertAlmostEqual(comp.get_field("angles")[1], 20 + expected)
+                self.assertEqual(comp.get_pos(), home)
+            self.assertEqual(comp.anim_log, pose)
+            comp.set_angles(0, 115)
+            self._tick(gsc, comp, "hold", 15000)
+            self.assertAlmostEqual(comp.get_field("angles")[1], 115)
+            self._tick(gsc, comp, "move", 15100)
+            self.assertIs(comp.get_field("bz_watch_start"), UNDEFINED)
+
+    def test_heading_wrap_preserves_scan_and_staging_cancels_it(self) -> None:
+        gsc, _, comp = self._comp()
+        comp.set_angles(0, 355)
+        self._tick(gsc, comp, "hold", 0)
+        self._tick(gsc, comp, "hold", 4000)
+        self.assertAlmostEqual(comp.get_field("angles")[1], 369)
+        comp.set_angles(0, 9)
+        self._tick(gsc, comp, "hold", 5600)
+        self.assertAlmostEqual(comp.get_field("angles")[1], 355)
+        self._tick(gsc, comp, "staged", 6000)
+        self.assertIs(comp.get_field("bz_watch_start"), UNDEFINED)
+
+    def test_no_idle_scan_while_tracking(self) -> None:
+        gsc, _, comp = self._comp()
+        comp.set_angles(0, 80)
+        comp.set_field("bz_target", _zombie("Walker", 50, 0))
+        self._tick(gsc, comp, "hold", 100)
+        self._tick(gsc, comp, "hold", 4100)
+        self.assertEqual(comp.get_field("angles")[1], 80)
+        self.assertIs(comp.get_field("bz_watch_start"), UNDEFINED)
+
     def test_state_transitions_idle_run_fire_aim_idle(self) -> None:
         gsc, _player, comp = self._comp()
         self.assertEqual(self._tick(gsc, comp, "move", 1000), "run")
@@ -476,6 +520,21 @@ class TestCompanionFollow(unittest.TestCase):
             gsc.call(BZ_COMPANIONS_MOD, "bz_companions_sample_owner", player)
             results.append(gsc.call(BZ_COMPANIONS_MOD, "bz_companions_tick_follow", comp, 0.1))
         self.assertEqual(results.count("warp"), 1, results)
+
+    def test_stairs_reject_stray_hits_above_or_below_the_trail(self) -> None:
+        _, gsc, (player,) = _setup()
+        _hire(gsc, player)
+        (comp,) = _companions(gsc)
+        comp.set_pos(0, 0, 0)
+
+        def other_floor(start, end, _hit_chars, _ignore):
+            height = -60 if start[0] < 50 else 36
+            return {"fraction": 0.4, "position": GscArray([start[0], start[1], height])}
+
+        gsc.trace_handler = other_floor
+        self._walk(gsc, player, comp, [40 * i for i in range(1, 10)])
+        self.assertGreater(comp.get_pos()[0], 50)
+        self.assertTrue(all(pos[2] == 0 for pos, _ in comp.move_calls))
 
     def test_follow_steps_are_ground_snapped(self) -> None:
         _, gsc, (player,) = _setup()

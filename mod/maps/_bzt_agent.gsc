@@ -2255,6 +2255,11 @@ bzt_agent_probe_station_motion()
 		{
 			fields += ";" + st.id + "_lamp=" + Int( st.pilot.angles[2] );
 		}
+		if ( IsDefined( st.dust ) )
+		{
+			fields += ";dust=" + Distance( st.dust.origin, st.dust.bz_home );
+			fields += ";far_dust=" + Distance( st.dust_far.origin, st.dust_far.bz_home );
+		}
 		if ( IsDefined( st.slide ) )
 		{
 			fields += ";" + st.id + "_travel=" + Distance( st.slide.origin, st.slide.bz_home );

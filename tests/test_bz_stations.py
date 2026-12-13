@@ -53,7 +53,7 @@ STOCK_MAPS = (
 )
 EXPECTED_STATION_IDS = ("perks", "class", "arsenal", "pap")
 STATION_PARTS = {
-    "perks": ("needle", "slide", "pilot"),
+    "perks": ("needle", "slide", "pilot", "dust", "dust_far"),
     "class": ("needle", "slide", "pilot"),
     "arsenal": ("crank", "pilot"),
     "pap": ("lower_roller", "upper_roller", "slide", "pilot"),
@@ -371,13 +371,13 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
             self.assertIsNot(stations[sid], UNDEFINED, f"Station {sid} did not spawn on Der Riese")
         self.assertIs(stations["pap"], UNDEFINED, "Der Riese must NOT spawn duplicate standalone PaP station")
 
-        # Der Riese has three anchors, three triggers, three cabinets and eight moving fittings.
+        # Der Riese has three anchors, three triggers, three cabinets and ten moving fittings.
         station_ents = _station_entities(self.gsc.spawned_entities)
-        self.assertEqual(len(station_ents), 17)
+        self.assertEqual(len(station_ents), 19)
         triggers = [e for e in station_ents if e.classname == "trigger_radius"]
         models = [e for e in station_ents if e.classname == "script_model"]
         self.assertEqual(len(triggers), 3)
-        self.assertEqual(len(models), 11)
+        self.assertEqual(len(models), 13)
         for mdl in models:
             self.assertTrue(bool(mdl.get_field("model")))
         for trig in triggers:
@@ -467,6 +467,39 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
 
                 if score:
                     self.assertEqual([sound for sound, _ in self.gsc.station_sounds], played + ["bz_station_latch"])
+
+    def test_shutter_returns_to_absolute_home_and_paid_cycle_has_priority(self) -> None:
+        self._enable_all_phase1()
+        self.gsc.call(BZ_HOOKS_MOD, "bz_init")
+        st = self.gsc.level.get_field("bz_stations")["perks"]
+        pilot = st.get_field("pilot")
+        self.gsc.async_driver = lambda *args: None
+        self.gsc.call_on(pilot, BZ_STATIONS_MOD, "bz_stations_response", st, False)
+        self.assertEqual(self.gsc.shutter_angles, [-48, -22])
+        self.gsc.call(BZ_STATIONS_MOD, "bz_stations_cycle", "perks")
+        start = len(self.gsc.thread_intents)
+        self.gsc.call(BZ_STATIONS_MOD, "bz_stations_signal", st, False)
+        self.assertEqual(len(self.gsc.thread_intents), start)
+        self.gsc.call_on(pilot, BZ_STATIONS_MOD, "bz_stations_response", st, True)
+        self.assertEqual(self.gsc.shutter_angles[-2:], [90, -22])
+        self.assertEqual([turn[0] for turn in pilot.rotate_roll_calls], [-60, 60])
+        self.assertEqual(self.gsc.thread_intents[-1][1], "bz_stations_idle_pilot")
+
+    def test_room_tone_uses_the_nearest_idle_cabinet_and_stops_at_intermission(self) -> None:
+        self._enable_all_phase1()
+        self.gsc.call(BZ_HOOKS_MOD, "bz_init")
+        for short, tone in (("prototype", "draft"), ("asylum", "relay"), ("sumpf", "drip"), ("factory", "turbine")):
+            self.assertEqual(self.gsc.call(BZ_STATIONS_MOD, "bz_stations_room_tone", "nazi_zombie_" + short), tone)
+        st = self.gsc.level.get_field("bz_stations")["perks"]
+        self.player.set_field("origin", st.get_field("origin"))
+        self.gsc.call(BZ_STATIONS_MOD, "bz_stations_play_nearby", "relay")
+        self.assertEqual([alias for alias, _ in self.gsc.station_sounds], ["bz_station_relay"])
+        self.gsc.level.set_field("intermission", True)
+        self.gsc.call(BZ_STATIONS_MOD, "bz_stations_play_nearby", "relay")
+        self.gsc.level.set_field("intermission", False)
+        self.player.set_field("origin", GscArray([99999, 99999, 0]))
+        self.gsc.call(BZ_STATIONS_MOD, "bz_stations_play_nearby", "relay")
+        self.assertEqual(len(self.gsc.station_sounds), 1)
 
     def test_pilot_shutters_open_and_close_silently_at_distinct_speeds(self) -> None:
         self._enable_all_phase1()
@@ -608,7 +641,7 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
         expected = [st.get_field(part) for st in instances
                     for part in ("anchor", "trigger", "model", *STATION_PARTS[st.get_field("id")])]
         self.assertEqual(tracked, expected)
-        self.assertEqual(len({id(ent) for ent in tracked}), 24)
+        self.assertEqual(len({id(ent) for ent in tracked}), 26)
         self.assertTrue(all(not ent.deleted for ent in tracked))
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_end_game")
         self.assertTrue(all(ent.deleted for ent in tracked))
@@ -683,7 +716,7 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
         self.assertIs(stations["class"], UNDEFINED)
         self.assertIs(stations["arsenal"], UNDEFINED)
         self.assertIs(stations["pap"], UNDEFINED)
-        self.assertEqual(len(self.gsc.spawned_entities), 6)
+        self.assertEqual(len(self.gsc.spawned_entities), 8)
 
         # The Squad Station follows the Companions gate alone (ADR-0011): Special Weapons on without
         # Companions leaves it unspawned, Companions on spawns it even with every other gate off.

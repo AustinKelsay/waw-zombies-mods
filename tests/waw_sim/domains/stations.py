@@ -16,6 +16,9 @@ def _functions(runtime, name, args, line):
 
 
 def _methods(runtime, receiver: Any, method: str, args: list[Any], line: int) -> tuple[bool, Any]:
+    if method == "rotateto":
+        runtime.shutter_angles.append(args[0][2])
+        return True, UNDEFINED
     if method == "destroy" and receiver in runtime.hud_elems:
         runtime.destroyed_huds.append(receiver)
     if method == "waittill":
@@ -24,6 +27,7 @@ def _methods(runtime, receiver: Any, method: str, args: list[Any], line: int) ->
 
 
 def _initialize(runtime) -> None:
+    runtime.shutter_angles: list[float] = []
     runtime.station_sounds: list[tuple[str, tuple]] = []
     runtime.destroyed_huds: list[GscStruct] = []
     runtime.waits: list[tuple[Any, str]] = []

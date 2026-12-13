@@ -42,6 +42,16 @@ bz_companion_anim_event( event, comp, arg )
 		else if ( arg == "idle" )
 		{
 			blend = 0.30;
+			// Different breathing tempos keep a squad from shifting in unison.
+			rate = 0.92;
+			if ( comp.bz_slot == 1 )
+			{
+				rate = 1.05;
+			}
+			else if ( comp.bz_slot == 2 )
+			{
+				rate = 0.84;
+			}
 		}
 		comp SetAnimKnob( bz_companion_legs_anim( arg ), 1.0, blend, rate );
 		return;

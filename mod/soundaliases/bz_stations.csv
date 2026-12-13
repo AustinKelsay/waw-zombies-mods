@@ -4,3 +4,7 @@ bz_station_class,bz_stations\class.wav,,,0.85,0.85,72,420,4,oldest,,,full_vol,,c
 bz_station_arsenal,bz_stations\arsenal.wav,,,0.85,0.85,72,420,4,oldest,,,full_vol,,curve3,0.15,520,,curve2,1,1,,3d,streamed,,,,all_sp,,,,,,,,,,,,,,,,,,40,65,0.25,1,,
 bz_station_pap,bz_stations\pap.wav,,,0.85,0.85,72,420,4,oldest,,,full_vol,,curve3,0.15,520,,curve2,1,1,,3d,streamed,,,,all_sp,,,,,,,,,,,,,,,,,,40,65,0.25,1,,
 bz_station_latch,bz_stations\latch.wav,,,0.85,0.85,72,420,4,oldest,,,full_vol,,curve3,0.15,520,,curve2,1,1,,3d,streamed,,,,all_sp,,,,,,,,,,,,,,,,,,40,65,0.25,1,,
+bz_station_draft,bz_stations\draft.wav,,,0.42,0.42,52,280,1,oldest,,,full_vol,,curve3,0.15,520,,curve2,1,1,,3d,streamed,,,,all_sp,,,,,,,,,,,,,,,,,,40,65,0.25,1,,
+bz_station_relay,bz_stations\relay.wav,,,0.42,0.42,52,280,1,oldest,,,full_vol,,curve3,0.15,520,,curve2,1,1,,3d,streamed,,,,all_sp,,,,,,,,,,,,,,,,,,40,65,0.25,1,,
+bz_station_drip,bz_stations\drip.wav,,,0.42,0.42,52,280,1,oldest,,,full_vol,,curve3,0.15,520,,curve2,1,1,,3d,streamed,,,,all_sp,,,,,,,,,,,,,,,,,,40,65,0.25,1,,
+bz_station_turbine,bz_stations\turbine.wav,,,0.42,0.42,52,280,1,oldest,,,full_vol,,curve3,0.15,520,,curve2,1,1,,3d,streamed,,,,all_sp,,,,,,,,,,,,,,,,,,40,65,0.25,1,,

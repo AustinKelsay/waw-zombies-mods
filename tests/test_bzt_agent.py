@@ -505,13 +505,14 @@ class TestAgentRuntime(unittest.TestCase):
         station.set_field("model_name", "bz_station_perks_kiosk")
         self.rt.level.set_field("bz_station_list", GscArray([station]))
         self._send(1, "s1", "show_model bz_station_perks_kiosk 10 20 1 90")
-        self.assertIn(";count=4", self._event())
+        self.assertIn(";count=6", self._event())
         self.assertEqual([args[0] for name, args in self.calls if name == "setmodel"],
-                         ["bz_station_perks_kiosk", "bz_station_needle", "bz_station_doser", "bz_station_perks_pilot"])
+                         ["bz_station_perks_kiosk", "bz_station_needle", "bz_station_doser", "bz_station_perks_pilot",
+                          "bz_station_motes", "bz_station_motes"])
         copies = self.rt.level.get_field("bzt_shown_models").to_list()
         self.assertAlmostEqual(copies[1].get_field("origin")[1], 27.77)
         self._send(2, "s2", "show_model clear")
-        self.assertIn(";removed=4", self._event())
+        self.assertIn(";removed=6", self._event())
         self.assertTrue(all(obj.deleted for obj in copies))
         self.assertIs(self.rt.level.get_field("bz_station_list")[0], station)
 

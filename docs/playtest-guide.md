@@ -12,8 +12,11 @@ What changed in recent builds, up to v0.20.0, and what to try. For a plain-langu
 
 ### Station and equipment visuals
 
-In the Living Stations preview
+In the Living World preview
 
+- Stop moving with the squad nearby. After a few seconds each Companion should glance to one side and ease back without sliding. Change direction and watch for a smooth start and stop. On stairs, check that they stay on the right floor.
+- Try to buy a perk with 500 points. The lamp should go dark briefly. Buy it with enough points and the lamp should flicker, then shine through the stroke. Watch for two groups of dust stirring by the glass.
+- Wait near a quiet Station for 20 seconds. Listen for a draft on Nacht, a relay on Verrückt, dripping water on Shi No Numa or a turbine on Der Riese. The sound should fade as you walk away.
 - Stand still at each Station for eight seconds. A small strip of colored glass should brighten and dim silently. Listen for a hiss at the Perk Station, ticking rails at the Class Altar, a creak at the vise and a motor winding down at the press. Each paid cycle ends with one latch click. Declined purchases should make no mechanical sound.
 - With a Companion behind you, double back past them. Watch for a backward step, a sidestep into the turn and a forward run. Check that they settle smoothly when you stop.
 - Watch the two pressure gauges for a few seconds. Each hand should tick occasionally. Buy a perk to see the three brass slides drop when the menu closes. Buy a Class and close the menu to see the ruler cross the blue map and return.

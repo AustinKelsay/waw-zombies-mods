@@ -45,6 +45,7 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
         for mesh in meshes:
             # Single mechanical parts share the cabinet's material and geometry budget.
             minimum = {
+                "bz_station_motes": (16, 16, 1),
                 "bz_station_needle": (10, 16, 1),
                 "bz_station_doser": (24, 36, 1),
                 "bz_station_plotter": (24, 36, 2),
@@ -261,7 +262,7 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
     def test_assembled_kiosks_share_the_cabinet_budget(self) -> None:
         meshes = {m.name: m for m in bz_models.build_all_meshes()}
         for sid, verts, tris, parts in (
-            ("perks", 1450, 1100, ("needle", "doser")),
+            ("perks", 1450, 1100, ("needle", "doser", "motes", "motes")),
             ("class", 1350, 1000, ("needle", "plotter")),
             ("arsenal", 1450, 1100, ("crank",)),
             ("pap", 1500, 1150, ("pap_roller", "pap_roller", "float")),

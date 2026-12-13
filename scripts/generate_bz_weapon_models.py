@@ -141,6 +141,7 @@ ALL_CUSTOM_XMODELS: tuple[str, ...] = (
     "bz_station_plotter",
     "bz_station_crank",
     "bz_station_float",
+    "bz_station_motes",
     *(f"bz_station_{kind}_pilot" for kind in _PILOT_GLASS),
     # Wave 2 (NSV-W2, Sheet 09 — 7 XMODELs, +3 weapons, 0 FX)
     "viewmodel_bz_pap_cluster",
@@ -3094,6 +3095,22 @@ def _pack_press_glass(m: MeshBuilder, glow: str) -> None:
             _remap_faces_to_atlas(m, i, i + 1, glow, 0.025, 0.475)
 
 
+def build_station_motes() -> MeshBuilder:
+    """Four dust flakes in the spill of the sight glasses. Two instances drift independently."""
+    m = MeshBuilder("bz_station_motes", BONES_RIGID, model_type="rigid")
+    # Tiny tetrahedra stay visible edge-on. Sample different tones of the
+    # existing glass so each flake picks up a glint as the cluster rolls.
+    for x, y, z, r in ((0, -3.8, 2.7, 0.110), (1, -0.6, -4.4, 0.080),
+                       (-1, 2.4, 5.6, 0.093), (0.5, 4.5, -1.3, 0.125)):
+        verts = [m.add_vert((x + a * r, y + b * r, z + c * r), 0)
+                 for a, b, c in ((1, 1, 1), (1, -1, -1), (-1, 1, -1), (-1, -1, 1))]
+        for a, b, c, u in ((0, 1, 2, 0.784), (0, 3, 1, 0.816),
+                           (0, 2, 3, 0.799), (1, 3, 2, 0.862)):
+            m.add_tri("mtl_bz_kiosk_perks_glow", verts[a], verts[b], verts[c],
+                      (u, 0.51), (u + 0.004, 0.51), (u, 0.53))
+    return m
+
+
 def build_station_pilot(kind: str) -> MeshBuilder:
     """Horizontal drum lamp. Two facets of glass roll into view above a steel back."""
     m = _FieldMesh(f"bz_station_{kind}_pilot", "mtl_bz_kiosk_frame")
@@ -3931,6 +3948,15 @@ def _field_surface(u: float, v: float, a: float, b: float, wear: float, grain: f
     if edge < 0.066 + 0.023 * chip:
         val = 103 + 55 * chip
         return (val, val * 1.02, val * 1.04), 0.68, 1.14
+    # Oxide collects below the upper screw heads. Feather the stain into
+    # the casting and break up the streak with the same grain as the relief.
+    if 0.125 < y < 0.66:
+        run = (y - 0.125) / (0.52 if x < 0.5 else 0.34)
+        offset = abs(screw_x + 0.016 * (b - 0.5) + 0.004 * math.sin(37 * y))
+        stain = clamp01(1 - run) * clamp01(1 - offset / 0.044) * (0.52 + 0.46 * chip)
+        if stain > 0:
+            rust = (119 + 42 * dirt, 53 + 24 * dirt, 24 + 12 * dirt)
+            return tuple(c + (r - c) * stain for c, r in zip(color, rust)), height - stain * 0.085, gloss * (1 - 0.74 * stain)
     if v >= 0.5:
         shade = (0.76 + 0.24 * clamp01((edge - 0.07) * 8)) * (0.91 + 0.18 * y)
         return tuple(c * shade for c in color), height, gloss
@@ -5316,6 +5342,7 @@ def build_all_meshes() -> list[MeshBuilder]:
         build_station_plotter(),
         build_station_crank(),
         build_station_float(),
+        build_station_motes(),
         *(build_station_pilot(kind) for kind in _PILOT_GLASS),
         # Wave 2 (NSV-W2, Sheet 09 — 7 XMODELs)
         build_pap_cluster_grenade("viewmodel_bz_pap_cluster", is_world=False),

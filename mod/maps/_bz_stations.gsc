@@ -455,6 +455,7 @@ bz_stations_pre_init()
 	PrecacheModel( "bz_station_crank" );
 	PrecacheModel( "bz_station_float" );
 	PrecacheModel( "bz_station_perks_pilot" );
+	PrecacheModel( "bz_station_motes" );
 	PrecacheModel( "bz_station_class_pilot" );
 	PrecacheModel( "bz_station_arsenal_pilot" );
 	PrecacheModel( "bz_station_pap_pilot" );
@@ -488,6 +489,10 @@ bz_stations_init()
 		{
 			bz_stations_spawn_one( map_name, spec );
 		}
+	}
+	if ( level.bz_station_list.size > 0 )
+	{
+		level thread bz_stations_ambience( map_name );
 	}
 	bz_wallbuy_spawn_all( map_name );
 
@@ -558,6 +563,8 @@ bz_stations_fit_parts( station )
 		station.slide = bz_stations_fit_part( station, "bz_station_doser", ( 9.92, 0, 50.8 ), 0, 0 );
 		station.pilot = bz_stations_fit_part( station, "bz_station_perks_pilot", ( 9.8, 0, 23.97 ), 90, -22 );
 		station.pilot_time = 1.25;
+		station.dust = bz_stations_fit_part( station, "bz_station_motes", ( 12, -4, 43 ), 0, 0 );
+		station.dust_far = bz_stations_fit_part( station, "bz_station_motes", ( 14, 4, 37 ), 0, 147 );
 	}
 	else if ( station.id == "class" )
 	{
@@ -591,10 +598,182 @@ bz_stations_roll_and_wait( degrees, seconds, accel, brake )
 	self waittill( "rotatedone" );
 }
 
+// A single spatial one-shot per interval, even when several players are
+// shopping. No looping sound to leak across a Gauntlet map change.
+bz_stations_room_tone( map_name )
+{
+	if ( map_name == "nazi_zombie_asylum" )
+	{
+		return "relay";
+	}
+	if ( map_name == "nazi_zombie_sumpf" )
+	{
+		return "drip";
+	}
+	if ( map_name == "nazi_zombie_factory" )
+	{
+		return "turbine";
+	}
+	return "draft";
+}
+
+bz_stations_ambience( map_name )
+{
+	level endon( "end_game" );
+	level endon( "bz_stations_off" );
+	tone = bz_stations_room_tone( map_name );
+	wait 9;
+	while ( IsDefined( level.bz_station_list ) )
+	{
+		bz_stations_play_nearby( tone );
+		wait 17.5;
+	}
+}
+
+bz_stations_play_nearby( tone )
+{
+	if ( bz_stations_is_match_locked() )
+	{
+		return;
+	}
+	players = GetPlayers();
+	closest = undefined;
+	range = 240;
+	for ( i = 0; i < level.bz_station_list.size; i++ )
+	{
+		st = level.bz_station_list[i];
+		if ( !IsDefined( st.pilot ) || ( IsDefined( st.cycle_end ) && GetTime() < st.cycle_end ) )
+		{
+			continue;
+		}
+		for ( j = 0; j < players.size; j++ )
+		{
+			if ( !IsDefined( players[j].origin ) || !IsAlive( players[j] ) )
+			{
+				continue;
+			}
+			dist = Distance( st.origin, players[j].origin );
+			if ( dist < range )
+			{
+				range = dist;
+				closest = st;
+			}
+		}
+	}
+	if ( IsDefined( closest ) )
+	{
+		PlaySoundAtPosition( "bz_station_" + tone, closest.origin + ( 0, 0, 46 ) );
+	}
+}
+
+// The two groups of dust have different pivots, depths and periods.
+// Always return to the original point after a vent pulse.
+bz_stations_drift( vent )
+{
+	level endon( "end_game" );
+	self endon( "death" );
+	self endon( "bz_vent" );
+	if ( vent )
+	{
+		self MoveTo( self.bz_home + self.bz_lift * 1.8, 0.45, 0.05, 0.25 );
+		self waittill( "movedone" );
+		self MoveTo( self.bz_home, 1.55, 0.40, 0.75 );
+		self waittill( "movedone" );
+	}
+	while ( IsDefined( self ) )
+	{
+		self RotateRoll( self.bz_swirl, self.bz_drift_time, 0.60, 0.85 );
+		self MoveTo( self.bz_home + self.bz_lift, self.bz_drift_time, 0.60, 0.85 );
+		self waittill( "movedone" );
+		self RotateRoll( 0 - self.bz_swirl, self.bz_drift_time + 0.75, 0.95, 1.10 );
+		self MoveTo( self.bz_home, self.bz_drift_time + 0.75, 0.95, 1.10 );
+		self waittill( "movedone" );
+	}
+}
+
+bz_stations_start_dust( station, map_name )
+{
+	// Crosswind in the bunker, rising warm air in the factory,
+	// a weak updraft at the asylum and heavy settling mist in the swamp.
+	lift = ( 0, 3.8, 3.5 );
+	seconds = 3.15;
+	if ( map_name == "nazi_zombie_asylum" )
+	{
+		lift = ( 0, 1.8, 5 );
+		seconds = 4.25;
+	}
+	else if ( map_name == "nazi_zombie_sumpf" )
+	{
+		lift = ( 0, 2.5, -4 );
+		seconds = 5.10;
+	}
+	else if ( map_name == "nazi_zombie_factory" )
+	{
+		lift = ( 0, 1.2, 6 );
+		seconds = 2.70;
+	}
+	fwd = AnglesToForward( station.angles );
+	station.dust.bz_lift = ( 0 - fwd[1] * lift[1], fwd[0] * lift[1], lift[2] );
+	station.dust_far.bz_lift = ( fwd[1] * lift[1], 0 - fwd[0] * lift[1], lift[2] * 0.7 );
+	station.dust.bz_swirl = 46;
+	station.dust_far.bz_swirl = -64;
+	station.dust.bz_drift_time = seconds;
+	station.dust_far.bz_drift_time = seconds + 1.15;
+	station.dust thread bz_stations_drift( false );
+	station.dust_far thread bz_stations_drift( false );
+}
+
+// Cancel the previous lamp driver before retargeting its moving shutter.
+// Absolute endpoints keep interrupted idle rolls from accumulating drift.
+bz_stations_signal( station, paid )
+{
+	if ( !IsDefined( station ) || !IsDefined( station.pilot ) )
+	{
+		return;
+	}
+	if ( !paid && IsDefined( station.cycle_end ) && GetTime() < station.cycle_end )
+	{
+		return;
+	}
+	station.pilot notify( "bz_signal" );
+	station.pilot thread bz_stations_response( station, paid );
+}
+
+bz_stations_response( station, paid )
+{
+	level endon( "end_game" );
+	self endon( "death" );
+	self endon( "bz_signal" );
+	yaw = self.angles[1];
+	if ( paid )
+	{
+		// A brief dip in the supply, then full glass throughout the stroke.
+		self RotateTo( ( 0, yaw, 90 ), 0.15, 0.05, 0.05 );
+		self waittill( "rotatedone" );
+		self bz_stations_roll_and_wait( -60, 0.10, 0, 0.05 );
+		self bz_stations_roll_and_wait( 60, 0.15, 0.05, 0.05 );
+		remaining = ( station.cycle_end - GetTime() ) / 1000.0;
+		if ( remaining > 0 )
+		{
+			wait remaining;
+		}
+	}
+	else
+	{
+		self RotateTo( ( 0, yaw, -48 ), 0.20, 0.05, 0.10 );
+		self waittill( "rotatedone" );
+		wait 0.85;
+	}
+	self RotateTo( ( 0, yaw, -22 ), 0.60, 0.15, 0.30 );
+	self waittill( "rotatedone" );
+	self thread bz_stations_idle_pilot( station.pilot_time );
+}
+
 // A quarter of the drum carries the lamp glass. Vary the dwell by cabinet
 // so the highlights drift apart without using the gameplay random stream.
 bz_stations_idle_pilot( duration )
 {
+	self endon( "bz_signal" );
 	level endon( "end_game" );
 	self endon( "death" );
 	while ( IsDefined( self ) )
@@ -709,6 +888,10 @@ bz_stations_cycle( sid )
 	}
 	if ( sid == "perks" )
 	{
+		station.dust notify( "bz_vent" );
+		station.dust_far notify( "bz_vent" );
+		station.dust thread bz_stations_drift( true );
+		station.dust_far thread bz_stations_drift( true );
 		station.slide thread bz_stations_slide( ( 0, 0, -20.8 ), 0.60, 0.25, 1.25, true );
 	}
 	else if ( sid == "class" )
@@ -728,6 +911,7 @@ bz_stations_cycle( sid )
 		station.upper_roller RotateRoll( 720, 3, 0.35, 0.75 );
 		station.slide thread bz_stations_slide( ( 0, 0, 10 ), 0.70, 0.65, 1.45, false );
 	}
+	bz_stations_signal( station, true );
 }
 
 bz_stations_spawn_one( map_name, spec )
@@ -782,6 +966,10 @@ bz_stations_spawn_one( map_name, spec )
 		level.bz_station_entities[level.bz_station_entities.size] = vis;
 		bz_stations_fit_parts( station );
 		station.pilot thread bz_stations_idle_pilot( station.pilot_time );
+		if ( IsDefined( station.dust ) )
+		{
+			bz_stations_start_dust( station, map_name );
+		}
 		for ( i = 0; i < station.parts.size; i++ )
 		{
 			level.bz_station_entities[level.bz_station_entities.size] = station.parts[i];
@@ -1381,6 +1569,7 @@ bz_stations_watch_player_prompt()
 
 bz_stations_cleanup()
 {
+	level notify( "bz_stations_off" );
 	if ( IsDefined( level.bz_station_entities ) )
 	{
 		for ( i = 0; i < level.bz_station_entities.size; i++ )
@@ -2766,6 +2955,10 @@ bz_stations_on_menu_response( player, menu, response )
 	}
 	else
 	{
+		if ( source == "ui" && IsDefined( player.bz_active_station_id ) && IsDefined( level.bz_stations ) )
+		{
+			bz_stations_signal( level.bz_stations[player.bz_active_station_id], false );
+		}
 		bz_stations_play_sound( player, "no_cha_ching" );
 	}
 
