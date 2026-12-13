@@ -1,6 +1,6 @@
-# Playtest Guide: v0.20.0 (Station and equipment visuals)
+# Playtest Guide: v0.21.0 (Living World)
 
-What changed in recent builds, up to v0.20.0, and what to try. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
+What changed in recent builds, up to v0.21.0, and what to try. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
 
 ## Before you start
 
@@ -12,7 +12,7 @@ What changed in recent builds, up to v0.20.0, and what to try. For a plain-langu
 
 ### Station and equipment visuals
 
-In the Living World preview
+New in v0.21.0
 
 - Stop moving with the squad nearby. After a few seconds each Companion should glance to one side and ease back without sliding. Change direction and watch for a smooth start and stop. On stairs, check that they stay on the right floor.
 - Try to buy a perk with 500 points. The lamp should go dark briefly. Buy it with enough points and the lamp should flicker, then shine through the stroke. Watch for two groups of dust stirring by the glass.
