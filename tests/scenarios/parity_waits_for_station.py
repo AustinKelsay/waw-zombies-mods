@@ -8,9 +8,8 @@ the Station and the click buys nothing (2/2 red live on plebdev-ultra).
 A slow boot can finish the handshake before F lands; that run is recorded as not exercised.
 """
 
-import time
-
 import _common as common
+from art_capture import game_ms, wait_until_ms
 from waw_harness.scenarios import Scenario
 
 SCENARIO = Scenario(
@@ -26,6 +25,18 @@ SCENARIO = Scenario(
 
 FUNDS = 20000
 PARITY_DELAY_S = 2.0
+
+
+def check_handshake(ctx, opened, purchase, exercised: bool) -> None:
+    # A bottle closes the Station and starts the handshake while click_item is
+    # still waiting for the drink. Inspect the first ACK, including one that
+    # arrived too early, rather than starting a new search after the drink.
+    ack = ctx.wait_event("BZ_EVENT", "BUILD_PARITY_ACK", since=opened.offset if exercised else 0, timeout_s=8.0)
+    if exercised:
+        closed = ctx.wait_event("BZ_EVENT", "STATION_CLOSE", since=purchase.offset, timeout_s=4.0,
+                                menu=common.FACTORY_STATIONS["perks"].menu)
+        ctx.require("handshake_after_close", closed.offset < ack.offset, ack.raw)
+    ctx.require("parity_match", ack.fields.get("match") == "1", ack.raw)
 
 
 def run(ctx) -> None:
@@ -44,7 +55,7 @@ def run(ctx) -> None:
         ctx.evidence.meta["parity_window_exercised"] = exercised
 
     with ctx.step("click_after_the_parity_timer"):
-        time.sleep(PARITY_DELAY_S + 1.0)
+        wait_until_ms(ctx, game_ms(ctx) + int(1000 * (PARITY_DELAY_S + 1.0)))
         ctx.tail.poll()
         if exercised:
             acks = ctx.tail.events_since(opened.offset, "BZ_EVENT", "BUILD_PARITY_ACK")
@@ -54,8 +65,5 @@ def run(ctx) -> None:
         ctx.require("purchase_ok", event.fields.get("status") == "ok", event.raw)
 
     with ctx.step("handshake_after_close"):
-        cursor = ctx.tail.cursor()
         common.close_station(ctx)
-        since = cursor if exercised else 0
-        ack = ctx.wait_event("BZ_EVENT", "BUILD_PARITY_ACK", since=since, timeout_s=8.0)
-        ctx.require("parity_match", ack.fields.get("match") == "1", ack.raw)
+        check_handshake(ctx, opened, event, exercised)

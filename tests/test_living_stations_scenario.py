@@ -15,7 +15,48 @@ import _room_motion as pixels  # noqa: E402
 import _perk_drink as bottles  # noqa: E402
 import _roguelite as rogue  # noqa: E402
 import living_stations  # noqa: E402
+import parity_waits_for_station as parity  # noqa: E402
 import press_cycle  # noqa: E402
+from waw_harness.logtail import LogTail  # noqa: E402
+
+
+class TestStationParity(unittest.TestCase):
+    def test_parity_can_finish_inside_the_drink_only_after_the_menu_closes(self):
+        opened = "STATION_OPEN|station=perks;menu=bz_station_perks"
+        bought = "STATION_PURCHASE|item=juggernog;status=ok;menu=bz_station_perks"
+        closed = "STATION_CLOSE|menu=bz_station_perks;reason=drink"
+        ack = "BUILD_PARITY_ACK|match=1"
+        drink = "PERK_DRINK|perk=juggernog;result=applied"
+
+        def replay(events, exercised=True):
+            ctx = Mock()
+            ctx.tail = LogTail(None)
+            for event in events:
+                family = "GAUNTLET_EVENT" if event == drink else "BZ_EVENT"
+                ctx.tail.feed(f"{family}|{event}\n")
+
+            def wait(family, name, *, since, timeout_s, **fields):
+                event = ctx.tail.first_since(since, family, name, **fields)
+                self.assertIsNotNone(event, name)
+                return event
+
+            ctx.wait_event.side_effect = wait
+            ctx.require.side_effect = lambda label, ok, detail: self.assertTrue(ok, label)
+            parity.check_handshake(ctx, ctx.tail.first_since(0, "BZ_EVENT", "STATION_OPEN"),
+                                   ctx.tail.first_since(0, "BZ_EVENT", "STATION_PURCHASE"), exercised)
+
+        replay([opened, bought, closed, ack, drink])
+        replay([opened, bought, closed, drink, ack])
+        replay([ack, opened, bought, closed, drink], exercised=False)
+        for bad in (
+            [opened, bought, ack, closed, drink],
+            [opened, ack, bought, closed, ack, drink],
+            [opened, bought, closed, drink],
+            [opened, bought, closed, ack.replace("=1", "=0"), drink],
+            [opened, bought, closed.replace("perks", "pap"), ack, drink],
+        ):
+            with self.subTest(events=bad), self.assertRaises(AssertionError):
+                replay(bad)
 
 
 class TestStationSampling(unittest.TestCase):
