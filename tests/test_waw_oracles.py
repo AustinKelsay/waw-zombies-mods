@@ -75,6 +75,39 @@ class TestHudRegionOracle(unittest.TestCase):
         self.assertFalse(oracles.hud_region_check(negative, speck).drawn)
 
 
+class TestSaveLabelExpiry(unittest.TestCase):
+    @staticmethod
+    def status(size, shift, suffix, color=(154, 218, 239)):
+        """A right-aligned line of uneven strokes at the STATUS position."""
+        width, height = size
+        scale = height / 480
+        rows = [bytearray(width * 3) for _ in range(height)]
+        bars = [(x + shift, 1 + (x % 3)) for x in (13, 18, 25, 29, 33, 41, 44, 47, 51, 55, 63, 77, 83, 95)]
+        if suffix:
+            bars.extend((x, 2) for x in (13, 17, 20, 25, 32, 37, 44, 48, 57))
+        for right, stroke in bars:
+            for x in range(width - round((right + stroke) * scale), width - round(right * scale)):
+                for y in range(round(52 * scale), round(60 * scale)):
+                    rows[y][3 * x:3 * x + 3] = bytes(color)
+        return Image(width, height, 3, list(map(bytes, rows)))
+
+    def test_visible_status_prefix_moves_right_when_protection_ends(self):
+        for size in ((800, 600), (1280, 720), (2560, 1440)):
+            with self.subTest(size=size):
+                result = oracles.save_label_expiry(self.status(size, 49, True), self.status(size, 0, False))
+                self.assertTrue(result.passed, result)
+                self.assertAlmostEqual(result.shift, 49, delta=1)
+
+    def test_stuck_missing_recolored_or_merely_shifted_labels_fail(self):
+        active = self.status(CLIENT_SIZE, 49, True)
+        gone = solid(*CLIENT_SIZE, (24, 30, 34))
+        wrong_color = self.status(CLIENT_SIZE, 0, False, (232, 200, 147))
+        short = self.status(CLIENT_SIZE, 0, False)
+        for before, after in ((active, active), (active, gone), (gone, short), (active, wrong_color),
+                              (self.status(CLIENT_SIZE, 49, False), short), (short, active)):
+            self.assertFalse(oracles.save_label_expiry(before, after).passed)
+
+
 class TestBurstOracle(unittest.TestCase):
     def test_dust_over_the_center_is_detail_loss_but_shake_is_not(self) -> None:
         baseline = checker(64, 64, 4)

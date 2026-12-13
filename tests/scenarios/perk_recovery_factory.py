@@ -5,10 +5,14 @@ health cap and keep the entire bought row in place. A final purchase proves that
 Station still works. No scripted damage, fake down or forced grant stands in for a save.
 """
 
+from dataclasses import asdict
+
 import _common as common
 import _perk_row as row
 from art_capture import game_ms, wait_until_ms
 from solo_down_controls import claw_until
+from waw_harness.capture import read_png
+from waw_harness.oracles import save_label_expiry
 from waw_harness.scenarios import Scenario
 
 
@@ -63,8 +67,9 @@ def check_save_hud(ctx, label, charges, protected):
         expected += " | INVULN"
     actual = ctx.probe("hud").get("status")
     common.record(ctx, label + "_status", actual)
-    ctx.capture(label)
+    frame = ctx.capture(label, fast_png=True)
     ctx.require(label + "_status", actual == expected, f"expected {expected!r}, got {actual!r}")
+    return frame.path
 
 
 def run(ctx):
@@ -76,6 +81,7 @@ def run(ctx):
         baseline = check_kit(ctx, "ready", 2, score)
         ctx.capture("before_saves")
 
+    captures = []
     for label, event, charges in (("second_chance", "PERK_SECOND_CHANCE", 2),
                                    ("first_revive", "PERK_QR2_REVIVE", 1),
                                    ("last_revive", "PERK_QR2_REVIVE", 0)):
@@ -96,11 +102,12 @@ def run(ctx):
             common.stand_at(ctx, common.FACTORY_STATIONS["class"], tolerance=CONTACT_TOLERANCE)
             common.record(ctx, label + "_save", saved.raw)
             wait_until_ms(ctx, at + 500)
-            check_save_hud(ctx, label, charges, protected=True)
+            protected = check_save_hud(ctx, label, charges, protected=True)
             after = check_kit(ctx, label, charges, score)
             ctx.require(label + "_same_icons", after == baseline, after)
             wait_until_ms(ctx, at + int(saved.fields["invuln_sec"]) * 1000 + 500)
-            check_save_hud(ctx, label + "_expired", charges, protected=False)
+            expired = check_save_hud(ctx, label + "_expired", charges, protected=False)
+            captures.append((label, protected, expired))
             ctx.tail.poll()
             events = [e.event_type for e in ctx.tail.events_since(start, "BZ_EVENT")
                       if e.event_type in ("PERK_SECOND_CHANCE", "PERK_QR2_REVIVE",
@@ -117,3 +124,10 @@ def run(ctx):
         peak = int(row.census(ctx, "after_return")["peak"])
         ctx.require("hud_budget", 0 < peak <= row.HUD_BUDGET, str(peak))
         ctx.require("no_script_errors", not ctx.tail.fatal_errors(0))
+
+    # Keep PNG decoding out of the two-second protection windows.
+    with ctx.step("visible_expiry"):
+        for label, protected, expired in captures:
+            check = save_label_expiry(read_png(protected), read_png(expired))
+            common.record(ctx, label + "_visible", asdict(check))
+            ctx.require(label + "_visible_expiry", check.passed, str(check))

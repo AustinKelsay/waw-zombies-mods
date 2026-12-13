@@ -5,6 +5,7 @@ so each oracle runs offline in milliseconds (``tests/test_waw_oracles.py``):
 
 - ``perk_icon_lane_region`` / ``hud_region_check``: the bottom-left perk icon lane, compared
   against an empty-HUD negative control frame (#129).
+- ``save_label_expiry``: visible movement of the right-aligned STATUS text when INVULN expires.
 - ``center_region`` / ``detail_loss`` / ``burst_metrics``: how much of the screen centre a
   burst of frames loses to FX (dust hides edges, so gradient energy drops). Camera shake
   moves edges but keeps their energy, so shake alone does not read as obscuration (#122).
@@ -115,6 +116,56 @@ def hud_region_check(
     """
     diff = region_diff(negative, candidate, region, threshold=threshold)
     return RegionCheck(diff.changed_fraction, diff.mean_abs, min_changed)
+
+
+@dataclass(frozen=True)
+class SaveLabelCheck:
+    shift: float
+    suffix_ink: float
+    remaining_ink: float
+    fixed_overlap: float
+    shifted_overlap: float
+
+    @property
+    def passed(self) -> bool:
+        return (self.suffix_ink >= 32 and self.remaining_ink >= 100
+                and self.shifted_overlap >= 0.60 and self.fixed_overlap < 0.50)
+
+
+def save_label_expiry(protected: Image, expired: Image) -> SaveLabelCheck:
+    """Look for the same cyan STATUS text moving right by the width of ' | INVULN'.
+
+    The probe verifies the exact wording. This checks that the client actually
+    drew both states. The camera faces the same dark wall in both frames. All
+    distances and ink areas use WaW's 480-high virtual canvas.
+    """
+    if (protected.width, protected.height) != (expired.width, expired.height):
+        raise ValueError("Save frames must have the same client size")
+    scale = protected.height / VIRTUAL_H
+
+    def ink(frame: Image) -> set[tuple[int, int]]:
+        pixels = set()
+        for y in range(round(47 * scale), round(65 * scale)):
+            for x in range(1, min(frame.width, round(240 * scale)) + 1):
+                r, g, b = frame.pixel(frame.width - x, y)[:3]
+                if b >= 137 and b - r >= 40 and g - r >= 26 and b >= g - 9:
+                    pixels.add((x, y))
+        return pixels
+
+    before, after = ink(protected), ink(expired)
+    # x is measured from the right edge. Ignore strokes shifted into the
+    # margin when comparing the rest of the line with the shortened text.
+    margin = round(9 * scale)
+
+    def overlap(dx: int) -> float:
+        moved = {(x - dx, y) for x, y in before if x - dx >= margin}
+        return len(moved & after) / max(1, len(moved | after))
+
+    # The suffix measured 61 pixels at 600p and 74 at 720p. Allow for
+    # integer glyph placement and font rasterization on other clients.
+    best, dx = max((overlap(i), i) for i in range(round(42 * scale), round(56 * scale) + 1))
+    suffix = sum(x <= 50 * scale for x, _ in before)
+    return SaveLabelCheck(dx / scale, suffix / scale**2, len(after) / scale**2, overlap(0), best)
 
 
 # --------------------------------------------------------------------------------------
