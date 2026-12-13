@@ -157,6 +157,12 @@ def ink_dark_white(r, g, b) -> int:
     return 255 - min(r, g, b)
 
 
+def score_ink(r, g, b) -> int:
+    """Suppress dark scene texture below the digits while retaining antialiased strokes."""
+    black_point = 32
+    return min(255, round(ink_dark_white(r, g, b) * 255 / (255 - black_point)))
+
+
 def digits_bright(r, g, b) -> int:
     """White or red digits, bright on dark (the clip; an empty clip renders red)."""
     return max(r, min(r, g, b))
@@ -335,9 +341,18 @@ def read_close_band(picture: Picture) -> bool:
 
 
 def read_score_band(picture: Picture) -> int | None:
-    """The HUD points: the first 70 px of the score band, white digits as dark ink (corpus 97%)."""
-    digits = sub(picture, (0, 0, min(70, picture.width), picture.height))
-    return parse_digits(read_words(digits, ink_dark_white, whitelist="0123456789", scale=3))
+    """Read the 720p HUD points in one pass, including during the animated count."""
+    # The left ten pixels can show the room beyond the torn edge of the red bar.
+    # Keep the space on the right so a long reading cannot become a shorter balance.
+    if picture.width < 70 or picture.height != 14:
+        return None
+    digits = sub(picture, (10, 0, 70, picture.height))
+    # During a fade a fragment of the bar can read as a plausible number.
+    # Require some light ink before OCR, independently of the panel check.
+    r, g, b = (digits.pixels[c::digits.channels] for c in range(3))
+    if not any(min(rgb) >= 128 for rgb in zip(r, g, b)):
+        return None
+    return parse_digits(read_words(digits, score_ink, whitelist="0123456789", scale=6))
 
 
 def read_name_band(picture: Picture) -> str | None:

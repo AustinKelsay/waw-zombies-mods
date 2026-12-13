@@ -51,6 +51,21 @@ class GeometryTests(unittest.TestCase):
         clip = ocr.sub(picture, ocr.AMMO_SPLIT["clip"])
         self.assertEqual((clip.width, clip.height), (18, 20))
 
+    def test_score_ignores_the_torn_edge_and_abstains_during_a_fade(self):
+        for channels in (3, 4):
+            def band(white):
+                edge = bytes([255] * channels) * 10
+                ink = bytes((180, white, white, 255)[:channels])
+                row = edge + ink * 60 + bytes([255] * channels) * 90
+                return ocr.Picture(160, 14, channels, row * 14)
+
+            with self.subTest(channels=channels), mock.patch.object(ocr, "_words", return_value=words("2290")) as read:
+                self.assertIsNone(ocr.read_score_band(band(70)))
+                self.assertIsNone(ocr.read_score_band(ocr.sub(band(200), (0, 0, 60, 14))))
+                read.assert_not_called()
+                self.assertEqual(ocr.read_score_band(band(200)), 2290)
+                read.assert_called_once()
+
 
 class PromptClassificationTests(unittest.TestCase):
     def test_only_the_complete_rebuild_instruction_identifies_a_board(self):
