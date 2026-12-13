@@ -3626,6 +3626,9 @@ ACID_FLAMETABLE_OVERRIDES: dict[str, str] = {
     # spray matches the scripted 87% reach in _bz_elem_new.gsc.
     "flameVar_streamChunkSpeed": "870",
     "flameVar_streamFuelLength": "261",
+    # Keep the stock first-person density and opacity for teammates too.
+    "flameVar_streamFuelNumSegments": "60",
+    "flameVar_smokeMaxAlpha": "0.35",
     "flameVar_streamFlameLength": "215",
     "flameVar_streamPrimaryLightR": "0.10",
     "flameVar_streamPrimaryLightG": "0.95",

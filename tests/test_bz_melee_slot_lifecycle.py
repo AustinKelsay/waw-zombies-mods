@@ -25,6 +25,7 @@ import unittest
 from tests.test_bz_special_weapons import BZ_SPECIAL_MOD, BZ_STATE_MOD, _setup_special_env, _wall_buy
 from tests.test_bz_hooks_and_build import BZ_HOOKS_MOD
 from tests.gsc_runtime import UNDEFINED
+from tests.waw_sim import BuiltinRegistry
 from tests.waw_sim.domains.special_weapons import SpecialFakeEntity
 
 # Worked examples (independent literals): the HUD lane text per Melee Slot weapon (ADR-0011).
@@ -72,19 +73,22 @@ class GuestMeleeSlotCase(unittest.TestCase):
         player.set_field("health", 100)
         self.gsc.call(BZ_HOOKS_MOD, "bz_laststand_event", "revive_completed", reviver, player)
         player.set_field("revivetrigger", UNDEFINED)
+        player.clear_perks()  # The engine may have stripped specialty_altmelee.
         self.gsc.call(BZ_HOOKS_MOD, "bz_laststand_event", "revived", player, reviver)
-        self.tick(player)
+        # Check the synchronous restore before the next melee watcher tick.
 
     def bleed_out(self, player) -> None:
         player.set_field("revivetrigger", UNDEFINED)
         player.set_field("sessionstate", "spectator")
-        player.set_field("health", 0)
+        player.set_field("is_zombie", True)
+        player.set_field("health", 100)  # spawnSpectator leaves IsAlive true.
         player.clear_perks()
         self.tick(player)
 
     def respawn(self, player, map_name: str = "nazi_zombie_factory") -> None:
         player.clear_perks()  # Spawn() starts the player with no engine perks
         player.set_field("sessionstate", "playing")
+        player.set_field("is_zombie", False)
         player.set_field("health", 100)
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_player_spawned", player)
         if map_name == "nazi_zombie_factory" and player.get_field("has_altmelee") is True:
@@ -158,9 +162,43 @@ class TestGuestMeleeSlotThroughDeathLikeEvents(GuestMeleeSlotCase):
                     self.down(self.guest)
                     self.bleed_out(self.guest)
                     self.assertEqual(self.slot(self.guest), slot, "a spectator keeps the Melee Slot")
+                    self.assertIsNot(self.guest.get_field("allow_melee"), False)
+                    if slot == "war_club":
+                        self.gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", self.guest, True)
+                        self.assertNotIn("bz_war_club", self.guest.weapons)
+                    elif slot == "boomerang":
+                        self.assertFalse(self.gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_boomerang_throw", self.guest))
                     self.respawn(self.guest, map_name)
                     self.assert_ready(self.guest, slot, f"{map_name}_{slot}_respawned")
                     self.melee_press(self.guest, slot)
+
+    def test_either_spectator_flag_blocks_the_lock_until_play_resumes(self) -> None:
+        self.buy(self.guest, "war_club")
+        for state, zombie, allowed in (("spectator", False, True), ("playing", True, True),
+                                       (UNDEFINED, False, False), ("playing", False, False)):
+            self.guest.set_field("sessionstate", state)
+            self.guest.set_field("is_zombie", zombie)
+            self.tick(self.guest)
+            self.assertIs(self.guest.get_field("allow_melee"), allowed)
+
+    def test_held_melee_releases_the_lock_even_before_the_button_comes_up(self) -> None:
+        def held(runtime, receiver, method, args, line):
+            return (True, True) if method == "meleebuttonpressed" else (False, None)
+
+        def tick(receiver, name, args):
+            if name == "wait":
+                if receiver.get_field("sessionstate") == "spectator":
+                    raise StopIteration
+                receiver.set_field("sessionstate", "spectator")
+
+        self.gsc.registries = (BuiltinRegistry(methods=held), *self.gsc.registries)
+        self.gsc.async_driver = tick
+        for player, slot in ((self.host, "war_club"), (self.guest, "boomerang")):
+            with self.subTest(slot=slot):
+                self.buy(player, slot)
+                with self.assertRaises(StopIteration):
+                    self.gsc.call_on(player, BZ_SPECIAL_MOD, "bz_special_watch_war_club_melee")
+                self.assertIs(player.get_field("allow_melee"), True)
 
     def test_boomerang_in_flight_at_the_down_comes_back_after_a_revive_and_after_a_respawn(self) -> None:
         self.buy(self.guest, "boomerang")

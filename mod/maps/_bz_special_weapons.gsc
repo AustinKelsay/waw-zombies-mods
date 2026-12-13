@@ -32,6 +32,7 @@ bz_special_weapons_register()
 	bz_register_hook( "init", ::bz_special_on_init, "elements" );
 	bz_register_hook( "player_connect", ::bz_special_on_player_connect, "elements" );
 	bz_register_hook( "player_spawned", ::bz_special_on_player_spawned, "elements" );
+	bz_register_hook( "player_revive_settled", ::bz_special_on_player_revive_settled, "elements" );
 	bz_register_hook( "round_start", ::bz_special_on_round_start, "elements" );
 	bz_register_hook( "item_purchased", ::bz_special_on_item_purchased, "elements" );
 	bz_register_hook( "weapon_fired", ::bz_special_on_weapon_fired, "elements" );
@@ -2186,6 +2187,12 @@ bz_special_player_is_downed( player )
 	{
 		return true;
 	}
+	// spawnSpectator deletes the revive trigger but leaves IsAlive true.
+	if ( ( IsDefined( player.sessionstate ) && player.sessionstate != "playing" ) ||
+		( IsDefined( player.is_zombie ) && player.is_zombie ) )
+	{
+		return true;
+	}
 	if ( IsDefined( player.revivetrigger ) )
 	{
 		return true;
@@ -3200,6 +3207,8 @@ bz_special_watch_war_club_melee()
 			bz_special_trigger_war_club_swing( self, true );
 			while ( IsDefined( self ) && IsAlive( self ) && self MeleeButtonPressed() )
 			{
+				// A down can happen before the button comes up.
+				bz_special_sync_war_club_melee_lock( self );
 				bz_special_track_player_air( self );
 				wait( 0.05 );
 			}
@@ -3216,6 +3225,7 @@ bz_special_watch_war_club_melee()
 			bz_special_trigger_boomerang_throw( self );
 			while ( IsDefined( self ) && IsAlive( self ) && self MeleeButtonPressed() )
 			{
+				bz_special_sync_war_club_melee_lock( self );
 				bz_special_track_player_air( self );
 				wait( 0.05 );
 			}
@@ -3294,7 +3304,6 @@ bz_special_on_player_spawned( player )
 	if ( !IsDefined( player.bz_initial_spawn_origin ) &&
 		IsAlive( player ) &&
 		!bz_special_player_is_downed( player ) &&
-		( !IsDefined( player.sessionstate ) || player.sessionstate != "spectator" ) &&
 		IsDefined( player.origin ) )
 	{
 		player.bz_initial_spawn_origin = player.origin;
@@ -3308,6 +3317,18 @@ bz_special_on_player_spawned( player )
 	bz_special_sync_portal_actionslot( player );
 	bz_special_ensure_boomerang_recovered( player, true );
 	bz_special_ensure_player_watchers( player );
+	bz_special_update_hud( player );
+}
+
+// Stock has restored the weapons. Keep the current charges and any blade still in flight.
+bz_special_on_player_revive_settled( player )
+{
+	if ( !bz_elements_enabled() || !IsDefined( player ) )
+	{
+		return;
+	}
+	bz_special_sync_melee_slot_perk( player );
+	bz_special_sync_portal_actionslot( player );
 	bz_special_update_hud( player );
 }
 
@@ -3334,7 +3355,6 @@ bz_special_on_round_start( round_num )
 					!IsDefined( p.bz_initial_spawn_origin ) &&
 					IsAlive( p ) &&
 					!bz_special_player_is_downed( p ) &&
-					( !IsDefined( p.sessionstate ) || p.sessionstate != "spectator" ) &&
 					IsDefined( p.origin ) )
 				{
 					p.bz_initial_spawn_origin = p.origin;
