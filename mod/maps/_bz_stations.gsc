@@ -672,6 +672,8 @@ bz_stations_drift( vent )
 {
 	level endon( "end_game" );
 	self endon( "death" );
+	// Cancel only the previous mover, before installing our own endon.
+	self notify( "bz_vent" );
 	self endon( "bz_vent" );
 	if ( vent )
 	{
@@ -888,8 +890,6 @@ bz_stations_cycle( sid )
 	}
 	if ( sid == "perks" )
 	{
-		station.dust notify( "bz_vent" );
-		station.dust_far notify( "bz_vent" );
 		station.dust thread bz_stations_drift( true );
 		station.dust_far thread bz_stations_drift( true );
 		station.slide thread bz_stations_slide( ( 0, 0, -20.8 ), 0.60, 0.25, 1.25, true );
@@ -1569,7 +1569,6 @@ bz_stations_watch_player_prompt()
 
 bz_stations_cleanup()
 {
-	level notify( "bz_stations_off" );
 	if ( IsDefined( level.bz_station_entities ) )
 	{
 		for ( i = 0; i < level.bz_station_entities.size; i++ )
@@ -1615,6 +1614,7 @@ bz_stations_cleanup()
 			}
 		}
 	}
+	level notify( "bz_stations_off" );
 }
 
 // ---------------------------------------------------------------------------
