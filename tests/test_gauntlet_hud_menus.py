@@ -79,6 +79,22 @@ class TestGauntletHudGsc(unittest.TestCase):
             self.assertNotIn("TARGET", actual)
             self.assertTrue(all(32 <= ord(ch) <= 126 for ch in actual), f"Non-ASCII in {actual!r}")
 
+    def test_verifier_matches_gsc_at_badge_length_boundaries(self) -> None:
+        import verify_hud_menus as verifier
+
+        for cycle, stage in ((1, 4), (3, 12), (32, 127)):
+            for target in verifier.MAP_DISPLAYS.values():
+                for names in ("", "MARKED", "HEADHUNTER", "BARGAIN BIN+HEADHUNTER"):
+                    with self.subTest(stage=stage, target=target, names=names):
+                        actual = self.gsc.call(
+                            HUD_MOD, "format_gauntlet_badge_text", cycle, stage, 42, "GAUNTLET",
+                            target, " " + names if names else "",
+                        )
+                        expected = verifier.format_expected_badge(
+                            cycle, stage, 42, next_display=target, directives=names,
+                        )
+                        self.assertEqual(expected, actual)
+
     def test_init_gauntlet_hud_creates_non_overlapping_top_corner_badge_and_emits_event(self) -> None:
         state = self._make_state(1, 1)
         info = self._make_stage_info(1, 1, 5)
@@ -488,6 +504,37 @@ class TestHudLogAnalyzer(unittest.TestCase):
             expected_destroy_reasons=["gauntlet_stage_clear", "gauntlet_run_wipe"],
         )
         self.assertEqual(errors, [])
+
+    def test_announced_directives_must_match_their_own_badge(self) -> None:
+        log = self._valid_gauntlet_hud_log()
+        for cycle, stage, ids in ((1, 1, "none"), (2, 5, "bargain_bin,marked")):
+            hud = f"dvar set gauntlet_event GAUNTLET_EVENT|HUD_INIT|cycle={cycle};stage={stage};"
+            directive = f"GAUNTLET_EVENT|DIRECTIVE|stage={stage};cycle={cycle};ids={ids};map=nazi_zombie_prototype"
+            log = log.replace(hud, directive + "\n" + hud)
+        log = log.replace("GAUNTLET - C2 S5 |", "C2 S5 BARGAIN BIN+MARKED |")
+        badges = [(1, 1, 5), (2, 5, 14)]
+        self.assertEqual(self.vhm.analyze_hud_log(log, expected_badges=badges)[1], [])
+        for before, after in (
+            ("BARGAIN BIN+MARKED", "MARKED+BARGAIN BIN"),
+            ("BARGAIN BIN+MARKED", "BARGAIN BIN"),
+            ("text=C2 S5", "text=GAUNTLET - C2 S5"),
+            ("Shi No Numa", "Der Riese"),
+            ("DIRECTIVE|stage=5", "DIRECTIVE|stage=2"),
+            ("ids=bargain_bin,marked", "ids=bargain_bin,typo"),
+            ("ids=none", "ids=blitz"),
+        ):
+            with self.subTest(after=after):
+                changed = log.replace(before, after)
+                self.assertTrue(self.vhm.analyze_hud_log(changed, expected_badges=badges)[1])
+        lines = log.splitlines()
+        pos = next(i for i, line in enumerate(lines) if "DIRECTIVE|stage=5" in line)
+        for malformed in (
+            [lines[pos + 1], lines[pos]],
+            [lines[pos], lines[pos], lines[pos + 1]],
+            [lines[pos], lines[pos + 1], lines[pos + 1]],
+        ):
+            changed = "\n".join(lines[:pos] + malformed + lines[pos + 2:])
+            self.assertTrue(self.vhm.analyze_hud_log(changed, expected_badges=badges)[1])
 
     def test_valid_classic_mode_log_passes_with_zero_hud_events(self) -> None:
         classic_log = "\n".join(

@@ -122,6 +122,28 @@ GAUNTLET_LOG = make_gauntlet_log()
 
 
 class TestEnhancedGauntletAnalyzer(unittest.TestCase):
+    def test_live_directives_and_compact_stage_badges_follow_the_announced_route(self) -> None:
+        log = GAUNTLET_LOG
+        for (slug, cycle, stage), ids in zip(GAUNTLET_STAGES, ("none", "headhunter", "blitz", "marked", "bargain_bin")):
+            hud = f"GAUNTLET_EVENT|HUD_INIT|cycle={cycle};stage={stage};"
+            log = log.replace(hud, f"GAUNTLET_EVENT|DIRECTIVE|stage={stage};cycle={cycle};ids={ids};map=nazi_zombie_{slug}\n" + hud)
+        log = (log.replace("C1 S2 |", "C1 S2 HEADHUNTER |")
+               .replace("C1 S3 |", "C1 S3 BLITZ |")
+               .replace("GAUNTLET - C1 S4 |", "C1 S4 MARKED |")
+               .replace("C2 S5 |", "C2 S5 BARGAIN BIN |"))
+        self.assertEqual(verifier.analyze_enhanced_gauntlet_log(log)[1], [])
+        for before, after in (
+            ("S3 BLITZ", "S3 MARKED"),
+            ("S2 HEADHUNTER", "S2"),
+            ("S4 MARKED | Next: Nacht der Untoten", "S4 MARKED | Next: Verruckt"),
+            ("ids=marked;map=nazi_zombie_factory", "ids=marked;map=nazi_zombie_asylum"),
+            ("DIRECTIVE|stage=4", "DIRECTIVE|stage=3"),
+            ("DIRECTIVE|stage=4", "UNRELATED|stage=4"),
+            ("HUD_INIT|cycle=1;stage=4", "HUD_INIT|cycle=2;stage=4"),
+        ):
+            with self.subTest(after=after):
+                self.assertTrue(verifier.analyze_enhanced_gauntlet_log(log.replace(before, after))[1])
+
     def test_accepts_all_four_handoffs_and_wipe(self) -> None:
         _, errors = verifier.analyze_enhanced_gauntlet_log(GAUNTLET_LOG)
         self.assertEqual(errors, [])

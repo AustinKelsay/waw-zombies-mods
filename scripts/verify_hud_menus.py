@@ -42,9 +42,62 @@ DEFAULT_MOD_UI_DIR = REPO_ROOT / "mod" / "ui"
 # ---------------------------------------------------------------------------
 
 
-def format_expected_badge(cycle: int, stage: int, target_round: int | None = None) -> str:
-    """Return the canonical ASCII-safe Gauntlet HUD badge text (hidden Target Round)."""
-    return f"GAUNTLET - C{cycle} S{stage}"
+MAP_DISPLAYS = {
+    "nazi_zombie_prototype": "Nacht der Untoten",
+    "nazi_zombie_asylum": "Verruckt",
+    "nazi_zombie_sumpf": "Shi No Numa",
+    "nazi_zombie_factory": "Der Riese",
+}
+DIRECTIVE_NAMES = {
+    "headhunter": "HEADHUNTER", "blitz": "BLITZ", "bargain_bin": "BARGAIN BIN",
+    "marked": "MARKED", "blackout": "BLACKOUT",
+}
+
+
+def format_expected_badge(
+    cycle: int, stage: int, target_round: int | None = None, *, next_display: str = "", directives: str = "",
+) -> str:
+    """Mirror the 48-character Gauntlet badge in _gauntlet_hud.gsc. The target round stays hidden."""
+    text = f"C{cycle} S{stage}"
+    if directives:
+        text += " " + directives
+    if next_display:
+        if len(f"{text} | Next: {next_display}") > 48 and next_display == "Nacht der Untoten":
+            next_display = "Nacht"
+        full = f"{text} | Next: {next_display}"
+        text = full if len(full) <= 48 else f"{text} > {next_display}"
+    labelled = "GAUNTLET - " + text
+    return text if directives and len(labelled) > 48 else labelled
+
+
+def stage_badge_error(events: list[GauntletEvent], *, require_directive: bool) -> str | None:
+    """Check one Stage's badge against its own preceding map and directive announcements."""
+    init = events[0].fields
+    stage = init.get("stage", "")
+    cycle = init.get("cycle", "")
+    display = MAP_DISPLAYS.get(init.get("next_map", ""))
+    if not display or not all(re.fullmatch(r"[1-9][0-9]{0,9}", n) for n in (stage, cycle)):
+        return "STAGE_INIT missing valid next_map, stage or cycle"
+    badge_events = [e for e in events if e.event_type in ("DIRECTIVE", "HUD_INIT")]
+    # Older logs have no DIRECTIVE telemetry. Never infer an active roll from the HUD text.
+    expected = ["DIRECTIVE", "HUD_INIT"] if require_directive else ["HUD_INIT"]
+    if [e.event_type for e in badge_events] != expected:
+        return f"Expected {' then '.join(expected)} for C{cycle} S{stage}"
+    names = ""
+    if require_directive:
+        roll = badge_events[0].fields
+        if any(roll.get(k) != init.get(k) for k in ("cycle", "stage", "map")):
+            return f"DIRECTIVE does not match STAGE_INIT for C{cycle} S{stage}"
+        if roll.get("ids") != "none":
+            ids = roll.get("ids", "").split(",")
+            if len(set(ids)) != len(ids) or any(key not in DIRECTIVE_NAMES for key in ids):
+                return f"Invalid DIRECTIVE ids for C{cycle} S{stage}"
+            names = "+".join(DIRECTIVE_NAMES[key] for key in ids)
+    text = format_expected_badge(int(cycle), int(stage), next_display=display, directives=names)
+    hud = badge_events[-1].fields
+    if (hud.get("cycle"), hud.get("stage"), hud.get("text")) != (cycle, stage, text):
+        return f"Expected HUD_INIT for C{cycle} S{stage} with text {text!r}, got {hud.get('text')!r}"
+    return None
 
 
 def _strip_c_comments_and_strings(text: str) -> str:
@@ -575,25 +628,21 @@ def analyze_hud_log(
                 f"Expected at least {len(expected_badges)} HUD_INIT events, found {len(hud_inits)}"
             )
         else:
+            starts = [i for i, event in enumerate(events) if event.event_type == "STAGE_INIT"]
+            has_directives = any(event.event_type == "DIRECTIVE" for event in events)
             for idx, (exp_c, exp_s, exp_t) in enumerate(expected_badges):
                 ev = hud_inits[idx]
-                exp_text = format_expected_badge(exp_c, exp_s, exp_t)
-                init_events = [e for e in events if e.event_type == "STAGE_INIT"]
-                displays = {
-                    "nazi_zombie_prototype": "Nacht der Untoten",
-                    "nazi_zombie_asylum": "Verruckt",
-                    "nazi_zombie_sumpf": "Shi No Numa",
-                    "nazi_zombie_factory": "Der Riese",
-                }
-                if idx >= len(init_events) or init_events[idx].fields.get("next_map") not in displays:
-                    errors.append(f"STAGE_INIT #{idx + 1} missing valid next_map")
+                if idx >= len(starts):
+                    errors.append(f"Missing STAGE_INIT #{idx + 1}")
                 else:
-                    exp_text += " | Next: " + displays[init_events[idx].fields["next_map"]]
+                    end = starts[idx + 1] if idx + 1 < len(starts) else len(events)
+                    error = stage_badge_error(events[starts[idx]:end], require_directive=has_directives)
+                    if error:
+                        errors.append(error)
                 checks = (
                     ("cycle", str(exp_c)),
                     ("stage", str(exp_s)),
                     ("target_round", str(exp_t)),
-                    ("text", exp_text),
                 )
                 for key, exp_val in checks:
                     actual_val = ev.fields.get(key)
