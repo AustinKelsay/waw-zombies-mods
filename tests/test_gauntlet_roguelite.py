@@ -394,6 +394,7 @@ class TestMachinesInMatch(RogueliteCase):
         self.dvars.set("gauntlet_enabled", "1")
         self.gsc.level.set_field("script", "nazi_zombie_factory")
         self.boot()
+        self.assertFalse(any(name.startswith("bz_vend_") for name in self.gsc.precached_models))
         self.assertEqual(_events(self.gsc, "ROGUELITE_PERKS"), [])
         self.assertTrue([line for line in self.gsc.emitted_events if "STATION_SPAWN" in line and "station=perks" in line])
 
@@ -498,12 +499,19 @@ class TestMachinesInMatch(RogueliteCase):
     def test_end_game_cleanup_deletes_machines_and_huds(self) -> None:
         self.roguelite_on("nazi_zombie_factory")
         self.boot()
+        level = self.gsc.level
+        rack = level.get_field("gauntlet_rl_machines").get_item(0).get_field("rack")
+        self.gsc.call(RL_MOD, "roguelite_vend", rack)
+        self.assertEqual(rack.get_field("bz_rack_pending"), 1)
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_end_game")
-        models = [e for e in self.gsc.spawned_entities if str(e.get_field("model")).startswith("bz_vending_")]
-        self.assertTrue(models)
+        models = [e for e in self.gsc.spawned_entities if str(e.get_field("model")).startswith(("bz_vending_", "bz_vend_"))]
+        self.assertEqual(len(models), 12)
         self.assertTrue(all(e.deleted for e in models))
         self.assertFalse([h for h in self.gsc.live_hud_elems if str(h.text).startswith("PERK MACHINES")])
-        self.assertEqual(self.gsc.level.get_field("gauntlet_rl_list_huds").to_list(), [])
+        for field in ("gauntlet_rl_list_huds", "gauntlet_rl_machines", "gauntlet_rl_entities", "gauntlet_rl_stock"):
+            self.assertEqual(level.get_field(field).to_list(), [], field)
+        self.assertFalse(level.get_field("gauntlet_rl_initialized"))
+        self.assertEqual(self.gsc.notifies.count((level, "gauntlet_rl_racks_off")), 1)
 
 
 class TestPlayerWatch(RogueliteCase):
@@ -658,6 +666,54 @@ class TestMachinePower(RogueliteCase):
 
     def list_text(self) -> str:
         return self.gsc.level.get_field("gauntlet_rl_list_hud").text
+
+    def test_one_watcher_opens_every_shutter_even_after_prep_window_closes(self) -> None:
+        for map_name in STOCK_MAPS:
+            with self.subTest(map_name):
+                self.setUp()
+                self.arrange(map_name, powered=False)
+                gated = map_name in POWER_FLAG
+                machines = self.gsc.level.get_field("gauntlet_rl_machines").to_list()
+                watchers = [f for _, f, _ in self.gsc.thread_intents if f == "roguelite_power_racks"]
+                self.assertEqual(len(watchers), int(gated))
+                self.assertIn("bz_vend_case", self.gsc.precached_models)
+                self.assertIn("bz_vend_carrier", self.gsc.precached_models)
+                cases = [e for e in self.gsc.spawned_entities if e.get_field("model") == "bz_vend_case"]
+                self.assertEqual(len(cases), len(machines))
+                for machine, case in zip(machines, cases):
+                    rack = machine.get_field("rack")
+                    rest = rack.get_field("bz_rack_rest")
+                    yaw = machine.get_field("yaw")
+                    x, y, z = machine.get_field("origin")
+                    c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+                    home = (x + 15.45 * c - 12.6 * s, y + 15.45 * s + 12.6 * c, z + 48.1)
+                    self.assertLess(math.dist(case.get_field("origin"), home), 0.01)
+                    self.assertEqual(case.get_field("origin"), rack.get_field("origin"))
+                    self.assertEqual(case.get_field("angles")[1], yaw)
+                    self.assertEqual(rest.get_field("model"), rack.get_field("model"))
+                    self.assertEqual(rest.get_field("origin"), case.get_field("origin"))
+                    self.assertEqual(rest.get_field("angles").to_list(), case.get_field("angles").to_list())
+                    self.assertTrue(rest.hidden)
+                    self.assertFalse(rack.hidden)
+                    self.assertEqual(rack.get_field("angles")[1], yaw + 180 * gated)
+                    self.assertEqual(rack.get_field("bz_rack_busy"), gated)
+                if not gated:
+                    continue
+                self.gsc.call(RL_MOD, "roguelite_destroy_list_hud")
+                self.assertEqual(self.tick(pressed=True), "refused")
+                self.assertEqual(machines[0].get_field("rack").get_field("bz_rack_pending"), 0)
+                self.set_power(map_name, True)
+                self.gsc.call(RL_MOD, "roguelite_power_racks")
+                turns = [(r, a) for r, f, a in self.gsc.thread_intents if f == "roguelite_feed_rack"]
+                self.assertEqual(len(turns), len(machines))
+                for machine, (rack, args) in zip(machines, turns):
+                    self.assertIs(rack, machine.get_field("rack"))
+                    self.gsc.call_on(rack, RL_MOD, "roguelite_feed_rack", *args)
+                    self.assertEqual(rack.get_field("angles")[1], machine.get_field("yaw"))
+                    self.assertFalse(rack.get_field("bz_rack_busy"))
+                    self.assertEqual(self.gsc.waits.count((rack, "rotatedone")), 3)
+                    self.assertNotIn((rack, "movedone"), self.gsc.waits)
+                self.assertEqual(self.gsc.station_sounds, [])
 
     def test_only_verruckt_and_der_riese_gate_on_their_switch_flag(self) -> None:
         for map_name in STOCK_MAPS:
@@ -1031,6 +1087,68 @@ class TestPerkDrink(RogueliteCase):
 
     _machine = TestMachinesInMatch._machine
 
+    def test_nacht_purchases_share_one_drive_and_each_advance_one_tray(self) -> None:
+        self.arrange("nazi_zombie_prototype")
+        rack = self._machine("lightweight").get_field("rack")
+        self.assertTrue(self.buy("lightweight"))
+        self.assertTrue(self.buy("lightweight"))
+        self.assertFalse(self.buy("lightweight"))
+        self.assertEqual(rack.get_field("bz_rack_pending"), 2)
+        self.assertEqual(self.gsc.station_sounds, [])
+        [(receiver, args)] = [(r, a) for r, f, a in self.gsc.thread_intents if f == "roguelite_feed_rack"]
+        self.assertIs(rack, receiver)
+        self.gsc.call_on(rack, RL_MOD, "roguelite_feed_rack", *args)
+        self.assertEqual(self.gsc.waits.count((rack, "movedone")), 6)
+        # Two accepted purchases and one refusal. Each impact comes from
+        # the bottom of the stroke, before the spring pulls the tray back.
+        self.assertEqual([alias for alias, _ in self.gsc.station_sounds], ["bz_station_clink"] * 2)
+        x, y, z = rack.get_field("bz_home")
+        for _, pos in self.gsc.station_sounds:
+            self.assertLess(math.dist(pos, (x, y, z - 7.8)), 0.01)
+        self.assertEqual(rack.get_field("bz_rack_pending"), 0)
+        self.assertFalse(rack.get_field("bz_rack_busy"))
+        self.assertEqual(rack.get_field("origin"), rack.get_field("bz_home"))
+
+    def test_rack_rewinds_out_of_sight_even_with_a_second_sale_during_the_reset(self) -> None:
+        self.arrange("nazi_zombie_prototype")
+        rack = self._machine("lightweight").get_field("rack")
+        rest = rack.get_field("bz_rack_rest")
+        self.assertTrue(self.buy("lightweight"))
+        parts = len(self.gsc.spawned_entities)
+        phases = []
+
+        def observe(receiver, name, args):
+            if receiver is not rack or name not in ("wait", "waittill"):
+                return
+            # A client blends a change of origin across consecutive snapshots.
+            # Only the stationary copy may be visible while the drive rewinds.
+            self.assertNotEqual(rack.hidden, rest.hidden)
+            self.assertTrue(rack.get_field("bz_rack_busy"))
+            if name == "waittill":
+                self.assertEqual(args, ["movedone"])
+                self.assertFalse(rack.hidden)
+                phases.append("travel")
+            else:
+                self.assertTrue(rack.hidden)
+                self.assertGreaterEqual(args[0], 0.1)
+                self.assertEqual(rack.get_field("origin"), rest.get_field("origin"))
+                if "reset" not in phases:
+                    self.gsc.call(RL_MOD, "roguelite_vend", rack)
+                phases.append("reset")
+
+        self.gsc.async_driver = observe
+        try:
+            self.gsc.call_on(rack, RL_MOD, "roguelite_feed_rack", False)
+        finally:
+            self.gsc.async_driver = None
+        self.assertEqual(phases, ["travel", "travel", "travel", "reset"] * 2)
+        self.assertEqual(len(self.gsc.spawned_entities), parts)
+        self.assertEqual([f for _, f, _ in self.gsc.thread_intents].count("roguelite_feed_rack"), 1)
+        self.assertEqual(rack.get_field("bz_rack_pending"), 0)
+        self.assertFalse(rack.get_field("bz_rack_busy"))
+        self.assertFalse(rack.hidden)
+        self.assertTrue(rest.hidden)
+
     def drive(self, on_bottle) -> list[dict]:
         """Async driver: each wait while the bottle is held calls on_bottle(player) once and snapshots the hands."""
         seen: list[dict] = []
@@ -1059,6 +1177,8 @@ class TestPerkDrink(RogueliteCase):
                 self.assertNotIn("PERK_APPLIED", "\n".join(self.gsc.emitted_events))
                 self.assertNotIn("blur_calls", self.player.__dict__)
                 self.assertIn((self.player, "cha_ching"), self.gsc.played_local_sounds)
+                rack = self._machine("lightweight").get_field("rack")
+                self.assertEqual(rack.get_field("bz_rack_pending"), 0)
                 # No other buy while drinking: another machine, or the Perk Station.
                 self.assertFalse(self.buy("ap"))
                 self.assertEqual(_events(self.gsc, "ROGUELITE_BUY")[-1]["status"], "unavailable")
@@ -1066,6 +1186,8 @@ class TestPerkDrink(RogueliteCase):
 
                 seen = self.drive(lambda p: p.set_field("bz_drink_raised", True))  # the bottle's raise completes
                 self.assertEqual(self.finish_drinks(), 1)
+                self.assertIn((self.player, ("bz_drink_over", True)), self.gsc.notify_intents)
+                self.assertEqual(rack.get_field("bz_rack_pending"), 1)
                 self.assertEqual(seen[0]["current"], "zombie_perk_bottle_revive")
                 self.assertEqual([seen[0][k] for k in self.LOCKS], [False] * len(self.LOCKS))
                 # Back to the Wonder Weapon, every gun kept, the bottle gone, the hands unlocked.
@@ -1122,6 +1244,8 @@ class TestPerkDrink(RogueliteCase):
         # Last Stand keeps its pistol in hand; a revive returns the exact gun.
         self.assertEqual((self.player.current_weapon, self.player.weapons), ("colt", {"colt"}))
         self.assertEqual(self.player.get_field("lastActiveWeapon"), "ray_gun")
+        self.assertIn((self.player, ("bz_drink_over", False)), self.gsc.notify_intents)
+        self.assertNotIn("roguelite_feed_rack", [f for _, f, _ in self.gsc.thread_intents])
         self.assertEqual([self.player.get_field(k) for k in self.LOCKS], [True] * len(self.LOCKS))
         self.assertEqual([(d["result"], d["cost"], d["score"]) for d in _events(self.gsc, "PERK_DRINK")],
                          [("refunded", "2500", "20000")])
@@ -1136,6 +1260,7 @@ class TestPerkDrink(RogueliteCase):
         self.finish_drinks()  # the drink still ends, and applies nothing twice
         self.assertEqual(self.player.current_weapon, "ray_gun")
         self.assertEqual([d["result"] for d in _events(self.gsc, "PERK_DRINK")], ["stage_clear"])
+        self.assertNotIn("roguelite_feed_rack", [f for _, f, _ in self.gsc.thread_intents])
 
     def test_the_gun_to_return_to(self) -> None:
         self.arrange("nazi_zombie_factory")

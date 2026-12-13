@@ -92,6 +92,12 @@ bz_stations_get_menu_for_station( station_id )
 	return "";
 }
 
+// Mirror roguelite_enabled here so the base mode needs no Gauntlet script call.
+bz_stations_random_perk_machines()
+{
+	return GetDvarInt( "gauntlet_enabled" ) == 1 && GetDvarInt( "gauntlet_roguelite" ) == 1;
+}
+
 bz_stations_is_station_enabled( station_id )
 {
 	if ( !bz_enabled() )
@@ -102,9 +108,7 @@ bz_stations_is_station_enabled( station_id )
 	sid = bz_normalize_id( station_id );
 	if ( sid == "perks" )
 	{
-		// Gauntlet Roguelite replaces the unified Perk Station with per-map Perk Machines
-		// (maps\_gauntlet_roguelite::roguelite_enabled, read inline to add no cross-file call).
-		if ( GetDvarInt( "gauntlet_enabled" ) == 1 && GetDvarInt( "gauntlet_roguelite" ) == 1 )
+		if ( bz_stations_random_perk_machines() )
 		{
 			return false;
 		}
@@ -457,6 +461,19 @@ bz_stations_pre_init()
 	PrecacheModel( "bz_station_perks_pilot" );
 	PrecacheModel( "bz_station_motes" );
 	PrecacheModel( "bz_station_sill" );
+	PrecacheModel( "bz_station_sleeves" );
+	PrecacheModel( "bz_station_seal" );
+	PrecacheModel( "bz_station_screen" );
+	PrecacheModel( "bz_station_jaw" );
+	PrecacheModel( "bz_room_vent" );
+	PrecacheModel( "bz_room_fan" );
+	PrecacheModel( "bz_room_relay" );
+	PrecacheModel( "bz_room_tube" );
+	PrecacheModel( "bz_room_collector" );
+	PrecacheModel( "bz_room_drops" );
+	PrecacheModel( "bz_room_valve" );
+	PrecacheModel( "bz_room_wheel" );
+	PrecacheModel( "bz_room_relief" );
 	// These short emitters are already resident on all four stock maps.
 	level.bz_station_spark = LoadFX( "env/electrical/fx_elec_short_oneshot" );
 	level.bz_station_vapour = LoadFX( "system_elements/fx_smoke_trail_small_light_emit" );
@@ -482,6 +499,7 @@ bz_stations_init()
 
 	level.bz_stations = [];
 	level.bz_station_list = [];
+	level.bz_station_fixtures = [];
 	level.bz_station_entities = [];
 	level.bz_station_prompt_huds = [];
 
@@ -494,8 +512,20 @@ bz_stations_init()
 		{
 			bz_stations_spawn_one( map_name, spec );
 		}
+		else if ( spec.id == "perks" && !spec.is_fallback && bz_stations_random_perk_machines() )
+		{
+			// The wall belongs to the room even when the three random Perk
+			// Machines land elsewhere. Never register this mount as a shop.
+			mount = SpawnStruct();
+			mount.origin = bz_stations_snap_to_floor( spec.origin );
+			mount.angles = spec.angles;
+			mount.tone = bz_stations_room_tone( map_name );
+			mount.parts = [];
+			bz_stations_fit_room( mount, map_name );
+			bz_stations_track_fixture( mount );
+		}
 	}
-	if ( level.bz_station_list.size > 0 )
+	if ( level.bz_station_fixtures.size > 0 )
 	{
 		level thread bz_stations_ambience( map_name );
 	}
@@ -571,6 +601,7 @@ bz_stations_fit_parts( station )
 		front = 11;
 		station.dust = bz_stations_fit_part( station, "bz_station_motes", ( 12, -4, 43 ), 0, 0 );
 		station.dust_far = bz_stations_fit_part( station, "bz_station_motes", ( 14, 4, 37 ), 0, 147 );
+		station.sleeves = bz_stations_fit_part( station, "bz_station_sleeves", ( 10.1, 0, 35 ), 0, 0 );
 	}
 	else if ( station.id == "class" )
 	{
@@ -578,6 +609,7 @@ bz_stations_fit_parts( station )
 		// 0.6 above the pitched glass, parked on the left edge.
 		station.slide = bz_stations_fit_part( station, "bz_station_plotter", ( 1.805, -8.6, 39.914 ), 0, 0 );
 		station.pilot = bz_stations_fit_part( station, "bz_station_class_pilot", ( 7.2, 0, 18.92 ), 90, -22 );
+		station.seal = bz_stations_fit_part( station, "bz_station_seal", ( -7.8, 0, 52.7 ), 90, 0 );
 		station.pilot_time = 1.70;
 		front = 13;
 	}
@@ -585,6 +617,7 @@ bz_stations_fit_parts( station )
 	{
 		station.crank = bz_stations_fit_part( station, "bz_station_crank", ( 16.6, -17.2, 36.8 ), 0, -16 );
 		station.pilot = bz_stations_fit_part( station, "bz_station_arsenal_pilot", ( 3.4, 0, 59.7 ), 90, -22 );
+		station.screen = bz_stations_fit_part( station, "bz_station_screen", ( -2.5, 0, 32.8 ), 0, 0 );
 		station.pilot_time = 2.05;
 		front = 14;
 	}
@@ -594,6 +627,8 @@ bz_stations_fit_parts( station )
 		station.upper_roller = bz_stations_fit_part( station, "bz_station_pap_roller", ( 8.6, 0, 38.4 ), 90, 0 );
 		station.slide = bz_stations_fit_part( station, "bz_station_float", ( 10.2, 18.8, 40.3 ), 0, 0 );
 		station.pilot = bz_stations_fit_part( station, "bz_station_pap_pilot", ( 13.6, 0, 42.6 ), 90, -22 );
+		station.jaw_left = bz_stations_fit_part( station, "bz_station_jaw", ( 14.6, -14.2, 32.2 ), 0, 0 );
+		station.jaw_right = bz_stations_fit_part( station, "bz_station_jaw", ( 14.6, 14.2, 32.2 ), 0, 180 );
 		station.pilot_time = 1.50;
 		front = 15;
 	}
@@ -617,6 +652,192 @@ bz_stations_fit_parts( station )
 		turn = 270;
 	}
 	station.sill = bz_stations_fit_part( station, "bz_station_sill", ( front - 5.92, 0, 2.05 ), turn, 0 );
+}
+
+// Keep moving parts out of the Use and prompt searches. A Roguelite room
+// has only the wall hardware, with no cabinet, pilot lamp or menu.
+bz_stations_track_fixture( fixture )
+{
+	level.bz_station_fixtures[level.bz_station_fixtures.size] = fixture;
+	for ( i = 0; i < fixture.parts.size; i++ )
+	{
+		level.bz_station_entities[level.bz_station_entities.size] = fixture.parts[i];
+	}
+}
+
+// One wall fitting at each known Perk Station site. It shares the Station
+// cleanup list and has no trigger, collision, or job on a custom map.
+bz_stations_fit_room( station, map_name )
+{
+	yaw = 0;
+	if ( map_name == "nazi_zombie_prototype" )
+	{
+		// Above the chalk and clear of the barred window.
+		offset = ( -13, -33, 78 );
+		housing = "bz_room_vent";
+		moving = "bz_room_fan";
+		pivot = ( 4.1, 0, 0 );
+	}
+	else if ( map_name == "nazi_zombie_asylum" )
+	{
+		// Between the ward sign and the high ventilation grille.
+		offset = ( -13, 31, 84 );
+		housing = "bz_room_relay";
+		moving = "bz_room_tube";
+		pivot = ( 5.6, 0, 0 );
+		yaw = 90;
+	}
+	else if ( map_name == "nazi_zombie_sumpf" )
+	{
+		offset = ( -14, 33, 57 );
+		housing = "bz_room_collector";
+		moving = "bz_room_drops";
+		pivot = ( 6, 3, 9.8 );
+	}
+	else if ( map_name == "nazi_zombie_factory" )
+	{
+		// The whole pipe is below the lip of the courtyard parapet.
+		offset = ( -13, 37, 33 );
+		housing = "bz_room_valve";
+		moving = "bz_room_wheel";
+		pivot = ( 13, 0, 0 );
+	}
+	else
+	{
+		return;
+	}
+
+	// A random Perk Machine can occupy this bay on three maps. Clear its
+	// wide shoulders even when this run rolls a different set of spots.
+	if ( bz_stations_random_perk_machines() )
+	{
+		if ( map_name == "nazi_zombie_prototype" )
+		{
+			offset += ( 0, -14, 0 );
+		}
+		else if ( map_name == "nazi_zombie_asylum" || map_name == "nazi_zombie_factory" )
+		{
+			offset += ( 0, 14, 0 );
+		}
+	}
+
+	// The wall can step back or slope above the cabinet. Sample that wall
+	// once at the bracket, without using an actor or the cabinet as a stop.
+	fwd = AnglesToForward( station.angles );
+	across = ( 0 - fwd[1], fwd[0], 0 );
+	point = station.origin + fwd * offset[0] + across * offset[1] + ( 0, 0, offset[2] );
+	tr = BulletTrace( point + fwd * 18, point - fwd * 18, false, undefined );
+	if ( IsDefined( tr ) && IsDefined( tr["fraction"] ) && tr["fraction"] > 0 && tr["fraction"] < 1 )
+	{
+		offset = ( offset[0] + 18 - 36 * tr["fraction"], offset[1], offset[2] );
+	}
+
+	station.room_body = bz_stations_fit_part( station, housing, offset, 0, 0 );
+	station.room_drive = bz_stations_fit_part( station, moving, offset + pivot, yaw, 0 );
+	station.room_drive.bz_room_beat = 0;
+	if ( moving == "bz_room_drops" )
+	{
+		station.room_drive Hide();
+	}
+	else if ( moving == "bz_room_wheel" )
+	{
+		station.room_hand = bz_stations_fit_part( station, "bz_station_needle", offset + ( 8.65, -12, 17.4 ), 0, -44 );
+		station.room_cap = bz_stations_fit_part( station, "bz_room_relief", offset + ( 6.5, 13, 16 ), 0, 0 );
+	}
+}
+
+// Climb into the red, drop when the outlet opens, then build pressure
+// again as the wheel shuts. The last stroke restores the original bearing.
+bz_stations_relief_gauge()
+{
+	level endon( "end_game" );
+	level endon( "bz_stations_off" );
+	self endon( "death" );
+	self bz_stations_roll_and_wait( -60, 0.95, 0.35, 0.15 );
+	wait 0.20;
+	self bz_stations_roll_and_wait( 158, 0.40, 0.10, 0.15 );
+	self bz_stations_roll_and_wait( -16, 0.20, 0.05, 0.10 );
+	self bz_stations_roll_and_wait( -82, 1.20, 0.35, 0.50 );
+}
+
+// Lift with the pressure drop, then let the spring bounce once on its seat.
+// Co-op gets the same visible release with no particle cost.
+bz_stations_pop_relief()
+{
+	level endon( "end_game" );
+	level endon( "bz_stations_off" );
+	self endon( "death" );
+	self MoveTo( self.bz_home + ( 0, 0, 4.2 ), 0.20, 0.05, 0.10 );
+	self waittill( "movedone" );
+	wait 0.35;
+	self MoveTo( self.bz_home, 0.35, 0.10, 0.10 );
+	self waittill( "movedone" );
+	self MoveTo( self.bz_home + ( 0, 0, 0.7 ), 0.10, 0, 0.05 );
+	self waittill( "movedone" );
+	self MoveTo( self.bz_home, 0.15, 0.05, 0.05 );
+	self waittill( "movedone" );
+}
+
+// Hide at the funnel before resetting the origin. Otherwise clients
+// interpolate an upward streak. The next fall starts on the same sound cue.
+bz_stations_rain_drop()
+{
+	self Show();
+	self MoveTo( self.bz_home - ( 0, 0, 22.5 ), 0.35, 0.30, 0 );
+	self waittill( "movedone" );
+	self Hide();
+	self.origin = self.bz_home;
+}
+
+bz_stations_room_motion( station )
+{
+	level endon( "end_game" );
+	level endon( "bz_stations_off" );
+	self endon( "death" );
+	self.bz_room_beat = GetTime();
+	if ( station.tone == "draft" )
+	{
+		// The gust spins the fan up, then the vanes coast between gusts.
+		self bz_stations_roll_and_wait( 720, 3, 0.80, 1.4 );
+		self bz_stations_roll_and_wait( 360, 14, 0, 11 );
+	}
+	else if ( station.tone == "relay" )
+	{
+		// One contact bounce and a long brownout before the relay catches.
+		wait 0.40;
+		self bz_stations_roll_and_wait( 145, 0.10, 0, 0.05 );
+		self bz_stations_roll_and_wait( -92, 0.15, 0.05, 0.05 );
+		self bz_stations_roll_and_wait( 77, 0.30, 0.05, 0.15 );
+		wait 1.30;
+		self bz_stations_roll_and_wait( -130, 0.25, 0.10, 0.10 );
+	}
+	else if ( station.tone == "drip" )
+	{
+		wait 0.10;
+		self bz_stations_rain_drop();
+		wait 0.50;
+		self bz_stations_rain_drop();
+		wait 0.65;
+		self bz_stations_rain_drop();
+	}
+	else if ( station.tone == "turbine" )
+	{
+		station.room_hand thread bz_stations_relief_gauge();
+		self bz_stations_roll_and_wait( 128, 1.15, 0.20, 0.35 );
+		station.room_cap thread bz_stations_pop_relief();
+		// Wait for the slots to open before the optional solo puff (#282).
+		wait 0.15;
+		players = GetPlayers();
+		if ( players.size == 1 && IsDefined( level.bz_station_vapour ) )
+		{
+			fwd = AnglesToForward( station.angles );
+			port = station.room_cap.bz_home + fwd * 3.9 + ( 0, 0, 0.8 );
+			PlayFX( level.bz_station_vapour, port, ( 0, 0, 1 ) );
+		}
+		wait 0.25;
+		self bz_stations_roll_and_wait( -137, 1.10, 0.35, 0.45 );
+		self bz_stations_roll_and_wait( 9, 0.30, 0.10, 0.15 );
+	}
 }
 
 // Only called from child threads guarded by end_game and mover death.
@@ -652,10 +873,18 @@ bz_stations_ambience( map_name )
 	level endon( "bz_stations_off" );
 	tone = bz_stations_room_tone( map_name );
 	wait 9;
-	while ( IsDefined( level.bz_station_list ) )
+	while ( IsDefined( level.bz_station_fixtures ) )
 	{
-		bz_stations_play_nearby( tone );
-		wait 17.5;
+		// Do not spend a complete interval on an empty room. Check for
+		// arrivals once per second until someone can hear the next cue.
+		if ( bz_stations_play_nearby( tone ) )
+		{
+			wait 17.5;
+		}
+		else
+		{
+			wait 1;
+		}
 	}
 }
 
@@ -663,15 +892,16 @@ bz_stations_play_nearby( tone )
 {
 	if ( bz_stations_is_match_locked() )
 	{
-		return;
+		return false;
 	}
 	players = GetPlayers();
 	closest = undefined;
+	fitting = undefined;
 	range = 240;
-	for ( i = 0; i < level.bz_station_list.size; i++ )
+	for ( i = 0; i < level.bz_station_fixtures.size; i++ )
 	{
-		st = level.bz_station_list[i];
-		if ( !IsDefined( st.pilot ) || ( IsDefined( st.cycle_end ) && GetTime() < st.cycle_end ) )
+		st = level.bz_station_fixtures[i];
+		if ( IsDefined( st.cycle_end ) && GetTime() < st.cycle_end )
 		{
 			continue;
 		}
@@ -682,6 +912,12 @@ bz_stations_play_nearby( tone )
 				continue;
 			}
 			dist = Distance( st.origin, players[j].origin );
+			// If a squad splits up, keep the single spatial sound with
+			// the moving fitting while anyone is close enough to see it.
+			if ( IsDefined( st.room_drive ) && dist < 240 )
+			{
+				fitting = st;
+			}
 			if ( dist < range )
 			{
 				range = dist;
@@ -689,10 +925,22 @@ bz_stations_play_nearby( tone )
 			}
 		}
 	}
+	if ( IsDefined( fitting ) )
+	{
+		closest = fitting;
+	}
 	if ( IsDefined( closest ) )
 	{
-		PlaySoundAtPosition( "bz_station_" + tone, closest.origin + ( 0, 0, 46 ) );
+		pos = closest.origin + ( 0, 0, 46 );
+		if ( IsDefined( closest.room_drive ) )
+		{
+			pos = closest.room_drive.bz_home;
+			closest.room_drive thread bz_stations_room_motion( closest );
+		}
+		PlaySoundAtPosition( "bz_station_" + tone, pos );
+		return true;
 	}
+	return false;
 }
 
 // The two groups of dust have different pivots, depths and periods.
@@ -706,6 +954,9 @@ bz_stations_drift( vent )
 	self endon( "bz_vent" );
 	if ( vent )
 	{
+		// A sale can interrupt either half of the idle roll. Retarget the
+		// engine's rotation as well as its translation before resuming.
+		self RotateTo( self.bz_rest_angles, 0.45, 0.05, 0.25 );
 		self MoveTo( self.bz_home + self.bz_lift * 1.8, 0.45, 0.05, 0.25 );
 		self waittill( "movedone" );
 		self MoveTo( self.bz_home, 1.55, 0.40, 0.75 );
@@ -748,6 +999,8 @@ bz_stations_start_dust( station, map_name )
 	station.dust_far.bz_lift = ( fwd[1] * lift[1], 0 - fwd[0] * lift[1], lift[2] * 0.7 );
 	station.dust.bz_swirl = 46;
 	station.dust_far.bz_swirl = -64;
+	station.dust.bz_rest_angles = station.dust.angles;
+	station.dust_far.bz_rest_angles = station.dust_far.angles;
 	station.dust.bz_drift_time = seconds;
 	station.dust_far.bz_drift_time = seconds + 1.15;
 	station.dust thread bz_stations_drift( false );
@@ -756,27 +1009,36 @@ bz_stations_start_dust( station, map_name )
 
 // Cancel the previous lamp driver before retargeting its moving shutter.
 // Absolute endpoints keep interrupted idle rolls from accumulating drift.
-bz_stations_signal( station, paid )
+bz_stations_signal( station, paid, priming )
 {
 	if ( !IsDefined( station ) || !IsDefined( station.pilot ) )
 	{
 		return;
 	}
-	if ( !paid && IsDefined( station.cycle_end ) && GetTime() < station.cycle_end )
+	if ( ( !paid || ( IsDefined( priming ) && priming ) ) &&
+		IsDefined( station.cycle_end ) && GetTime() < station.cycle_end )
 	{
 		return;
 	}
 	station.pilot notify( "bz_signal" );
-	station.pilot thread bz_stations_response( station, paid );
+	station.pilot thread bz_stations_response( station, paid, priming );
 }
 
-bz_stations_response( station, paid )
+bz_stations_response( station, paid, priming )
 {
 	level endon( "end_game" );
 	self endon( "death" );
 	self endon( "bz_signal" );
 	yaw = self.angles[1];
-	if ( paid )
+	if ( IsDefined( priming ) && priming )
+	{
+		// Raise the lamp as the bottle comes up. The actual stroke interrupts
+		// this hold. If the buyer leaves or falls, the lamp can still go idle.
+		self RotateTo( ( 0, yaw, 90 ), 0.45, 0.10, 0.20 );
+		self waittill( "rotatedone" );
+		wait 2.8;
+	}
+	else if ( paid )
 	{
 		// A brief dip in the supply, then full glass throughout the stroke.
 		self RotateTo( ( 0, yaw, 90 ), 0.15, 0.05, 0.05 );
@@ -877,6 +1139,21 @@ bz_stations_slide( travel, stroke, hold, reset, latch )
 	}
 }
 
+// The tally turns over as the ruler leaves its stop. The detent catches
+// the compass face, then the counterweight restores the enamel shield.
+bz_stations_flip_seal()
+{
+	level endon( "end_game" );
+	self endon( "death" );
+	self bz_stations_roll_and_wait( 192, 0.55, 0.15, 0.20 );
+	self bz_stations_roll_and_wait( -12, 0.15, 0.05, 0.05 );
+	wait 0.65;
+	if ( IsDefined( self ) )
+	{
+		self bz_stations_roll_and_wait( -180, 0.70, 0.20, 0.35 );
+	}
+}
+
 bz_stations_turn_crank()
 {
 	level endon( "end_game" );
@@ -903,7 +1180,7 @@ bz_stations_discharge( station )
 	if ( station.id == "class" )
 	{
 		wait 0.15;
-		PlayFX( level.bz_station_spark, self.origin - fwd * 7.6 + across * 6.8 + ( 0, 0, 53.5 ), fwd );
+		PlayFX( level.bz_station_spark, self.origin - fwd * 6.3 + across * 6.8 + ( 0, 0, 52.7 ), fwd );
 		return;
 	}
 	if ( station.id == "pap" )
@@ -921,11 +1198,11 @@ bz_stations_discharge( station )
 			return;
 		}
 	}
-	for ( i = 0; i < 4; i++ )
-	{
-		PlayFX( level.bz_station_vapour, port + ( 0, 0, i * 1.25 ), ( 0, 0, 1 ) );
-		wait 0.05;
-	}
+	// Two separated puffs read as the same rising jet without stacking
+	// four emissions inside a single 150 ms discharge (#282).
+	PlayFX( level.bz_station_vapour, port, ( 0, 0, 1 ) );
+	wait 0.15;
+	PlayFX( level.bz_station_vapour, port + ( 0, 0, 3.75 ), ( 0, 0, 1 ) );
 }
 
 bz_stations_press_latch()
@@ -961,6 +1238,7 @@ bz_stations_cycle( sid )
 	}
 	if ( sid == "perks" )
 	{
+		station.sleeves thread bz_stations_slide( ( 0, 0, 12 ), 0.55, 0.55, 0.95, false );
 		station.dust thread bz_stations_drift( true );
 		station.dust_far thread bz_stations_drift( true );
 		station.slide thread bz_stations_slide( ( 0, 0, -20.8 ), 0.60, 0.25, 1.25, true );
@@ -968,15 +1246,22 @@ bz_stations_cycle( sid )
 	else if ( sid == "class" )
 	{
 		fwd = AnglesToForward( station.angles );
+		station.seal thread bz_stations_flip_seal();
 		station.slide thread bz_stations_slide( ( -17.2 * fwd[1], 17.2 * fwd[0], 0 ), 1.05, 0.25, 0.75, true );
 	}
 	else if ( sid == "arsenal" )
 	{
+		station.screen thread bz_stations_slide( ( 0, 0, 22.5 ), 0.65, 0.55, 0.85, false );
 		station.crank thread bz_stations_turn_crank();
 	}
 	else if ( sid == "pap" )
 	{
 		station.cycle_end = now + 3000;
+		// Close along the cabinet axis, including on the angled Comm Room wall.
+		fwd = AnglesToForward( station.angles );
+		across = ( 0 - fwd[1], fwd[0], 0 );
+		station.jaw_left thread bz_stations_slide( across * 10.8, 0.85, 0.75, 1.05, false );
+		station.jaw_right thread bz_stations_slide( across * -10.8, 0.85, 0.75, 1.05, false );
 		station.lower_roller thread bz_stations_press_latch();
 		station.lower_roller RotateRoll( -720, 3, 0.35, 0.75 );
 		station.upper_roller RotateRoll( 720, 3, 0.35, 0.75 );
@@ -1040,12 +1325,10 @@ bz_stations_spawn_one( map_name, spec )
 		station.pilot thread bz_stations_idle_pilot( station.pilot_time );
 		if ( IsDefined( station.dust ) )
 		{
+			bz_stations_fit_room( station, map_name );
 			bz_stations_start_dust( station, map_name );
 		}
-		for ( i = 0; i < station.parts.size; i++ )
-		{
-			level.bz_station_entities[level.bz_station_entities.size] = station.parts[i];
-		}
+		bz_stations_track_fixture( station );
 		if ( station.id == "perks" )
 		{
 			station.needle thread bz_stations_idle_gauge( 4.25 );
@@ -1416,6 +1699,7 @@ bz_stations_hide_prompt_hud( player )
 	}
 	player.bz_station_prompt_id = "";
 	player.bz_station_prompt_text = "";
+	player.bz_viewing_cycle = undefined;
 	if ( IsDefined( player.bz_station_prompt_hud ) )
 	{
 		player.bz_station_prompt_hud.alpha = 0;
@@ -1608,6 +1892,31 @@ bz_stations_update_prompt_hud( player )
 		hud SetText( label );
 		player.bz_station_prompt_text = label;
 	}
+	// The buyer just used this prompt. Leave the moving parts visible
+	// behind it, then restore full contrast as the machine comes to rest.
+	// Use stays live throughout and the other players keep their prompts.
+	if ( IsDefined( player.bz_drink ) && IsDefined( player.bz_viewing_cycle ) &&
+		player.bz_viewing_cycle == "perks" && player.bz_station_prompt_id == "perks" )
+	{
+		hud.alpha = 0.35;
+		return;
+	}
+	if ( IsDefined( player.bz_viewing_cycle ) && player.bz_viewing_cycle == player.bz_station_prompt_id &&
+		IsDefined( best.cycle_end ) )
+	{
+		remaining = best.cycle_end - GetTime();
+		if ( remaining > 0 )
+		{
+			opacity = 0.35;
+			if ( remaining < 500 )
+			{
+				opacity = 1 - 0.65 * remaining / 500.0;
+			}
+			hud.alpha = opacity;
+			return;
+		}
+	}
+	player.bz_viewing_cycle = undefined;
 	hud.alpha = 1;
 }
 
@@ -1656,6 +1965,7 @@ bz_stations_cleanup()
 	level.bz_station_entities = [];
 	level.bz_stations = [];
 	level.bz_station_list = [];
+	level.bz_station_fixtures = [];
 	level.bz_stations_initialized = false;
 
 	if ( IsDefined( level.bz_station_prompt_huds ) )
@@ -2424,6 +2734,20 @@ bz_stations_play_sound( player, alias )
 	}
 }
 
+// Only the buyer waits for their bottle. Other customers can use the
+// cabinet in the meantime. Simultaneous finishes share the usual stroke.
+bz_stations_after_drink()
+{
+	self endon( "disconnect" );
+	level endon( "end_game" );
+	level endon( "bz_stations_off" );
+	self waittill( "bz_drink_over", applied );
+	if ( applied && !bz_stations_is_match_locked() )
+	{
+		bz_stations_cycle( "perks" );
+	}
+}
+
 bz_stations_close_for_player( player )
 {
 	if ( !IsDefined( player ) || !IsDefined( player.bz_station_open ) || !player.bz_station_open )
@@ -2435,9 +2759,19 @@ bz_stations_close_for_player( player )
 	player.bz_active_station_id = "";
 	player.bz_active_station_menu = "";
 	player closeMenu();
+	player.bz_viewing_cycle = undefined;
 	if ( IsDefined( player.bz_station_cycle_pending ) && player.bz_station_cycle_pending != "" )
 	{
-		bz_stations_cycle( player.bz_station_cycle_pending );
+		player.bz_viewing_cycle = player.bz_station_cycle_pending;
+		if ( player.bz_station_cycle_pending == "perks" && IsDefined( player.bz_drink ) )
+		{
+			bz_stations_signal( level.bz_stations["perks"], true, true );
+			player thread bz_stations_after_drink();
+		}
+		else
+		{
+			bz_stations_cycle( player.bz_station_cycle_pending );
+		}
 		player.bz_station_cycle_pending = "";
 	}
 	bz_stations_play_sound( player, "lid_close" );

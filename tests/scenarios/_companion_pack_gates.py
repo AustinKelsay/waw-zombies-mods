@@ -11,7 +11,7 @@ import _companion_tiers
 import _companion_visuals as visuals
 import _matrix
 from waw_harness import oracles
-from waw_harness.capture import read_png
+from waw_harness.capture import read_png, region_variance
 from waw_harness.scenarios import Scenario, ScenarioFailure
 
 # Squad centre and viewing direction in an outdoor lane on each map.
@@ -43,7 +43,10 @@ def scenario(short: str) -> Scenario:
     if short == "sumpf":
         # Some exterior camera stands leave every spawn volume. Keep the map in Prep Phase
         # so its stock round spawner never tries to select from an empty list.
-        dvars = _matrix.gauntlet_dvars(short) + (("gauntlet_test_prep_duration", "420"),)
+        # A random Bargain Bin changes both Prep length and the hire price.
+        dvars = _matrix.gauntlet_dvars(short) + (
+            ("gauntlet_test_prep_duration", "420"), ("gauntlet_test_directive", "none"),
+        )
     return Scenario(
         id=f"companion_pack_gates_{short}",
         title=f"Companion pack acceptance on {_matrix.PLANS[short].map_name}",
@@ -372,6 +375,20 @@ def walk_through(ctx, short):
                     f"{start} -> {end}; companion at {actual_actor}; {past:.1f}u past")
 
 
+def open_squad(ctx, spots):
+    """Wait for the hire button to reach the screen before the first real click."""
+    common.open_station(ctx, "arsenal", spots=spots)
+    rect = ctx.input.menu_item_rect(ctx.menu_rects, ctx.window, spots["arsenal"].menu, "btn_companion_hire")
+    region = (round(rect.x0), round(rect.y0), round(rect.x1 - rect.x0), round(rect.y1 - rect.y0))
+    # On Verrückt the Station can report open during the end of the intro.
+    # Preserve the actual button and never double-click a delayed purchase.
+    common.settle(ctx, region, strict=False)
+    button = common.capture_region_image(ctx, "hire_button", region)
+    variance = region_variance(button)
+    common.record(ctx, "hire_button_variance", round(variance, 1))
+    ctx.require("hire_button_drawn", variance > 5.0, f"button variance {variance:.1f}")
+
+
 def run(ctx, short: str) -> None:
     plan = _matrix.PLANS[short]
     spots = plan.stations
@@ -380,7 +397,10 @@ def run(ctx, short: str) -> None:
         common.arrange_solo(ctx, points=visuals.FUNDS, freeze=short != "sumpf")
         if short == "sumpf":
             ctx.wait_event("GAUNTLET_EVENT", "PREP_PHASE_START", since=ctx.start_cursor, map=plan.map_name)
-        common.open_station(ctx, "arsenal", spots=spots)
+        elif short == "asylum":
+            # STATION_OPEN can arrive while the introduction still owns input.
+            ctx.wait_event("BZ_EVENT", "ROUND_START", since=ctx.tail.map_cursor(), timeout_s=120)
+        open_squad(ctx, spots)
         for _ in range(visuals.SQUAD):
             event = common.click_item(ctx, "arsenal", "btn_companion_hire", "hire", spots=spots)
             ctx.require("hired", (event.fields.get("status"), event.fields.get("cost")) ==

@@ -45,8 +45,14 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
         for mesh in meshes:
             # Single mechanical parts share the cabinet's material and geometry budget.
             minimum = {
+                "bz_station_sleeves": (16, 20, 1),
+                "bz_station_seal": (24, 32, 3),
+                "bz_station_screen": (12, 12, 2),
+                "bz_station_jaw": (8, 12, 2),
                 "bz_station_sill": (8, 8, 1),
                 "bz_station_motes": (16, 16, 1),
+                "bz_room_tube": (24, 24, 2),
+                "bz_room_drops": (36, 60, 1),
                 "bz_station_needle": (10, 16, 1),
                 "bz_station_doser": (24, 36, 1),
                 "bz_station_plotter": (24, 36, 2),
@@ -237,7 +243,11 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
             counts[lane] += 1
             if lane < 3:
                 self.assertAlmostEqual(abs(cabinet.verts[face.v0][0][1] - (lane - 1) * 5.6), 0.68)
-        self.assertEqual(counts, [2, 2, 2, 24])
+        # The transom and the two return windows share the fourth lane.
+        self.assertEqual(counts, [2, 2, 2, 28])
+        windows = [f for f in panels if cabinet.verts[f.v0][0][0] == 9.65]
+        self.assertEqual(len(windows), 4)
+        self.assertEqual({round(abs(cabinet.verts[f.v0][0][1]), 2) for f in windows}, {9.44, 10.96})
         # The brightest stroke down the middle of each tube marks the meniscus.
         levels = [max(range(100), key=lambda y: bz_models._station_serum((i + 0.5) / 4, y / 100, 0.5)[1])
                   for i in range(3)]
@@ -263,10 +273,10 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
     def test_assembled_kiosks_share_the_cabinet_budget(self) -> None:
         meshes = {m.name: m for m in bz_models.build_all_meshes()}
         for sid, verts, tris, parts in (
-            ("perks", 1450, 1100, ("needle", "doser", "motes", "motes")),
-            ("class", 1350, 1000, ("needle", "plotter")),
-            ("arsenal", 1450, 1100, ("crank",)),
-            ("pap", 1500, 1150, ("pap_roller", "pap_roller", "float")),
+            ("perks", 1450, 1100, ("needle", "doser", "motes", "motes", "sleeves")),
+            ("class", 1350, 1000, ("needle", "plotter", "seal")),
+            ("arsenal", 1450, 1100, ("crank", "screen")),
+            ("pap", 1500, 1150, ("pap_roller", "pap_roller", "float", "jaw", "jaw")),
         ):
             cabinet = meshes[f"bz_station_{sid}_kiosk"]
             assembly = [cabinet, meshes["bz_station_sill"], meshes[f"bz_station_{sid}_pilot"]] + [meshes[f"bz_station_{part}"] for part in parts]
@@ -274,6 +284,327 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
             self.assertLessEqual(sum(len(m.faces) for m in assembly), tris, sid)
             for part in assembly:
                 self.assertLessEqual(set(part.materials), set(cabinet.materials), part.name)
+
+    def test_vending_rack_turns_and_indexes_inside_the_original_window(self) -> None:
+        case, carrier = bz_models.build_vend_rack()
+        pitch = 7.6
+        self.assertEqual((case.name, carrier.name), ("bz_vend_case", "bz_vend_carrier"))
+        self.assertLessEqual(len(case.faces) + len(carrier.faces), 720)
+        self.assertLessEqual(len(set(case.materials + carrier.materials)), 4)
+        self.assertTrue(all(m.model_type == "rigid" for m in (case, carrier)))
+        # Check the full sweep of the drum, including the corners of the trays.
+        radius = max(math.hypot(x, y) for (x, y, _), _ in carrier.verts)
+        self.assertLess(radius, 2.45)
+        for (x, y, z), _ in case.verts:
+            self.assertTrue(abs(y) > radius or abs(x) > radius or abs(z) >= 19.35)
+            self.assertLessEqual(abs(y), 3.65)
+            self.assertLessEqual(x + 15.45, 19.0)
+        zs = [pos[2] for pos, _ in carrier.verts]
+        self.assertGreater(min(zs) - pitch - 0.2, -19.35)
+        self.assertLess(max(zs) + 0.3, 19.35)
+        # The fourth bottle parks behind the hood. The entire visible mesh,
+        # down to each UV and normal, must match one index later.
+        def visible(drop: float) -> list:
+            triangles = []
+            for f in carrier.faces:
+                points = tuple((x, y, round(z - drop, 6)) for i in (f.v0, f.v1, f.v2)
+                               for (x, y, z), _ in [carrier.verts[i]])
+                if max(p[2] for p in points) > -10.75 and min(p[2] for p in points) < 10.75:
+                    # The exporter stores six decimal places for UVs and normals.
+                    corners = tuple(round(c, 6) for vec in (f.uv0, f.uv1, f.uv2, f.n0, f.n1, f.n2) for c in vec)
+                    triangles.append((points, f.mat_idx, corners))
+            return triangles
+        self.assertGreater(len(visible(0)), 270)
+        self.assertEqual(visible(0), visible(pitch))
+
+    def test_vending_sheet_distinguishes_cold_glass_paper_and_power_plate(self) -> None:
+        # Check averages in the body, label and reverse panel, not a lone highlight.
+        def mean(u: float, v: float) -> tuple[float, ...]:
+            samples = [bz_models._vend_glass(u + i * 0.003, v + j * 0.003, 0.5, 0.5)
+                       for i in range(-4, 5) for j in range(-4, 5)]
+            return tuple(sum(c) / len(c) for c in zip(*samples))
+        body = mean(0.37, 0.81)
+        self.assertGreater(body[1] - body[0], 35)
+        self.assertGreater(body[2] - body[0], 26)
+        self.assertGreater(mean(0.27, 0.62)[0], body[0] + 68)
+        bolt, plate = mean(0.875, 0.25), mean(0.786, 0.25)
+        self.assertGreater(bolt[0], plate[0] + 75)
+        self.assertGreater(bolt[0], bolt[2] * 2)
+
+    def test_room_assemblies_fit_the_budget_and_use_one_light_sheet(self) -> None:
+        meshes = {m.name: m for m in bz_models.build_all_meshes()}
+        styles = {s.name: s.material_type for s in bz_models.MATERIAL_SPECS}
+        self.assertEqual({name for name in meshes if name.startswith("bz_room_")},
+                         {name for pair in bz_models.ROOM_FIXTURES for name in pair} | {"bz_room_relief"})
+        for body, drive in bz_models.ROOM_FIXTURES:
+            with self.subTest(body=body):
+                parts = (meshes[body], meshes[drive])
+                if drive == "bz_room_wheel":
+                    parts += (meshes["bz_station_needle"], meshes["bz_room_relief"])
+                materials = {m for part in parts for m in part.materials}
+                self.assertEqual({m for m in materials if styles[m] == "model unlit"}, {"mtl_bz_room_glass"})
+                self.assertLessEqual(len(materials), 4)
+                self.assertLessEqual(sum(len(m.faces) for m in parts), 700)
+                self.assertLessEqual(sum(len(m.verts) for m in parts), 900)
+                # Each backplate reaches through the mounting plane, while
+                # the complete front edge fits in the shallow wall recess.
+                xs = [p[0] for p, _ in parts[0].verts]
+                self.assertLess(min(xs), 0)
+                self.assertLess(max(xs), 16)
+
+    def test_relief_cap_covers_the_outlet_and_keeps_the_stem_in_its_seat(self) -> None:
+        cap = bz_models.build_room_relief()
+        stem = [p for p, _ in cap.verts if p[2] < 0]
+        self.assertGreater(min(z for x, y, z in stem), 10.7 - 16)
+        self.assertLess(max(z for x, y, z in stem) + 4.2, 0)
+        self.assertLess(max(math.hypot(x, y) for x, y, z in stem), 2.82 * math.cos(math.pi / 8))
+        self.assertGreater(max(math.hypot(x, y) for (x, y, z), _ in cap.verts if z > 0), 2.89)
+        slots = [f for f in cap.faces if cap.materials[f.mat_idx] == "mtl_bz_room_glass" and f.uv0[0] < 0.25]
+        self.assertEqual(len(slots), 8)
+
+    def test_valve_dial_and_painted_rim_use_separate_faces_of_the_same_sheet(self) -> None:
+        pipe, wheel = bz_models.build_room_valve()
+        for model, swatch, count in ((pipe, bz_models._PRESSURE_DIAL, 12), (wheel, bz_models._WHEEL_ENAMEL, 40)):
+            u, v, right, bottom = swatch
+            faces = [face for face in model.faces if model.materials[face.mat_idx] == "mtl_bz_room_glass"
+                     and min(face.uv0[1], face.uv1[1], face.uv2[1]) >= 0.75]
+            self.assertEqual(len(faces), count)
+            for face in faces:
+                self.assertGreater(face.n0[0], 0.99)
+                for x, y in (face.uv0, face.uv1, face.uv2):
+                    self.assertTrue(u <= x <= right and v <= y <= bottom, (model.name, x, y))
+        red, green, blue = bz_models._room_glass(0.375 + 0.115 * 0.9, 0.875, 0.5, 0.5)
+        self.assertGreater(red, 2 * max(green, blue))
+        # The old diagonal mark would leave a second hand on the dial
+        # when the moving one falls back during the steam release.
+        u, v, right, bottom = bz_models._PRESSURE_DIAL
+        face = bz_models._room_glass(u + 0.675 * (right - u), v + 0.30 * (bottom - v), 0.5, 0.5)
+        self.assertGreater(min(face), 60)
+        tip = bz_models.build_station_needle()
+        for (x, y, z), _ in tip.verts:
+            self.assertGreater(x, 0)
+            self.assertLess(math.hypot(y, z), 4.5)
+
+    def test_rotating_fixtures_clear_their_guards_and_drops_hide_inside_the_pipe(self) -> None:
+        _, fan = bz_models.build_room_vent()
+        for (x, y, z), _ in fan.verts:
+            self.assertLess(math.hypot(y, z), 9.75)
+            self.assertTrue(2.61 < 4.1 + x < 6.24)
+        _, lamp = bz_models.build_room_relay()
+        for (x, y, z), _ in lamp.verts:
+            self.assertLess(math.hypot(y, z), 3.75)
+            self.assertLessEqual(abs(x), 9.3)
+        _, drops = bz_models.build_room_collector()
+        for (x, y, z), _ in drops.verts:
+            self.assertLess(math.hypot(x, y), 1.9)
+            self.assertGreater(9.8 + z, 8.5)
+            self.assertLess(9.8 + z - 22.5, -7.3)
+        _, wheel = bz_models.build_room_valve()
+        for (x, y, z), _ in wheel.verts:
+            self.assertLessEqual(math.hypot(y, z), 11.01)
+            self.assertTrue(10.9 < 13 + x < 16)
+
+    def test_safety_paint_follows_the_long_edge_of_the_moving_plates(self) -> None:
+        for panel in (bz_models.build_station_sleeves(), bz_models.build_station_jaw()):
+            found = 0
+            for face in panel.faces:
+                if panel.materials[face.mat_idx] != "mtl_bz_kiosk_frame":
+                    continue
+                if face.uv0 != (0.51, 0.655) or face.uv1 != (0.99, 0.655):
+                    continue
+                a, b = [panel.verts[i][0] for i in (face.v0, face.v1)]
+                self.assertGreater(abs(b[2] - a[2]), 10)
+                found += 1
+            self.assertGreater(found, 0, panel.name)
+
+    def test_etched_scales_and_drawer_tags_have_their_own_space_on_the_frame(self) -> None:
+        # Reserve this rectangle only on the kiosk sheet. The Companion
+        # pack has a different sheet with its own hardware in this corner.
+        regions = {}
+        for mesh in bz_models.build_all_meshes():
+            for f in mesh.faces:
+                if mesh.materials[f.mat_idx] != "mtl_bz_kiosk_frame":
+                    continue
+                u, v = zip(f.uv0, f.uv1, f.uv2)
+                if max(u) < 0.65 or min(u) > 0.98 or max(v) < 0.734 or min(v) > 0.834:
+                    continue
+                self.assertGreater(min(u), 0.65)
+                self.assertLess(max(u), 0.98)
+                self.assertTrue(0.734 < min(v) < max(v) < 0.834)
+                regions.setdefault(mesh.name, []).append((min(u), min(v), max(u), max(v)))
+                if mesh.name == "bz_station_arsenal_kiosk":
+                    self.assertGreater(f.n0[0], 0.99)
+                else:
+                    self.assertGreater(f.n0[2], 0.9)
+        self.assertEqual({k: len(v) for k, v in regions.items()},
+                         {"bz_station_class_kiosk": 4, "bz_station_arsenal_kiosk": 18})
+        self.assertEqual(len(set(regions["bz_station_arsenal_kiosk"])), 9)
+        self.assertEqual(len(set(regions["bz_station_class_kiosk"])), 1)
+
+    def test_enamel_numbers_survive_the_first_mipmap(self) -> None:
+        def enamel(x, y):
+            return bz_models._cabinet_marks(x / 512, y / 512, 0.5)[0]
+
+        # Average adjacent texels before thresholding. A single-pixel
+        # difference between two source digits can vanish at game scale.
+        numbers = set()
+        for n in range(9):
+            left = 344 + n * 16
+            values = [sum(enamel(x + dx, y + dy)[1] for dx in (0, 1) for dy in (0, 1)) / 4
+                      for y in range(404, 420, 2) for x in range(left + 2, left + 14, 2)]
+            self.assertGreater(max(values) - min(values), 120)
+            numbers.add(tuple(v < 105 for v in values))
+        self.assertEqual(len(numbers), 9)
+        # The only red division on the two rules belongs in the middle.
+        red = [x for x in range(345, 487) if enamel(x, 392)[0] > 2 * enamel(x, 392)[1]]
+        self.assertEqual(red, [415, 416, 417])
+
+    def test_press_guards_frame_one_round_lock_at_full_travel(self) -> None:
+        # Sheet 08 rules out an X. The two guards share one half-ring,
+        # mounted 180 degrees apart, 3.4 units off centre at full travel.
+        jaw = bz_models.build_station_jaw()
+        glass = [f for f in jaw.faces if jaw.materials[f.mat_idx] == "mtl_bz_kiosk_pap_glow"]
+        self.assertEqual(len(glass), 2)
+        for face in glass:
+            for i, (u, v) in zip((face.v0, face.v1, face.v2), (face.uv0, face.uv1, face.uv2)):
+                x, y, z = jaw.verts[i][0]
+                self.assertGreater(x, 0.26)
+                # Same unit scale across and along the guard. Keep the
+                # tile well above the 935 plate and clear of the lamps.
+                self.assertGreater(u, 0.5)
+                self.assertLess(v, 0.33)
+                self.assertAlmostEqual((u - 0.75) * 20, z)
+                self.assertAlmostEqual((v - 0.06) * 20, 3.4 - y)
+        for degrees in range(-80, 81, 10):
+            a = math.radians(degrees)
+            channels = [bz_models._press_collar(r * math.cos(a), r * math.sin(a), 0.5, 0)
+                        for r in (1.9, 3.0, 4.0)]
+            inside, rim, outside = channels
+            self.assertGreater(rim[2], 135, degrees)
+            self.assertGreater(rim[2], rim[1] * 1.3)
+            self.assertGreater(rim[2], max(inside[2], outside[2]) * 2.5)
+
+    def test_moving_panels_clear_the_display_and_fully_retract(self) -> None:
+        meshes = {m.name: m for m in bz_models.build_all_meshes()}
+        # Diametrically opposite plates close in front of the rollers, with
+        # a seam between them. Neither plate overhangs the shoulder at rest.
+        jaw = meshes["bz_station_jaw"]
+        for (x, y, z), _ in jaw.verts:
+            self.assertGreater(14.6 + x, 14.3)
+            self.assertLess(14.6 + x, 18)
+            self.assertLess(abs(y), 3.35)
+            self.assertLess(abs(z), 9.3)
+        # The screen parks in the chest, between the rack and the vise.
+        screen = meshes["bz_station_screen"]
+        pts = [p for p, _ in screen.verts]
+        self.assertGreater(min(p[0] for p in pts) - 2.5, -3.7)
+        self.assertLess(max(p[0] for p in pts) - 2.5, 0)
+        self.assertGreater(min(p[2] for p in pts) + 32.8, 4.2)
+        self.assertLessEqual(max(p[2] for p in pts) + 32.8, 33.0)
+        self.assertLessEqual(max(p[2] for p in pts) + 32.8 + 22.5, 56.3)
+        # The crest tumbles about the yoke axle, never touching the crossbar.
+        seal = meshes["bz_station_seal"]
+        self.assertLessEqual(max(math.hypot(y, z) for (_, y, z), _ in seal.verts), 5.6)
+        self.assertLessEqual(max(abs(p[0]) for p, _ in seal.verts), 5.4)
+        # Both covers rise together, outside all three glass rails.
+        sleeves = meshes["bz_station_sleeves"]
+        for (x, y, z), _ in sleeves.verts:
+            self.assertTrue(9.60 < x + 10.1 < 11.5)
+            self.assertTrue(8.7 < abs(y) < 11.6)
+            self.assertTrue(28 < z + 35.0 and z + 35.0 + 12.0 < 54.0)
+
+    def test_relay_plates_wrap_all_three_sides_without_cutting_into_the_markers(self) -> None:
+        # The full UV window keeps all four fasteners in the corners.
+        for name in bz_models.COMPANION_PACKS:
+            pack = bz_models.build_companion_rig(name)
+            faces = [f for f in pack.faces if pack.materials[f.mat_idx] == "mtl_bz_companion_iff"
+                     and 0.50 < f.uv0[0] < 0.80]
+            self.assertEqual(len(faces), 6)
+            for face in faces:
+                for u, v in (face.uv0, face.uv1, face.uv2):
+                    self.assertIn(round(u, 3), (0.56, 0.765))
+                    self.assertIn(v, (0, 1))
+        for x in (0.15, 0.50, 0.85):
+            for y in (0.16, 0.5, 0.84):
+                self.assertLess(max(bz_models._relay_plate(x, y, 1, 1)), 36)
+
+    def test_pack_variants_keep_the_amber_contrast_and_have_distinct_profiles(self) -> None:
+        meshes = {m.name: m for m in bz_models.build_all_meshes()}
+        profiles = []
+        for suffix in ("", "_cell", "_reel"):
+            mesh = meshes["bz_companion_rig" + suffix]
+            self.assertLessEqual(len(mesh.verts), 900)
+            self.assertLessEqual(len(mesh.faces), 650)
+            self.assertEqual(set(mesh.materials), {"mtl_bz_companion_steel", "mtl_bz_companion_iff"})
+            trim = [f for f in mesh.faces if mesh.materials[f.mat_idx].endswith("_iff")
+                    and min(f.uv0[0], f.uv1[0], f.uv2[0]) > 0.8]
+            self.assertTrue(trim, mesh.name)
+            # Amber rear chevrons, side bars and collar stay put across variants.
+            marker = {mesh.verts[i][0] for f in mesh.faces if mesh.materials[f.mat_idx].endswith("_iff")
+                      and min(f.uv0[0], f.uv1[0], f.uv2[0]) < 0.5 for i in (f.v0, f.v1, f.v2)}
+            if not suffix:
+                # Only the small slot pips below the chevrons change position.
+                original = {p for p in marker if bz_models.v_dot(p, bz_models.COMPANION_RIG_SPINE_UP) > -4.9}
+            self.assertTrue(original <= marker)
+            profiles.append({p for p, _ in mesh.verts})
+        for i, profile in enumerate(profiles):
+            for other in profiles[:i]:
+                self.assertGreater(len(profile ^ other), 20)
+
+    def test_pack_hardware_has_lit_surfaces_and_separate_uv_islands(self) -> None:
+        # The bottom strip is reserved for the wiring, ribbed sockets and
+        # fasteners. The frame sheet uses that same space for four sills.
+        for name in bz_models.COMPANION_PACKS:
+            mesh = bz_models.build_companion_rig(name)
+            parts = {"coil": [], "socket": [], "screw": []}
+            for f in mesh.faces:
+                if mesh.materials[f.mat_idx] != "mtl_bz_companion_steel":
+                    continue
+                coords = [f.uv0, f.uv1, f.uv2]
+                if f.uv0[0] < 0.50 or max(v for u, v in coords) <= 0.84:
+                    continue
+                islands = set()
+                for u, v in coords:
+                    self.assertTrue(0.85 <= v <= 0.99 and 0.51 <= u <= 0.99, (name, u, v))
+                    islands.add("coil" if u < 0.75 else "socket" if u < 0.90 else "screw")
+                self.assertEqual(len(islands), 1, (name, coords))
+                parts[islands.pop()].append(f)
+            # There is a fastener at each end of the lower battery casing.
+            self.assertGreaterEqual(len(parts["screw"]), 20, name)
+            if name.endswith("_reel"):
+                self.assertEqual(len(parts["coil"]), 16)
+                vs = {v for f in parts["coil"] for _, v in (f.uv0, f.uv1, f.uv2)}
+                self.assertGreater(max(vs) - min(vs), 0.12)
+            else:
+                self.assertGreaterEqual(len(parts["socket"]), 32, name)
+                self.assertEqual(parts["coil"], [])
+
+    def test_copper_turns_have_separate_highlights_and_valleys(self) -> None:
+        # Trace a line along the length of the reel, across the winding.
+        samples = [bz_models._pack_hardware(0.63, v / 512, 0.5, 0.5) for v in range(439, 504)]
+        ridges = [i for i in range(1, len(samples) - 1)
+                  if samples[i - 1][1] < samples[i][1] >= samples[i + 1][1]]
+        self.assertTrue(6 <= len(ridges) <= 10, ridges)
+        for i in ridges:
+            color, height, gloss = samples[i]
+            self.assertGreater(color[0], 1.5 * color[2])
+            self.assertGreater(height, 0.55)
+            self.assertGreater(gloss, 0.6)
+
+    def test_rear_chevrons_share_a_flush_outward_facing_peak(self) -> None:
+        for name in bz_models.COMPANION_PACKS:
+            pack = bz_models.build_companion_rig(name)
+            expected = []
+            for cz in (2.7, -1.2):
+                peak = bz_models._body_to_spine((-3.92, 0, cz + 1.74))
+                inside = bz_models._body_to_spine((-3.92, 0, cz + 0.03))
+                expected.append({peak, inside})
+            for seam in expected:
+                shared = [f for f in pack.faces if pack.materials[f.mat_idx] == "mtl_bz_companion_iff"
+                          and seam <= {pack.verts[i][0] for i in (f.v0, f.v1, f.v2)}]
+                self.assertEqual(len(shared), 2, name)
+                for face in shared:
+                    self.assertLess(bz_models.v_dot(face.n0, bz_models.COMPANION_RIG_SPINE_FWD), -0.99)
 
     def test_station_hands_and_vise_clear_their_surrounds(self) -> None:
         needle = bz_models.build_station_needle()
@@ -670,6 +1001,8 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
             km = by_name[kname]
             self.assertLessEqual(len(km.verts), 1500, f"{kname} exceeds 1,500 vert cap")
             kzs = [p[2] for p, _ in km.verts]
+            if kname == "bz_station_class_kiosk":
+                kzs.extend(52.7 + p[2] for p, _ in by_name["bz_station_seal"].verts)
             self.assertAlmostEqual(min(kzs), -4.0, delta=0.2, msg=f"{kname} missing z=-4..0 burial skirt")
             self.assertLessEqual(max(kzs), 72.0, f"{kname} exceeds 72u height cap")
             self.assertAlmostEqual(max(kzs), exp_h, delta=0.6, msg=f"{kname} height mismatch")

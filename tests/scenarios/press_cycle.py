@@ -5,7 +5,7 @@ import time
 import _common as common
 import _matrix
 from art_capture import equip, game_ms, motion, wait_until_ms
-from living_stations import check_station_audio
+from living_stations import check_station_audio, sample_cycle
 from waw_harness.scenarios import Scenario
 
 
@@ -19,6 +19,19 @@ SCENARIO = Scenario(
     fresh_boot=True,
     timeout_s=240.0,
 )
+
+
+def roller_checks(turns):
+    """Ignore whole revolutions. A slow still can skip more than half a turn."""
+    def wrap(angle):
+        return (angle + 180) % 360 - 180
+
+    upper = [wrap(a) for a, _ in turns]
+    return {
+        "rollers_sweep": any(30 < a < 150 for a in upper) and any(-150 < a < -30 for a in upper),
+        "rollers_opposed": all(abs(wrap(a + b)) <= 2 for a, b in turns),
+        "rollers_brake": all(abs(wrap(a)) <= 1 for a in turns[-1]),
+    }
 
 
 def run(ctx):
@@ -40,14 +53,22 @@ def run(ctx):
             # The input bridge cannot answer clock queries while the menu owns focus.
             time.sleep(3.5)
             common.close_station(ctx)
-            start = game_ms(ctx)
-            travel = []
-            for ms in (250, 650, 1050, 1450, 1950, 2350, 3250):
-                # A slow capture can outlast the next target. Label the actual sample time.
-                wait_until_ms(ctx, start + ms)
-                elapsed = game_ms(ctx) - start
-                travel.append(float(ctx.probe("station_motion")["pap_travel"]))
-                ctx.capture(f"press_{elapsed}")
+            rows = sample_cycle(ctx, "press", 3250)
+            travel = [float(row["pap_travel"]) for row in rows]
+            jaw_gap = [int(row["jaw_gap"]) / 10.0 for row in rows]
+            turns = [(int(row["upper"]), int(row["lower"])) for row in rows]
+            opacity = [int(row["hint_alpha"]) for row in rows]
+            ctx.capture("press_rest")
+            common.record(ctx, "sample_ms", [int(row["time"]) for row in rows])
+            common.record(ctx, "sight_band", travel)
+            common.record(ctx, "guard_gap", jaw_gap)
+            common.record(ctx, "roller_degrees", turns)
+            common.record(ctx, "hint_opacity", opacity)
+            for label, ok in roller_checks(turns).items():
+                ctx.check(label, ok, str(turns))
+            ctx.check("press_hint", any(34 <= a <= 36 for a in opacity) and opacity[-1] == 100, str(opacity))
+            ctx.check("guards_close", 6.6 <= min(jaw_gap) <= 8.0, str(jaw_gap))
+            ctx.check("guards_retract", abs(jaw_gap[-1] - 28.4) <= 0.2, str(jaw_gap))
             ctx.check("sight_band_rises", 7.5 < max(travel) <= 10.1, str(travel))
             ctx.check("sight_band_returns", travel[-1] < 0.1, str(travel))
         check_station_audio(ctx)

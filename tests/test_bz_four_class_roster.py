@@ -361,9 +361,13 @@ class TestRetirementIsComplete(unittest.TestCase):
         ADR-0011 retires the PaP Knife, PaP Bowie and PaP War Club models (6) and the Boomerang's PaP tiers (4),
         with their 6 glow/steel materials, adds the Bowie wall-buy model and the two Brawler icons.
         Base Zombies ADR-0014 adds the Bonus Points Power-up model and its scrip paper material.
-        The Stations reuse their materials for one shared roller mesh, five smaller moving parts, four pilot lamps, a dust cluster and a weathered sill."""
-        self.assertEqual(len(bz_models.ALL_CUSTOM_XMODELS), 49)
-        self.assertEqual(len(bz_models.ALL_CUSTOM_MATERIALS), 77)
+        The Stations reuse their materials for one shared roller mesh, five smaller moving parts, four pilot lamps, a dust cluster and a weathered sill.
+        Living World II adds four moving Station parts, two pack variants and nine room models.
+        The four room assemblies share one new light sheet. The Roguelite bottle rack
+        adds a case, a carrier and one shared glass and enamel material.
+        """
+        self.assertEqual(len(bz_models.ALL_CUSTOM_XMODELS), 66)
+        self.assertEqual(len(bz_models.ALL_CUSTOM_MATERIALS), 79)
         self.assertEqual(len(bz_models.HUD_ICON_MATERIALS), 26)
         self.assertEqual([m.name for m in bz_models.build_all_meshes()].count("bz_sapper_trap_fire"), 0)
         self.assertEqual({s.name for s in bz_models.MATERIAL_SPECS}, set(bz_models.ALL_CUSTOM_MATERIALS))

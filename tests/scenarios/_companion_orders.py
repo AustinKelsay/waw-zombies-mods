@@ -10,6 +10,7 @@ import _grenadier as gren
 import _matrix
 from _companion_tiers import _buy
 from _companion_visuals import parse_companions
+from art_capture import wait_until_ms
 from waw_harness import oracles
 from waw_harness.scenarios import Scenario
 
@@ -184,11 +185,14 @@ def run(ctx, short: str) -> None:
     with ctx.step("walker_shot_while_crawler_survives"):
         _place(ctx, crawler, "crawler")
         before = _counts(ctx.probe("companions"))
-        _place(ctx, walker, "walker")
-        time.sleep(1.8)
+        # At low frame rates 1.8 wall seconds can be only 1.1 game seconds.
+        # Read the counters first so an acknowledged hit is reflected in the
+        # subsequent health probes, even if it lands between two samples.
+        start = _place(ctx, walker, "walker")
+        wait_until_ms(ctx, start + 1800)
+        after = _counts(ctx.probe("companions"))
         walker_health = _zombie(ctx, "walker", walker)
         crawler_health = _zombie(ctx, "crawler", crawler)
-        after = _counts(ctx.probe("companions"))
         ctx.require("walker_shot", walker_health < TARGET_HEALTH and after[1] > before[1],
                     f"walker health={walker_health}, shots/hits={before}->{after}")
         ctx.require("crawler_unhurt", crawler_health == TARGET_HEALTH, str(crawler_health))

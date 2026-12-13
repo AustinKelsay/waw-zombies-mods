@@ -1,9 +1,15 @@
 """Measure and film purchase strokes on Nacht's installed Stations."""
 
+import math
+import time
+
 import _common as common
 import _elite_captures as views
 import _matrix
+import _room_motion
 from art_capture import game_ms, motion, wait_until_ms
+from waw_harness import oracles
+from waw_harness.client_log import fx_limit_lines
 from waw_harness.scenarios import Scenario
 
 
@@ -19,13 +25,37 @@ SCENARIO = Scenario(
 )
 
 
-def _sample(ctx, sid, home):
-    fields = ctx.probe("station_motion")
+def sample_cycle(ctx, label, duration_ms):
+    """Use the time on each probe, including when saving the still takes over a second."""
+    deadline = time.monotonic() + 60
+    rows = [ctx.probe("station_motion")]
+    start = int(rows[0]["time"])
+    captured = False
+    while time.monotonic() < deadline:
+        fields = ctx.probe("station_motion")
+        rows.append(fields)
+        elapsed = int(fields["time"]) - start
+        if elapsed >= duration_ms:
+            return rows
+        # The video covers the opening stroke. Avoid a blocking PNG grab
+        # until we have sampled the shortest slide and the press jaws.
+        if not captured and elapsed >= 800:
+            ctx.capture(label + "_open")
+            captured = True
+    ctx.fail(f"{label} did not reach {duration_ms} ms of movement")
+
+
+def _sample(fields, sid, home):
     roll = float(fields[sid + "_roll"])
     # The engine can wrap the crank's negative resting angle around 360.
     swing = abs((roll - home + 180) % 360 - 180)
     travel = float(fields.get(sid + "_travel", 0))
-    return int(fields["time"]), swing, travel, (int(fields[sid + "_lamp"]) + 180) % 360 - 180
+    lamp = (int(fields[sid + "_lamp"]) + 180) % 360 - 180
+    if sid == "class":
+        cover = abs((int(fields["seal"]) + 180) % 360 - 180)
+    else:
+        cover = int(fields["sleeves" if sid == "perks" else "screen"]) / 10.0
+    return int(fields["time"]), swing, travel, lamp, cover, int(fields["hint_alpha"])
 
 
 def check_station_audio(ctx):
@@ -34,6 +64,17 @@ def check_station_audio(ctx):
     failures = [line for line in ctx.tail.text.splitlines()
                 if "bz_station" in line.lower() and "error:" in line.lower()]
     ctx.check("station_audio_loaded", not failures, " | ".join(failures[:3]))
+
+
+def dust_roll_errors(fields):
+    """On Nacht each idle roll follows the same easing as its crosswind."""
+    errors = {}
+    for key, rise, start, sweep in (("dust", 3.5, 0, 46), ("far_dust", 2.45, 147, -64)):
+        progress = float(fields[key]) / math.hypot(3.8, rise)
+        expected = start + sweep * progress
+        actual = int(fields[key + "_roll"])
+        errors[key] = abs((actual - expected + 180) % 360 - 180)
+    return errors
 
 
 def film_idle(ctx, spots):
@@ -74,10 +115,12 @@ def run(ctx):
             event = common.click_item(ctx, "perks", "btn_perk_juggernog", "juggernog", spots=spots)
             common.close_station(ctx)
             common.expect_purchase(ctx, event, status="insufficient_points", cost=common.JUGGERNOG_COST, score_before=500)
-            start, _, travel, lamp = _sample(ctx, "perks", 48)
-            ctx.check("shutter_closed", lamp < -22 and travel < 0.1, f"{lamp=} {travel=}")
+            start, _, travel, lamp, sleeves, _ = _sample(ctx.probe("station_motion"), "perks", 48)
+            ctx.check("shutter_closed", lamp < -22 and travel < 0.1 and sleeves < 0.1, f"{lamp=} {travel=}")
             wait_until_ms(ctx, start + 2800)
-            ctx.check("shutter_reopens", _sample(ctx, "perks", 48)[3] > 30)
+            reopened = _sample(ctx.probe("station_motion"), "perks", 48)
+            ctx.check("shutter_reopens", reopened[3] > 30)
+            ctx.check("declined_hint", reopened[5] == 100, str(reopened))
         ctx.send("points 50000")
 
     for sid, button, item, pitch, home, distance in (
@@ -96,25 +139,160 @@ def run(ctx):
                 common.close_station(ctx)
                 ctx.require(sid + "_paid", event.fields.get("status") == "ok" and int(event.fields["cost"]) > 0,
                             event.raw)
-                samples = [_sample(ctx, sid, home)]
-                start = samples[0][0]
-                ctx.capture(sid + "_stroke")
-                for ms in (250, 550, 850, 1400, 2550):
-                    wait_until_ms(ctx, start + ms)
-                    samples.append(_sample(ctx, sid, home))
+                rows = sample_cycle(ctx, sid, 2800)
+                samples = [_sample(fields, sid, home) for fields in rows]
                 common.record(ctx, sid + "_motion", samples)
+                if sid == "perks":
+                    # The two-second vent has ended. Both clouds should
+                    # have resumed their original arc, even mid-drift.
+                    errors = dust_roll_errors(rows[-1])
+                    common.record(ctx, "dust_roll_error_degrees", errors)
+                    ctx.check("dust_recovered", max(errors.values()) < 2, str(errors))
                 ctx.capture(sid + "_rest")
-            ctx.check(sid + "_turns", max(angle for _, angle, _, _ in samples) > 50, str(samples))
+            ctx.check(sid + "_turns", max(row[1] for row in samples) > 50, str(samples))
             if distance:
-                peak = max(travel for _, _, travel, _ in samples)
+                peak = max(row[2] for row in samples)
                 ctx.check(sid + "_travels", distance * 0.65 < peak <= distance + 0.1, str(samples))
             # A small idle tick is allowed on the gauges, never on the crank.
-            ctx.check(sid + "_lit", any(lamp >= 85 for _, _, _, lamp in samples[1:-1]), str(samples))
-            _, angle, travel, _ = samples[-1]
+            ctx.check(sid + "_lit", any(row[3] >= 85 for row in samples[1:-1]), str(samples))
+            excursion = {"perks": 12, "class": 180, "arsenal": 22.5}[sid]
+            ctx.check(sid + "_opened", max(row[4] for row in samples) >= excursion * 0.90, str(samples))
+            _, angle, travel, _, cover, opacity = samples[-1]
+            ctx.check(sid + "_hint", any(34 <= row[5] <= 36 for row in samples) and opacity == 100, str(samples))
+            ctx.check(sid + "_closed", cover < 0.1, str(samples))
             ctx.check(sid + "_home", angle <= (13.1 if distance else 0.1) and travel < 0.1, str(samples))
 
     with ctx.step("station_audio"):
         check_station_audio(ctx)
+
+
+# The position for each view is on the playable floor. Aim from the
+# measured eye point so the parapet and the sloped roof stay in frame.
+ROOM_VIEWS = {
+    "prototype": ("bz_room_fan", (-108, 286, 1), 157, 110),
+    "asylum": ("bz_room_tube", (1144, 386, 65), 113, 95),
+    "sumpf": ("bz_room_drops", (9968, 674, -527), 113, 0),
+    "factory": ("bz_room_wheel", (-213, -96, 1), 203, 100),
+}
+
+# Positions of the installed backplates on the four stock maps, measured
+# independently of the model pivot. A good animation on the wrong wall
+# must not pass. Allow for the integer probe and the wall trace.
+ROOM_BRACKETS = {
+    "prototype": (-207, 297, 79),
+    "asylum": (1131, 479, 148),
+    "sumpf": (9957, 765, -471),
+    "factory": (-306, -103, 30),
+}
+
+
+VENDING_BRACKETS = {
+    "prototype": (-207, 283, 79),
+    "asylum": (1145, 479, 148),
+    "sumpf": ROOM_BRACKETS["sumpf"],
+    "factory": (-306, -89, 30),
+}
+
+
+def room_stand(short: str, roguelite: bool) -> tuple[int, int, int]:
+    """Track the shifted bracket except at Verrückt, where Quick Revive blocks the lens."""
+    stand = ROOM_VIEWS[short][1]
+    if not roguelite or short == "asylum":
+        return stand
+    return tuple(a + b - c for a, b, c in zip(stand, VENDING_BRACKETS[short], ROOM_BRACKETS[short]))
+
+
+def film_room(ctx, short, *, roguelite=False):
+    model, _, yaw, peak = ROOM_VIEWS[short]
+    bracket = VENDING_BRACKETS[short] if roguelite else ROOM_BRACKETS[short]
+    stand = room_stand(short, roguelite)
+    common.stand_at(ctx, stand, yaw=yaw, pitch=4, tolerance=4)
+    wait_until_ms(ctx, game_ms(ctx) + 1000)
+    ctx.capture("room_wide")
+    fields = ctx.probe("station_motion")
+    ctx.require("installed", fields.get("fixture") == model, str(fields))
+    if short == "factory":
+        ctx.require("relief_probe", "cap" in fields and "relief_roll" in fields,
+                    "Missing cap or gauge telemetry. Check the deployed test build. " + str(fields))
+    wall = oracles.parse_vec(fields["bracket"])
+    ctx.check("wall_position", math.dist(wall, bracket) <= 2.0, str(wall))
+    eye = oracles.parse_vec(ctx.probe("players")["eye"])
+    dx, dy, dz = (b - a for a, b in zip(eye, wall))
+    yaw = round(math.degrees(math.atan2(dy, dx)))
+    pitch = round(math.degrees(math.atan2(-dz, math.hypot(dx, dy))))
+    ctx.send(f"face {yaw} {pitch}")
+    wait_until_ms(ctx, game_ms(ctx) + 800)
+    ctx.capture("fixture_rest")
+    lit = views.view_luma(ctx)
+    ctx.require("visible_fixture", lit >= views.MIN_LUMA, str(lit))
+    common.record(ctx, "fixture", {"model": model, "wall": wall, "eye": eye, "angles": (yaw, pitch)})
+
+    # The first accent follows init by 9 s. A slow intro can pass one or
+    # more cycles, so follow the actual start time reported by the mover.
+    start = int(fields["beat"])
+    target = start + 15000 if start else 23800
+    now = game_ms(ctx)
+    while target < now:
+        target += 17500
+    wait_until_ms(ctx, target)
+    samples = []
+    pressure = []
+    cap_lift = []
+    with motion(ctx, "fixture", 90, stop_on_exit=True):
+        initial = ctx.probe("station_motion")
+        beat = int(initial["beat"])
+        while True:
+            state = ctx.probe("station_motion")
+            elapsed = int(state["time"]) - int(state["beat"])
+            if int(state["beat"]) != beat:
+                roll = (int(state["fixture_roll"]) + 180) % 360 - 180
+                samples.append((elapsed, roll, int(state["fall"]) / 10.0))
+                if short == "factory":
+                    pressure.append((elapsed, (int(state["relief_roll"]) + 180) % 360 - 180))
+                    cap_lift.append((elapsed, int(state["cap"]) / 10.0))
+                if elapsed >= 3400:
+                    break
+            if int(state["time"]) - int(initial["time"]) >= 23000:
+                ctx.fail(f"No complete room accent within 23 game seconds: {state}")
+    common.record(ctx, "room_motion", samples)
+    frames = _room_motion.read_clip(ctx.evidence.frames_dir / "fixture.mp4")
+    changes = _room_motion.measure(short, frames)
+    common.record(ctx, "fixture_pixels", changes)
+    for name, passed in _room_motion.visible(short, changes).items():
+        ctx.check(name, passed, str(changes))
+    if short == "sumpf":
+        # Three distinct falls with a reset inside the outlet between them.
+        drops = []
+        falling = False
+        for _, _, distance in samples:
+            if distance > 0:
+                if not falling:
+                    drops.append(0)
+                drops[-1] = max(drops[-1], distance)
+            falling = distance > 0
+        ctx.check("three_drops", len(drops) == 3 and min(drops) >= 4.0, str(drops))
+        ctx.check("drop_returns", samples[-1][2] == 0, str(samples))
+    else:
+        ctx.check("turn", max(abs(row[1]) for row in samples) > peak, str(samples))
+        if short == "prototype":
+            # Unwrap the angles. A rocking blade can hit the same peak
+            # as a running fan without actually completing a revolution.
+            travel = sum((b[1] - a[1] + 180) % 360 - 180 for a, b in zip(samples, samples[1:]))
+            ctx.check("fan_two_turns", 675 <= travel < 810, str(travel))
+        else:
+            ctx.check("return_home", abs(samples[-1][1]) <= 1, str(samples))
+        if short == "factory":
+            ctx.check("wheel_overshoot", min(row[1] for row in samples) <= -4, str(samples))
+            common.record(ctx, "relief_degrees", pressure)
+            ctx.check("pressure_peaks", any(roll <= -96 and ms <= 1250 for ms, roll in pressure), str(pressure))
+            ctx.check("pressure_drops", any(roll >= 35 and 1350 <= ms <= 2050 for ms, roll in pressure), str(pressure))
+            ctx.check("pressure_resets", abs(pressure[-1][1] + 44) <= 1, str(pressure))
+            common.record(ctx, "relief_lift", cap_lift)
+            ctx.check("cap_opens", any(lift >= 4.0 and 1300 <= ms <= 1800 for ms, lift in cap_lift), str(cap_lift))
+            ctx.check("cap_closes", cap_lift[-1][1] == 0, str(cap_lift))
+        elif short == "asylum":
+            dim = [roll for ms, roll, _ in samples if 1200 <= ms <= 2050]
+            ctx.check("lamp_stays_dim", len(dim) >= 2 and min(dim) > 110, str(dim))
 
 
 def room_scenario(short):
@@ -133,26 +311,28 @@ def room_scenario(short):
     )
 
 
+def require_lit_room(ctx):
+    # Freezing AI during the stock intro can stall the fade on Shi No Numa.
+    ctx.refocus()
+    start = game_ms(ctx)
+    lit = views.wait_lit(ctx, views.DARK_INTRO_LIT_TIMEOUT_S)
+    intro = {"start_ms": start, "end_ms": game_ms(ctx), "luma": round(lit, 2)}
+    common.record(ctx, "intro", intro)
+    ctx.require("visible_playfield", lit >= views.MIN_LUMA, str(intro))
+
+
 def room_runner(short):
     def run_room(ctx):
         spots = _matrix.PLANS[short].stations
         with ctx.step("arrange"):
             common.arrange_solo(ctx, points=500, freeze=False)
             ctx.wait_event("BZ_EVENT", "ROUND_START", since=ctx.tail.map_cursor(), timeout_s=120.0)
-            # Freezing AI during the stock intro can stall the fade on Shi No Numa.
-            lit = views.wait_lit(ctx, views.DARK_INTRO_LIT_TIMEOUT_S)
-            ctx.require("visible_playfield", lit >= views.MIN_LUMA, str(lit))
+            require_lit_room(ctx)
             ctx.send("freeze_ai 1")
-            common.stand_at(ctx, spots["perks"], pitch=26)
-            # Aim for the next 17.5-second accent even when a long intro skips one.
-            target = 24300
-            now = game_ms(ctx)
-            while target < now:
-                target += 17500
-            wait_until_ms(ctx, target)
-            lit = views.view_luma(ctx)
-            ctx.require("visible_cabinet", lit >= views.MIN_LUMA, str(lit))
+        with ctx.step("room_view"):
+            film_room(ctx, short)
         film_idle(ctx, spots)
         with ctx.step("station_audio"):
             check_station_audio(ctx)
+            ctx.check("fx_headroom", not fx_limit_lines(ctx.tail.slice(ctx.tail.map_cursor())))
     return run_room

@@ -521,6 +521,8 @@ roguelite_on_pre_init()
 	{
 		models = pool;
 	}
+	PrecacheModel( "bz_vend_case" );
+	PrecacheModel( "bz_vend_carrier" );
 	for ( i = 0; i < models.size; i++ )
 	{
 		PrecacheModel( roguelite_machine_model( models[i] ) );
@@ -545,6 +547,10 @@ roguelite_on_init()
 	if ( roguelite_enabled() && IsDefined( level.gauntlet_rl_roll ) )
 	{
 		roguelite_spawn_rolled_machines();
+		if ( !roguelite_machines_powered() )
+		{
+			level thread roguelite_power_racks();
+		}
 	}
 	if ( GetDvarInt( "gauntlet_enabled" ) == 1 )
 	{
@@ -740,6 +746,110 @@ roguelite_norm_yaw( yaw )
 	return yaw;
 }
 
+roguelite_machine_part( model_name, origin, yaw )
+{
+	part = Spawn( "script_model", origin );
+	part.angles = ( 0, yaw, 0 );
+	part SetModel( model_name );
+	part SetContents( 0 );
+	part NotSolid();
+	level.gauntlet_rl_entities[level.gauntlet_rl_entities.size] = part;
+	return part;
+}
+
+// The right-hand glass is offset in the machine's facing frame, before the donor's yaw correction.
+roguelite_add_rack( place )
+{
+	fwd = AnglesToForward( ( 0, place.yaw, 0 ) );
+	across = ( 0 - fwd[1], fwd[0], 0 );
+	home = place.origin + fwd * 15.45 + across * 12.6 + ( 0, 0, 48.1 );
+	roguelite_machine_part( "bz_vend_case", home, place.yaw );
+	rack = roguelite_machine_part( "bz_vend_carrier", home, place.yaw );
+	rack.bz_rack_rest = roguelite_machine_part( "bz_vend_carrier", home, place.yaw );
+	rack.bz_rack_rest Hide();
+	rack.bz_home = home;
+	rack.bz_rack_yaw = place.yaw;
+	rack.bz_rack_pending = 0;
+	rack.bz_rack_busy = !roguelite_machines_powered();
+	if ( rack.bz_rack_busy )
+	{
+		rack.angles = ( 0, place.yaw + 180, 0 );
+	}
+	return rack;
+}
+
+// The switch can be thrown well after the Prep list and its HUD watcher have gone away.
+roguelite_power_racks()
+{
+	level endon( "end_game" );
+	level endon( "gauntlet_rl_racks_off" );
+	while ( !roguelite_machines_powered() )
+	{
+		wait( 0.25 );
+	}
+	for ( i = 0; i < level.gauntlet_rl_machines.size; i++ )
+	{
+		rack = level.gauntlet_rl_machines[i].rack;
+		if ( IsDefined( rack ) )
+		{
+			rack thread roguelite_feed_rack( true );
+		}
+	}
+}
+
+roguelite_vend( rack )
+{
+	if ( !IsDefined( rack ) )
+	{
+		return;
+	}
+	// A second customer can pay while the first tray is moving, or while power is coming up.
+	rack.bz_rack_pending++;
+	if ( !rack.bz_rack_busy )
+	{
+		rack.bz_rack_busy = true;
+		rack thread roguelite_feed_rack( false );
+	}
+}
+
+roguelite_feed_rack( opening )
+{
+	level endon( "end_game" );
+	level endon( "gauntlet_rl_racks_off" );
+	if ( opening )
+	{
+		yaw = self.bz_rack_yaw;
+		self RotateTo( ( 0, yaw + 45, 0 ), 0.70, 0.30, 0 );
+		self waittill( "rotatedone" );
+		self RotateTo( ( 0, yaw - 8, 0 ), 0.35, 0, 0.25 );
+		self waittill( "rotatedone" );
+		self RotateTo( ( 0, yaw, 0 ), 0.20, 0.05, 0.10 );
+		self waittill( "rotatedone" );
+	}
+	while ( self.bz_rack_pending > 0 )
+	{
+		// Lift off the catch, fall, then settle one pitch down. The hoods cover both ends
+		// of the exchange. The three trays behind the glass are identical in either pose.
+		self MoveTo( self.bz_home + ( 0, 0, 0.30 ), 0.15, 0.05, 0.05 );
+		self waittill( "movedone" );
+		self MoveTo( self.bz_home - ( 0, 0, 7.80 ), 0.65, 0.30, 0.10 );
+		self waittill( "movedone" );
+		PlaySoundAtPosition( "bz_station_clink", self.origin );
+		self MoveTo( self.bz_home - ( 0, 0, 7.60 ), 0.15, 0.05, 0.05 );
+		self waittill( "movedone" );
+		// WaW interpolates even a direct origin change. Hold the identical tray at
+		// rest for three server ticks so clients never see the drive running back.
+		self Hide();
+		self.bz_rack_rest Show();
+		self.origin = self.bz_home;
+		wait( 0.15 );
+		self.bz_rack_rest Hide();
+		self Show();
+		self.bz_rack_pending--;
+	}
+	self.bz_rack_busy = false;
+}
+
 roguelite_spawn_machine( map_name, perk_id, spot )
 {
 	place = roguelite_place_on_spot( spot, map_name );
@@ -749,11 +859,7 @@ roguelite_spawn_machine( map_name, perk_id, spot )
 	}
 
 	model_name = roguelite_machine_model( perk_id );
-	model = Spawn( "script_model", place.origin );
-	model.angles = ( 0, place.yaw + roguelite_model_yaw_offset(), 0 );
-	model SetModel( model_name );
-	model SetContents( 0 );
-	model NotSolid();
+	model = roguelite_machine_part( model_name, place.origin, place.yaw + roguelite_model_yaw_offset() );
 
 	machine = SpawnStruct();
 	machine.perk_id = perk_id;
@@ -763,8 +869,8 @@ roguelite_spawn_machine( map_name, perk_id, spot )
 	machine.origin = place.origin;
 	machine.yaw = place.yaw;
 	machine.model = model;
+	machine.rack = roguelite_add_rack( place );
 	level.gauntlet_rl_machines[level.gauntlet_rl_machines.size] = machine;
-	level.gauntlet_rl_entities[level.gauntlet_rl_entities.size] = model;
 
 	fields = [];
 	fields[0] = kv( "map", map_name );
@@ -1119,6 +1225,7 @@ roguelite_target_for_machine( machine )
 	target.display_name = machine.display_name;
 	target.machine_id = machine.spot_id;
 	target.stock_only_t2 = false;
+	target.rack = machine.rack;
 	return target;
 }
 
@@ -1342,12 +1449,13 @@ roguelite_try_buy( player, target, category )
 	player PlayLocalSound( "cha_ching" );
 	roguelite_refresh_score_hud( player );
 	weapon = player GetCurrentWeapon();
-	if ( roguelite_drink_start( player, category, target.perk_id, res, weapon ) )
+	if ( roguelite_drink_start( player, category, target.perk_id, res, weapon, target.rack ) )
 	{
 		// The perk applies when the bottle is finished (#394).
 		return true;
 	}
 	roguelite_apply_purchase( player, category, target.perk_id, res, weapon );
+	roguelite_vend( target.rack );
 	return true;
 }
 
@@ -1400,7 +1508,7 @@ roguelite_drink_bottle( perk_id )
 
 // Starts the drink for a paid buy (res.status "ok"). Returns false where there is no bottle, so the
 // caller applies the purchase at once as before. Also level.bz_perk_drink_fn for the Perk Station.
-roguelite_drink_start( player, category, perk_id, res, weapon )
+roguelite_drink_start( player, category, perk_id, res, weapon, rack )
 {
 	if ( !IsDefined( player ) || !IsDefined( res ) || ( category != "perk" && category != "perk_t2" && category != "apex" ) )
 	{
@@ -1422,6 +1530,7 @@ roguelite_drink_start( player, category, perk_id, res, weapon )
 	drink.res = res;
 	drink.weapon = weapon;
 	drink.bottle = bottle;
+	drink.rack = rack;
 	roguelite_drink_hold( player, category, id );
 	player.bz_drink = drink;
 	player thread roguelite_drink_think( drink );
@@ -1487,9 +1596,10 @@ roguelite_drink_think( drink )
 		// Stock Last Stand forgets the gun of a player downed mid-drink; a revive returns that gun.
 		self.lastActiveWeapon = gun;
 	}
-	roguelite_drink_settle( self, drink, drank );
-	// Last: ends this drink's raise and Stage Clear watchers.
-	self notify( "bz_drink_over" );
+	applied = roguelite_drink_settle( self, drink, drank );
+	// End the raise and Stage Clear watchers. A Station can now show
+	// its stroke without the bottle covering the mechanism.
+	self notify( "bz_drink_over", applied );
 }
 
 // Stock perk_give_bottle_begin: lock the hands, give the bottle and raise it. Returns the gun to go back
@@ -1616,7 +1726,7 @@ roguelite_drink_settle( player, drink, drank, result )
 {
 	if ( !IsDefined( player.bz_drink ) || player.bz_drink != drink )
 	{
-		return;
+		return false;
 	}
 	player.bz_drink = undefined;
 	cost = 0;
@@ -1631,6 +1741,7 @@ roguelite_drink_settle( player, drink, drank, result )
 		if ( !IsDefined( result ) )
 		{
 			result = "applied";
+			roguelite_vend( drink.rack );
 		}
 	}
 	else
@@ -1648,6 +1759,7 @@ roguelite_drink_settle( player, drink, drank, result )
 	fields[5] = kv( "cost", cost );
 	fields[6] = kv( "score", player.score );
 	emit( "PERK_DRINK", fields );
+	return result == "applied";
 }
 
 // ---------------------------------------------------------------------------
@@ -1846,4 +1958,5 @@ roguelite_cleanup()
 	level.gauntlet_rl_machines = [];
 	level.gauntlet_rl_stock = [];
 	level.gauntlet_rl_initialized = false;
+	level notify( "gauntlet_rl_racks_off" );
 }

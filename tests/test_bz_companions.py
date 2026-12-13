@@ -205,7 +205,9 @@ class TestCompanionGateAndHiring(unittest.TestCase):
                     # Character parts, the Sheet 10 pack on the upper spine, then the hired Rifle's world model
                     # in the right hand (#114, #115). Marines leave their webbing gear off for the pack.
                     attachments = comp.__dict__.get("attachments", [])
-                    self.assertEqual([a[0] for a in attachments], parts + ["bz_companion_rig", RIFLE_MODEL[map_name]])
+                    slot = comps.index(comp)
+                    rig = ("bz_companion_rig", "bz_companion_rig_cell", "bz_companion_rig_reel")[slot]
+                    self.assertEqual([a[0] for a in attachments], parts + [rig, RIFLE_MODEL[map_name]])
                     self.assertEqual(attachments[-2][1], "j_spine4")
                     self.assertEqual(attachments[-1][1], "tag_weapon_right")
                     if parts:
@@ -277,6 +279,24 @@ class TestCompanionAnimation(unittest.TestCase):
         self._tick(gsc, comp, "hold", 3200)
         self.assertAlmostEqual(comp.get_field("angles")[1], 0)
 
+    def test_crossing_the_hearing_radius_neither_snaps_nor_replays_an_order(self) -> None:
+        gsc, player, comp = self._comp()
+        comp.set_pos(0, 0, 0)
+        comp.set_angles(0, 0)
+        player.set_pos(0, 239, 0)
+        self._tick(gsc, comp, "hold", 0)
+        player.set_field("bz_order_at", 100)
+        for now, distance, expected in ((100, 239, 0), (800, 239, 30), (1150, 241, 15), (1500, 241, 0)):
+            player.set_pos(0, distance, 0)
+            self._tick(gsc, comp, "hold", now)
+            self.assertAlmostEqual(comp.get_field("angles")[1], expected, msg=f"tick {now}")
+        # Stepping into earshot halfway through a distant call cannot start at the apex.
+        player.set_field("bz_order_at", 1600)
+        self._tick(gsc, comp, "hold", 1600)
+        player.set_pos(0, 239, 0)
+        self._tick(gsc, comp, "hold", 2300)
+        self.assertAlmostEqual(comp.get_field("angles")[1], 0)
+
     def test_heading_wrap_preserves_scan_and_staging_cancels_it(self) -> None:
         gsc, _, comp = self._comp()
         comp.set_angles(0, 355)
@@ -288,6 +308,122 @@ class TestCompanionAnimation(unittest.TestCase):
         self.assertAlmostEqual(comp.get_field("angles")[1], 355)
         self._tick(gsc, comp, "staged", 6000)
         self.assertIs(comp.get_field("bz_watch_start"), UNDEFINED)
+
+    def test_idle_notices_nearby_owner_movement_and_fall_without_replaying_pose(self) -> None:
+        gsc, player, comp = self._comp()
+        comp.set_pos(0, 0, 0)
+        comp.set_angles(0, 0)
+        player.set_pos(0, -50, 0)
+        self._tick(gsc, comp, "hold", 0)
+        self._tick(gsc, comp, "hold", 100)
+        pose = list(comp.anim_log)
+        player.set_pos(0, -110, 0)
+        self._tick(gsc, comp, "hold", 200)
+        self._tick(gsc, comp, "hold", 1100)
+        self.assertAlmostEqual(comp.get_field("angles")[1], -20)
+        self._tick(gsc, comp, "hold", 2000)
+        self.assertAlmostEqual(comp.get_field("angles")[1], 0)
+        player.set_field("is_in_laststand", True)
+        self._tick(gsc, comp, "hold", 6000)
+        self._tick(gsc, comp, "hold", 6900)
+        self.assertAlmostEqual(comp.get_field("angles")[1], -35)
+        self.assertEqual(comp.anim_log, pose)
+        self._tick(gsc, comp, "move", 7000)
+        self.assertIs(comp.get_field("bz_watch_start"), UNDEFINED)
+
+    def test_owner_notice_ignores_distant_movement_and_tracking_takes_priority(self) -> None:
+        gsc, player, comp = self._comp()
+        comp.set_pos(0, 0, 0)
+        player.set_pos(0, 300, 0)
+        self._tick(gsc, comp, "hold", 0)
+        self._tick(gsc, comp, "hold", 100)
+        player.set_pos(0, 400, 0)
+        self._tick(gsc, comp, "hold", 200)
+        self.assertIs(comp.get_field("bz_notice_at"), UNDEFINED)
+        player.set_pos(0, 100, 0)
+        self._tick(gsc, comp, "hold", 300)
+        comp.set_field("bz_target", _zombie("Walker", 50, 0))
+        comp.set_angles(0, 90)
+        self._tick(gsc, comp, "hold", 1000)
+        self.assertEqual(comp.get_field("angles")[1], 90)
+        self.assertIs(comp.get_field("bz_watch_start"), UNDEFINED)
+
+    def test_slot_notices_stagger_and_a_fall_interrupts_the_cooldown(self) -> None:
+        _, gsc, (player,) = _setup()
+        for _ in range(3):
+            _hire(gsc, player)
+        squad = _companions(gsc)
+        player.set_pos(0, 50, 0)
+        for comp in squad:
+            comp.set_pos(0, 0, 0)
+            comp.set_angles(0, 0)
+            self._tick(gsc, comp, "hold", 0)
+            self._tick(gsc, comp, "hold", 50)
+        player.set_pos(0, 103, 0)
+        for slot, comp in enumerate(squad):
+            self._tick(gsc, comp, "hold", 100)
+            start = 100 + slot * 150
+            self.assertEqual(comp.get_field("bz_notice_at"), start)
+            self._tick(gsc, comp, "hold", start + 900)
+            self.assertAlmostEqual(comp.get_field("angles")[1], 20 + slot * 5)
+            self._tick(gsc, comp, "hold", start + 1800)
+        player.set_pos(0, 170, 0)
+        for comp in squad:
+            self._tick(gsc, comp, "hold", 2250)
+            self.assertIs(comp.get_field("bz_notice_at"), UNDEFINED)
+        player.set_field("revivetrigger", True)
+        for slot, comp in enumerate(squad):
+            self._tick(gsc, comp, "hold", 2300)
+            self._tick(gsc, comp, "hold", 3200 + slot * 150)
+            self.assertAlmostEqual(comp.get_field("angles")[1], 35)
+
+    def test_idle_soldier_notices_an_owner_downed_during_an_order(self) -> None:
+        for flag in ("revivetrigger", "is_in_laststand", "in_last_stand"):
+            with self.subTest(flag=flag):
+                gsc, owner, comp = self._comp()
+                comp.set_pos(0, 0, 0)
+                comp.set_angles(0, 0)
+                owner.set_pos(0, 90, 0)
+                self._tick(gsc, comp, "hold", 0)
+                owner.set_field("bz_order_at", 100)
+                self._tick(gsc, comp, "hold", 100)
+                owner.set_field(flag, True)
+                self._tick(gsc, comp, "hold", 800)
+                self.assertAlmostEqual(comp.get_field("angles")[1], 30)
+                self._tick(gsc, comp, "hold", 1500)
+                self._tick(gsc, comp, "hold", 2400)
+                self.assertAlmostEqual(comp.get_field("angles")[1], 35)
+                self._tick(gsc, comp, "hold", 3300)
+                self._tick(gsc, comp, "hold", 3400)
+                self.assertIs(comp.get_field("bz_notice_at"), UNDEFINED)
+                owner.set_field(flag, UNDEFINED)
+                self._tick(gsc, comp, "hold", 3500)
+                self.assertFalse(comp.get_field("bz_notice_down"))
+                # Going down again is a fresh signal, even inside the normal cooldown.
+                owner.set_field(flag, True)
+                self._tick(gsc, comp, "hold", 3600)
+                self.assertEqual(comp.get_field("bz_notice_at"), 3600)
+
+    def test_glances_follow_near_axis_across_north_and_yield_to_orders(self) -> None:
+        gsc, player, comp = self._comp()
+        comp.set_pos(0, 0, 0)
+        comp.set_angles(0, 355)
+        player.set_pos(50, 0, 0)
+        for now in (0, 50):
+            self._tick(gsc, comp, "hold", now)
+        player.set_pos(190, 0, 0)
+        self._tick(gsc, comp, "hold", 100)
+        self._tick(gsc, comp, "hold", 1000)
+        self.assertAlmostEqual(comp.get_field("angles")[1], 360)
+        player.set_field("bz_order_at", 1000)
+        player.set_pos(0, -140, 0)
+        self._tick(gsc, comp, "hold", 1000)
+        self.assertAlmostEqual(comp.get_field("angles")[1], 360)
+        self._tick(gsc, comp, "hold", 1700)
+        self.assertAlmostEqual(comp.get_field("angles")[1], 325)
+        self._tick(gsc, comp, "hold", 2400)
+        self.assertAlmostEqual(comp.get_field("angles")[1], 355)
+        self.assertIs(comp.get_field("bz_notice_at"), UNDEFINED)
 
     def test_no_idle_scan_while_tracking(self) -> None:
         gsc, _, comp = self._comp()
@@ -1032,9 +1168,9 @@ class TestCompanionWaw17Compliance(unittest.TestCase):
             ["misc/fx_exp_raygun_impact", "weapon/muzzleflashes/fx_raygun_world"],
         )
         self.assertEqual(code.count("LoadFX"), 2)
-        # The only model the module precaches is its own pack; the bodies are the maps' stock characters.
+        # Only the three pack variants are precached here; the bodies are the maps' stock characters.
         self.assertEqual(code.count("PrecacheModel"), 1)
-        self.assertIn("PrecacheModel( bz_companions_rig_model() );", code)
+        self.assertIn("PrecacheModel( bz_companions_rig_model( i ) );", code)
 
     def test_animtree_and_xanims_are_packaged_in_mod_ff(self) -> None:
         import re

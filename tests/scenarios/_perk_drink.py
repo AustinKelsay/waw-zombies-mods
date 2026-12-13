@@ -20,11 +20,54 @@ import _common as common
 import _matrix
 import _roguelite as rl
 import _stock_tier2 as stock_tier2
+from art_capture import motion
 from waw_harness.scenarios import Scenario
 
 FUNDS = 20000
 STAMINUP_COST = 2000
 WONDER_WEAPON = "ray_gun"
+
+
+def stroke_checks(rows):
+    """A complete stroke behind the bottle must fail even if its travel was correct."""
+    held = [r for r in rows if r[1]]
+    clear = [r for r in rows if not r[1]]
+    return {
+        "lamp_on_during_drink": any(r[2] >= 85 and r[5] == 35 for r in held),
+        "still_while_drinking": bool(held) and all(r[3] < 0.1 and r[4] < 0.1 for r in held),
+        "raised_after_drink": any(r[3] >= 10.8 and r[4] >= 16 and r[5] == 35 for r in clear),
+        "returned_after_drink": bool(clear) and clear[-1][3] < 0.1 and clear[-1][4] < 0.1 and clear[-1][5] == 100,
+    }
+
+
+def watch_stroke(ctx):
+    rows = []
+    mid_drink = opened = False
+    clear_ms = None
+    deadline = time.monotonic() + 55
+    while time.monotonic() < deadline:
+        p = ctx.probe("station_motion")
+        now = int(p["time"])
+        drinking = p["drinking"] == "1"
+        lamp = (int(p["perks_lamp"]) + 180) % 360 - 180
+        rows.append((now, drinking, lamp, int(p["sleeves"]) / 10, float(p["perks_travel"]), int(p.get("hint_alpha", 0))))
+        if drinking:
+            # The hands can still be empty 800 ms into the stock raise.
+            if not mid_drink and now - rows[0][0] >= 1800:
+                ctx.capture("staminup_station_drink")
+                mid_drink = True
+            continue
+        if clear_ms is None:
+            clear_ms = now
+        if now - clear_ms >= 2900:
+            break
+        if not opened and now - clear_ms >= 800:
+            ctx.capture("staminup_station_open")
+            opened = True
+    common.record(ctx, "bottle_stroke", rows)
+    ctx.require("bottle_sequence_complete", mid_drink and opened and clear_ms is not None and rows[-1][0] - clear_ms >= 2900)
+    for name, passed in stroke_checks(rows).items():
+        ctx.check(name, passed, str(rows))
 
 
 def scenario(short: str) -> Scenario:
@@ -57,14 +100,19 @@ def run(ctx, short: str) -> None:
             before = ctx.probe("weapons")
         common.record(ctx, "before", before)
         ctx.require("wonder_weapon_in_hand", before.get("current") == WONDER_WEAPON, str(before))
+        common.open_station(ctx, "perks", spots=plan.stations, pitch=8)
         since = ctx.tail.cursor()
-        score = common.buy_from_station(ctx, "perks", "btn_perk_staminup", "staminup", cost=STAMINUP_COST,
-                                        score_before=FUNDS, spots=plan.stations)
+        with motion(ctx, "bottle_stroke", 65, stop_on_exit=True):
+            event = common.click_item(ctx, "perks", "btn_perk_staminup", "staminup", spots=plan.stations, follow_drink=False)
+            ctx.require("paid_for_perk", event.fields.get("status") == "ok", event.raw)
+            watch_stroke(ctx)
+        score = common.expect_purchase(ctx, event, status="ok", cost=STAMINUP_COST, score_before=FUNDS)
         ctx.tail.poll()
         closed = ctx.tail.first_since(since, "BZ_EVENT", "STATION_CLOSE", reason="drink")
         ctx.require("station_closed_for_the_drink", closed is not None, "no STATION_CLOSE|reason=drink")
         drink = ctx.tail.first_since(since, "GAUNTLET_EVENT", "PERK_DRINK", perk="staminup")
         common.record(ctx, "station_drink", dict(drink.fields) if drink else {})
+        ctx.require("staminup_drink_applied", drink is not None and drink.fields.get("result") == "applied")
         ctx.require("station_drank_doubletap", drink is not None and drink.fields.get("bottle") == "zombie_perk_bottle_doubletap",
                     drink.raw if drink else "-")
         perks = ctx.probe("perks")

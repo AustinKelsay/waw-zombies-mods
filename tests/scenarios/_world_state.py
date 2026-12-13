@@ -219,16 +219,19 @@ def open_blocker(ctx, target: Target, label: str) -> None:
     ctx.require(f"{label}_opened", not is_closed(keys, target_key(target)), str(sorted(keys)))
 
 
-def flip_power(ctx, plan: Plan) -> None:
+def flip_power(ctx, plan: Plan, *, trace: tuple[str, int] | None = None):
     before = score(ctx)
     powered = lambda: ctx.probe("world").get(plan.power_probe) == "1"  # noqa: E731
     for stand in stands_around(plan.power_switch, plan.power_stands):
+        # A map may need a second stand. Keep the recording of the press that worked.
+        reply = ctx.start_trace(*trace) if trace else None
         if hold_use(ctx, stand, "power", powered):
             break
     else:
         raise ScenarioFailure(f"no stand around {plan.power_switch} flipped the power switch")
     time.sleep(2.5)  # electric doors
     ctx.require("power_zero_debit", score(ctx) == before, f"{before} -> {score(ctx)}")
+    return reply
 
 
 def require_power(ctx, plan: Plan, world: dict[str, str], want: str) -> None:

@@ -66,7 +66,7 @@ COMBAT_COMMAND = "probe combat_sample"
 # is refused everywhere else; the observer and the pilot never reach it.
 AID_COMMAND = "invuln 1"
 AID_OWNER = "aid"
-TRACE_KINDS = ("weapon", "origin", "spine", "melee", "titan")
+TRACE_KINDS = ("weapon", "origin", "spine", "melee", "titan", "vend")
 MAX_TRACE_TICKS = 80
 
 

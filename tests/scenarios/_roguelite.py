@@ -26,6 +26,7 @@ import time
 import _common as common
 import _matrix
 import _world_state as world
+import living_stations
 from _station_placement import capture_placement, photo_views
 from waw_harness.scenarios import Scenario
 
@@ -66,7 +67,7 @@ def scenario(kind: str, short: str, *extra: tuple[str, str], tiers: tuple[str, .
         dvars=roguelite_dvars(short, *extra),
         launch_cmd="+map",
         fresh_boot=True,
-        timeout_s=300.0,
+        timeout_s=540.0 if kind == "spot_survey" or short == "sumpf" else 300.0,
         render_timeout_s=150.0 if kind == "spot_survey" and short != "sumpf" else (0.0 if short == "sumpf" else None),
     )
 
@@ -114,6 +115,14 @@ def require_no_perk_station(ctx, short: str) -> None:
     ctx.require("other_stations_spawned", spawns == OTHER_STATIONS[short], f"expected {OTHER_STATIONS[short]}, got {spawns}")
 
 
+def require_wall_only(ctx, short: str) -> None:
+    motion = ctx.probe("station_motion")
+    common.record(ctx, "moving_parts", motion)
+    ctx.require("room_hardware", motion.get("fixture") == living_stations.ROOM_VIEWS[short][0], str(motion))
+    cabinet = {"perks_lamp", "perks_roll", "perks_travel", "sleeves", "dust", "far_dust"}
+    ctx.require("no_orphaned_parts", cabinet.isdisjoint(motion), str(motion))
+
+
 def require_roll(ctx, short: str, roll: dict[str, str], spawned: list[dict[str, str]]) -> list[str]:
     perks = roll.get("perks", "").split(",")
     ctx.require("three_perks", len(perks) == 3 and len(set(perks)) == 3, roll.get("perks", ""))
@@ -125,6 +134,32 @@ def require_roll(ctx, short: str, roll: dict[str, str], spawned: list[dict[str, 
     ctx.require("distinct_zones", len({m["zone"] for m in spawned}) == 3, str([m["zone"] for m in spawned]))
     ctx.require("models", all(m["model"] in (f"bz_vending_{m['perk']}", "bz_vending_generic") for m in spawned), str(spawned))
     return perks
+
+
+def rack_pose_ok(row: str, action: str) -> bool:
+    """Check first/last facing, intermediate poses, stroke and return to the fixed bracket."""
+    try:
+        start, end, turns, peak, moving, travel = map(int, row.split(","))
+    except ValueError:
+        return False
+    if action == "off":
+        return min(start, end) >= 199 and turns == peak == 0
+    if action == "open":
+        return start >= 199 and end <= 1 and turns >= 5 and peak == 0
+    if max(start, end) > 1 or turns or travel:
+        return False
+    if action == "vend":
+        # One pitch of 7.6 units plus a 0.2-unit overshoot, in tenths of a unit.
+        return 75 <= peak <= 79 and 6 <= moving <= 18
+    return action == "ready" and peak == 0
+
+
+def require_racks(ctx, trace, machines, action: str, *, customer: str = "") -> None:
+    poses = ctx.wait_trace(trace)
+    for machine in machines:
+        spot = machine["spot"]
+        expected = "ready" if customer and customer != spot else action
+        ctx.require(f"{spot}_{expected}", rack_pose_ok(poses.get(spot, ""), expected), str(poses))
 
 
 def refuse_before_power(ctx, machine: dict[str, str]) -> None:
@@ -162,7 +197,7 @@ def wait_current(ctx, gun: str, timeout_s: float = 4.0) -> dict[str, str]:
     return weapons
 
 
-def follow_drink(ctx, short: str, perk: str, since: int, gun: str, label: str) -> None:
+def follow_drink(ctx, short: str, perk: str, since: int, gun: str, label: str, *, watch_rack: bool = False):
     """On a bottle map, the drink plays (frame), applies the perk and returns the held gun; on Nacht, none."""
     if short not in DRINK_MAPS:
         time.sleep(0.5)
@@ -171,6 +206,7 @@ def follow_drink(ctx, short: str, perk: str, since: int, gun: str, label: str) -
         ctx.require(f"{label}_no_bottle", not any("perk_bottle" in w for w in ctx.probe("weapons").get("weapons", "").split(",")), "")
         return
     time.sleep(1.0)  # past the held gun's drop, inside the bottle's raise (2.1-2.8 s): the drink
+    trace = ctx.start_trace("vend", 80) if watch_rack else None
     # Probe both before the (slow) frame capture, while the bottle is still up.
     weapons = ctx.probe("weapons")
     perks = ctx.probe("perks")
@@ -186,16 +222,26 @@ def follow_drink(ctx, short: str, perk: str, since: int, gun: str, label: str) -
     ctx.require(f"{label}_gun_restored", after.get("current") == gun, f"{gun} -> {after}")
     ctx.require(f"{label}_bottle_gone", "perk_bottle" not in after.get("weapons", ""), str(after))
     ctx.capture(f"{label}_after_drink")
+    return trace
 
 
-def buy_tiers(ctx, machine: dict[str, str]) -> None:
+def buy_tiers(ctx, machine: dict[str, str], *, racks=()) -> None:
     perk = machine["perk"]
     short = machine.get("map", "").removeprefix("nazi_zombie_")
     score = int(ctx.probe("hud")["score"])
     gun = held_gun(ctx)
-    since = ctx.tail.cursor()
-    first = use_machine(ctx, machine)
-    follow_drink(ctx, short, perk, since, gun, "tier1")
+
+    def buy(label: str):
+        # Nacht delivers immediately. Elsewhere the stroke waits until the hand is empty.
+        since = ctx.tail.cursor()
+        early = ctx.start_trace("vend", 50) if racks and short not in DRINK_MAPS else None
+        purchase = use_machine(ctx, machine)
+        late = follow_drink(ctx, short, perk, since, gun, label, watch_rack=bool(racks))
+        if racks:
+            require_racks(ctx, early or late, racks, "vend", customer=machine["spot"])
+        return purchase
+
+    first = buy("tier1")
     ctx.capture(f"{perk}_after_tier1")
     ctx.require("tier1_ok", (first.fields.get("category"), first.fields.get("status")) == ("perk", "ok"), first.raw)
     price = STANDARD_PRICE[perk]
@@ -205,9 +251,7 @@ def buy_tiers(ctx, machine: dict[str, str]) -> None:
     perks = ctx.probe("perks")
     ctx.require("tier1_owned", perk in perks.get("t1", "").split(","), str(perks))
     time.sleep(0.6)
-    since = ctx.tail.cursor()
-    second = use_machine(ctx, machine)
-    follow_drink(ctx, short, perk, since, gun, "tier2")
+    second = buy("tier2")
     ctx.require("tier2_ok", (second.fields.get("category"), second.fields.get("status")) == ("perk_t2", "ok"), second.raw)
     ctx.require("tier2_price", second.fields.get("cost") == str(2 * price), second.raw)
     perks = ctx.probe("perks")
@@ -216,15 +260,26 @@ def buy_tiers(ctx, machine: dict[str, str]) -> None:
     ctx.capture(f"{perk}_after_tier2")
 
 
+def arrange_room(ctx) -> None:
+    # Watch the fade in the empty hut. Waiting out Prep first can leave the
+    # camera looking into a crowd on Shi No Numa, even with invulnerability.
+    common.arrange_solo(ctx, points=FUNDS, freeze=False)
+    cursor = ctx.tail.map_cursor()
+    living_stations.require_lit_room(ctx)
+    ctx.wait_event("BZ_EVENT", "ROUND_START", since=cursor, timeout_s=180.0)
+    ctx.send("freeze_ai 1")
+
+
 def run_machines(ctx, short: str) -> None:
     plan = _matrix.PLANS[short]
     with ctx.step("arrange_roguelite_stage"):
         stage = ctx.wait_event("GAUNTLET_EVENT", "STAGE_INIT", since=0, timeout_s=30.0, map=plan.map_name)
         common.record(ctx, "stage_init", dict(stage.fields))
         roll, spawned = machines(ctx, plan.map_name)
-        common.arrange_solo(ctx, points=FUNDS)
+        arrange_room(ctx)
     with ctx.step("assert_no_perk_station_and_three_machines"):
         require_no_perk_station(ctx, short)
+        require_wall_only(ctx, short)
         require_roll(ctx, short, roll, spawned)
         ctx.capture("roguelite_hud")
     with ctx.step("photograph_machines"):
@@ -234,10 +289,14 @@ def run_machines(ctx, short: str) -> None:
         standard = [m for m in spawned if m["perk"] in STANDARD_PRICE]
         ctx.require("a_standard_perk_machine", bool(standard), str(spawned))
         if short in POWERED_MAPS:
+            refused = ctx.start_trace("vend", 50)
             refuse_before_power(ctx, standard[0])
-            world.flip_power(ctx, world.PLANS[short])
-        buy_tiers(ctx, standard[0])
+            require_racks(ctx, refused, spawned, "off")
+            turning = world.flip_power(ctx, world.PLANS[short], trace=("vend", 80))
+            require_racks(ctx, turning, spawned, "open")
+        buy_tiers(ctx, standard[0], racks=spawned)
     with ctx.step("no_script_errors"):
+        living_stations.check_station_audio(ctx)
         errors = ctx.tail.fatal_errors(0)
         ctx.require("no_script_errors", not errors, "; ".join(errors[:3]))
 
@@ -247,13 +306,17 @@ def run_survey(ctx, short: str) -> None:
     with ctx.step("arrange_survey"):
         ctx.wait_event("GAUNTLET_EVENT", "STAGE_INIT", since=0, timeout_s=30.0, map=plan.map_name)
         roll, spawned = machines(ctx, plan.map_name)
-        common.arrange_solo(ctx, points=FUNDS)
+        arrange_room(ctx)
         rejected = [dict(e.fields) for e in ctx.tail.events_since(0, "GAUNTLET_EVENT", "ROGUELITE_SPOT_REJECTED")]
         common.record(ctx, "rejected", rejected)
+    with ctx.step("room_with_all_machines"):
+        # Occupy even the optional bay beside the fitting. An obstructed
+        # fan, lamp, downpipe or gauge must fail the same camera check.
+        require_no_perk_station(ctx, short)
+        require_wall_only(ctx, short)
+        living_stations.film_room(ctx, short, roguelite=True)
+        living_stations.check_station_audio(ctx)
     with ctx.step("photograph_every_spot"):
-        if short == "sumpf":
-            # Stock intro fade is slower than the HUD; don't capture black first frames.
-            time.sleep(50)
         for m in spawned:
             x, y, z, yaw = (int(m[axis]) for axis in ("x", "y", "z", "yaw"))
             scan = ctx.send(f"wallscan {x} {y} {z}").probe_fields()

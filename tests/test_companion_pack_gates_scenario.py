@@ -48,6 +48,15 @@ class FakeCtx:
 
 
 @mock.patch.object(gates.time, "sleep", lambda _s: None)
+class TestPackStage(unittest.TestCase):
+    def test_sumpf_hires_at_the_full_price_during_extended_prep(self):
+        dvars = dict(gates.scenario("sumpf").dvars)
+        self.assertEqual(dvars["gauntlet_test_directive"], "none")
+        self.assertEqual(dvars["gauntlet_test_prep_duration"], "420")
+        for name in ("prototype", "asylum", "factory"):
+            self.assertNotIn("gauntlet_test_directive", dict(gates.scenario(name).dvars))
+
+
 class TestFaceSquad(unittest.TestCase):
     def test_returns_once_every_listed_slot_faces_away(self) -> None:
         facing_camera = {"c0": _row(90), "c1": _row(270), "c2": _row(270)}

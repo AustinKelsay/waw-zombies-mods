@@ -303,7 +303,10 @@ bz_companions_ensure_level_tables()
 
 bz_companions_on_pre_init()
 {
-	PrecacheModel( bz_companions_rig_model() );
+	for ( i = 0; i < 3; i++ )
+	{
+		PrecacheModel( bz_companions_rig_model( i ) );
+	}
 	// The Wonder tier's Ray Gun effects (#390), keyed by the tier spec's flash_fx and impact_fx paths. The
 	// stock ray_gun weapon file names both, so every Stock Map's own zone loads them and these take no FX slot.
 	level.bz_companion_fx = [];
@@ -321,8 +324,16 @@ bz_companions_play_fx( path, origin, forward )
 }
 
 // The Sheet 10 field-relay pack every Companion wears on j_spine4 (ADR-0007).
-bz_companions_rig_model()
+bz_companions_rig_model( slot )
 {
+	if ( slot == 1 )
+	{
+		return "bz_companion_rig_cell";
+	}
+	if ( slot == 2 )
+	{
+		return "bz_companion_rig_reel";
+	}
 	return "bz_companion_rig";
 }
 
@@ -884,7 +895,7 @@ bz_companions_spawn( owner, tier, id )
 	}
 	// The field-relay pack sits where the Marine webbing pack would (that gear is left off), before the hand
 	// weapon, which clears contents last.
-	comp Attach( bz_companions_rig_model(), "j_spine4" );
+	comp Attach( bz_companions_rig_model( slot ), "j_spine4" );
 	// Last attachment: the tier's world model in the right hand, then contents are cleared.
 	bz_companions_set_tier( comp, tier );
 	bz_companions_swap_weapon_model( comp );
@@ -2658,6 +2669,140 @@ bz_companions_set_anim_state( comp, state, shot, torso )
 	}
 }
 
+// A turn starts where the last glance left off. Clamp its apex relative
+// to the planted stance, even when an order interrupts a shoulder check.
+bz_companions_set_glance( comp, owner, limit )
+{
+	comp.bz_glance_from = comp.bz_watch_last;
+	comp.bz_glance_to = comp.bz_watch_home;
+	delta = owner.origin - comp.origin;
+	if ( delta[0] * delta[0] + delta[1] * delta[1] < 1 )
+	{
+		return;
+	}
+	heading = VectorToAngles( ( delta[0], delta[1], 0 ) );
+	turn = heading[1] - comp.bz_watch_home;
+	if ( turn > 180 )
+	{
+		turn -= 360;
+	}
+	else if ( turn < -180 )
+	{
+		turn += 360;
+	}
+	if ( turn > limit )
+	{
+		turn = limit;
+	}
+	else if ( turn < 0 - limit )
+	{
+		turn = 0 - limit;
+	}
+	comp.bz_glance_to += turn;
+}
+
+bz_companions_play_glance( comp, age, duration )
+{
+	if ( age < 0 )
+	{
+		return;
+	}
+	from_yaw = comp.bz_glance_from;
+	if ( age * 2 >= duration )
+	{
+		from_yaw = comp.bz_watch_home;
+	}
+	weight = 0.5 - 0.5 * Cos( 360.0 * age / duration );
+	comp.bz_watch_last = from_yaw + ( comp.bz_glance_to - from_yaw ) * weight;
+	comp.angles = ( 0, comp.bz_watch_last, 0 );
+}
+
+// A spoken order takes precedence over a passing glance. Keep the
+// movement reference current during an order so the same step isn't
+// noticed again when the acknowledgement ends.
+bz_companions_notice_owner( comp, now_ms )
+{
+	owner = comp.bz_owner;
+	if ( !IsDefined( owner ) || !IsDefined( owner.origin ) )
+	{
+		return false;
+	}
+	down = bz_companions_is_player_downed( owner );
+	// Check earshot once. Crossing the boundary mid-turn must neither cut
+	// the return short nor start a missed call halfway through its arc.
+	if ( IsDefined( owner.bz_order_at ) && owner.bz_order_at >= comp.bz_watch_start &&
+		( !IsDefined( comp.bz_order_seen ) || comp.bz_order_seen != owner.bz_order_at ) )
+	{
+		comp.bz_order_seen = owner.bz_order_at;
+		if ( Distance( owner.origin, comp.origin ) <= 240 )
+		{
+			comp.bz_notice_at = undefined;
+			comp.bz_ack_at = owner.bz_order_at;
+			comp.bz_watch_start = owner.bz_order_at;
+			bz_companions_set_glance( comp, owner, 30 );
+		}
+	}
+	if ( IsDefined( comp.bz_ack_at ) )
+	{
+		age = now_ms - comp.bz_ack_at - comp.bz_slot * 100;
+		if ( age < 1400 )
+		{
+			comp.bz_notice_owner_pos = owner.origin;
+			// Finish acknowledging the order first. Preserve a new fall for
+			// the next glance, unless the owner is already back on their feet.
+			if ( !down )
+			{
+				comp.bz_notice_down = false;
+			}
+			bz_companions_play_glance( comp, age, 1400 );
+			return true;
+		}
+		comp.bz_ack_at = undefined;
+		comp.bz_watch_last = comp.bz_watch_home;
+		comp.angles = ( 0, comp.bz_watch_home, 0 );
+	}
+	if ( !IsDefined( comp.bz_notice_owner_pos ) )
+	{
+		comp.bz_notice_owner_pos = owner.origin;
+		comp.bz_notice_down = down;
+	}
+	// At 48 units the owner has passed one crumb but is still short
+	// of the first soldier's two-crumb follow distance.
+	fell = down && !comp.bz_notice_down;
+	comp.bz_notice_down = down;
+	if ( fell || Distance( owner.origin, comp.bz_notice_owner_pos ) >= 48 )
+	{
+		comp.bz_notice_owner_pos = owner.origin;
+		if ( Distance( owner.origin, comp.origin ) <= 240 &&
+			( fell || !IsDefined( comp.bz_notice_next ) || now_ms >= comp.bz_notice_next ) )
+		{
+			comp.bz_notice_at = now_ms + comp.bz_slot * 150;
+			comp.bz_notice_next = now_ms + 5000;
+			limit = 20 + comp.bz_slot * 5;
+			if ( fell )
+			{
+				limit = 35;
+			}
+			bz_companions_set_glance( comp, owner, limit );
+		}
+	}
+	if ( !IsDefined( comp.bz_notice_at ) )
+	{
+		return false;
+	}
+	age = now_ms - comp.bz_notice_at;
+	if ( age < 1800 )
+	{
+		bz_companions_play_glance( comp, age, 1800 );
+		return true;
+	}
+	comp.bz_notice_at = undefined;
+	comp.bz_watch_start = now_ms;
+	comp.bz_watch_last = comp.bz_watch_home;
+	comp.angles = ( 0, comp.bz_watch_home, 0 );
+	return false;
+}
+
 // Keep the stock full-body breathing and weight shift playing continuously.
 // A short eased glance alternates shoulders, followed by a longer still
 // interval. Give up the heading immediately when something else turns us.
@@ -2674,47 +2819,21 @@ bz_companions_idle_watch( comp, now_ms )
 	{
 		comp.bz_watch_start = now_ms;
 		comp.bz_ack_at = undefined;
+		comp.bz_notice_at = undefined;
+		comp.bz_notice_owner_pos = undefined;
+		comp.bz_notice_down = false;
+		if ( IsDefined( comp.bz_owner ) && IsDefined( comp.bz_owner.origin ) )
+		{
+			comp.bz_notice_owner_pos = comp.bz_owner.origin;
+			comp.bz_notice_down = bz_companions_is_player_downed( comp.bz_owner );
+		}
 		comp.bz_watch_home = comp.angles[1];
 		comp.bz_watch_last = comp.angles[1];
 		return;
 	}
-	// A nearby spoken order briefly draws an idle soldier toward the owner.
-	// Aim, movement and staging still take priority over this gesture.
-	owner = comp.bz_owner;
-	if ( IsDefined( owner ) && IsDefined( owner.bz_order_at ) && owner.bz_order_at >= comp.bz_watch_start )
+	if ( bz_companions_notice_owner( comp, now_ms ) )
 	{
-		age = now_ms - owner.bz_order_at - comp.bz_slot * 100;
-		if ( age >= 0 && age < 1400 && Distance( owner.origin, comp.origin ) <= 240 )
-		{
-			if ( !IsDefined( comp.bz_ack_at ) || comp.bz_ack_at != owner.bz_order_at )
-			{
-				comp.bz_ack_at = owner.bz_order_at;
-				comp.bz_ack_home = comp.bz_watch_last;
-				comp.bz_watch_start = owner.bz_order_at;
-				to_owner = owner.origin - comp.origin;
-				left = AnglesToForward( ( 0, comp.bz_ack_home + 90, 0 ) );
-				side = left[0] * to_owner[0] + left[1] * to_owner[1];
-				if ( side > 30 )
-				{
-					side = 30;
-				}
-				else if ( side < -30 )
-				{
-					side = -30;
-				}
-				comp.bz_ack_turn = side;
-			}
-			base = comp.bz_ack_home + ( comp.bz_watch_home - comp.bz_ack_home ) * age / 1400.0;
-			comp.bz_watch_last = base + comp.bz_ack_turn * ( 0.5 - 0.5 * Cos( 360.0 * age / 1400 ) );
-			comp.angles = ( 0, comp.bz_watch_last, 0 );
-			return;
-		}
-	}
-	if ( IsDefined( comp.bz_ack_at ) )
-	{
-		comp.bz_ack_at = undefined;
-		comp.bz_watch_last = comp.bz_watch_home;
-		comp.angles = ( 0, comp.bz_watch_home, 0 );
+		return;
 	}
 	elapsed = now_ms - comp.bz_watch_start - 2400 - comp.bz_slot * 550;
 	if ( elapsed < 0 )

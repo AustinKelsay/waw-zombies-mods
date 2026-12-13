@@ -43,7 +43,7 @@ BZ_STATIONS_MOD = "maps\\_bz_stations"
 BZ_STATIONS_PATH = MOD_ROOT / "maps" / "_bz_stations.gsc"
 BZ_HOOKS_PATH = MOD_ROOT / "maps" / "_bz_hooks.gsc"
 
-from tests.placement_clearance import assert_barricade_clearance  # noqa: E402
+from tests.placement_clearance import VENDING_HALF_EXTENTS, assert_barricade_clearance, edge_distance  # noqa: E402
 
 STOCK_MAPS = (
     "nazi_zombie_factory",
@@ -53,10 +53,10 @@ STOCK_MAPS = (
 )
 EXPECTED_STATION_IDS = ("perks", "class", "arsenal", "pap")
 STATION_PARTS = {
-    "perks": ("needle", "slide", "pilot", "dust", "dust_far", "sill"),
-    "class": ("needle", "slide", "pilot", "sill"),
-    "arsenal": ("crank", "pilot", "sill"),
-    "pap": ("lower_roller", "upper_roller", "slide", "pilot", "sill"),
+    "perks": ("needle", "slide", "pilot", "dust", "dust_far", "sleeves", "sill"),
+    "class": ("needle", "slide", "pilot", "seal", "sill"),
+    "arsenal": ("crank", "pilot", "screen", "sill"),
+    "pap": ("lower_roller", "upper_roller", "slide", "pilot", "jaw_left", "jaw_right", "sill"),
 }
 EXPECTED_FACTORY_STATION_IDS = ("perks", "class", "arsenal")
 EXPECTED_STATION_IDS_BY_MAP = {
@@ -371,13 +371,14 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
             self.assertIsNot(stations[sid], UNDEFINED, f"Station {sid} did not spawn on Der Riese")
         self.assertIs(stations["pap"], UNDEFINED, "Der Riese must NOT spawn duplicate standalone PaP station")
 
-        # Der Riese has three anchors, three triggers, three cabinets, three sills and ten moving fittings.
+        # Three cabinets with anchors and triggers, three sills, thirteen
+        # moving fittings and the valve body, wheel, cap and pressure hand.
         station_ents = _station_entities(self.gsc.spawned_entities)
-        self.assertEqual(len(station_ents), 22)
+        self.assertEqual(len(station_ents), 29)
         triggers = [e for e in station_ents if e.classname == "trigger_radius"]
         models = [e for e in station_ents if e.classname == "script_model"]
         self.assertEqual(len(triggers), 3)
-        self.assertEqual(len(models), 16)
+        self.assertEqual(len(models), 23)
         for mdl in models:
             self.assertTrue(bool(mdl.get_field("model")))
         for trig in triggers:
@@ -409,7 +410,7 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
             for sid in EXPECTED_STATION_IDS:
                 self.assertIsNot(stations2[sid], UNDEFINED, f"Station {sid} did not spawn on {non_factory}")
             expected_ids = EXPECTED_STATION_IDS_BY_MAP.get(non_factory, EXPECTED_STATION_IDS)
-            expected_count = sum(3 + len(STATION_PARTS[sid]) for sid in expected_ids)
+            expected_count = 2 + sum(3 + len(STATION_PARTS[sid]) for sid in expected_ids)
             self.assertEqual(len(_station_entities(gsc2.spawned_entities)), expected_count, non_factory)
 
     def test_living_station_strokes_start_only_after_payment_and_return_home(self) -> None:
@@ -419,9 +420,9 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
         self.gsc.call(BZ_HOOKS_MOD, "bz_init")
         self.player.set_field("bz_menu_source", "ui")
         for sid, buy, expected in (
-            ("perks", "buy_perk:juggernog", {"bz_stations_sweep_gauge", "bz_stations_slide"}),
-            ("class", "buy_class:assassin", {"bz_stations_sweep_gauge", "bz_stations_slide"}),
-            ("arsenal", "buy_companion:hire", {"bz_stations_turn_crank"}),
+            ("perks", "buy_perk:juggernog", ["bz_stations_sweep_gauge", "bz_stations_slide", "bz_stations_slide"]),
+            ("class", "buy_class:assassin", ["bz_stations_sweep_gauge", "bz_stations_slide", "bz_stations_flip_seal"]),
+            ("arsenal", "buy_companion:hire", ["bz_stations_turn_crank", "bz_stations_slide"]),
         ):
             station = self.gsc.level.get_field("bz_stations")[sid]
             self.player.set_field("origin", station.get_field("origin"))
@@ -459,7 +460,12 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
                     if name == "bz_stations_slide":
                         home = part.get_field("bz_home")
                         self.assertEqual(stops[0][0], "movedone")
-                        self.assertAlmostEqual(_vec_dist(home, stops[0][1]), 20.8 if sid == "perks" else 17.2)
+                        if part is station.get_field("sleeves"):
+                            self.assertEqual(stops[0][1][2] - home[2], 12)
+                        elif sid == "arsenal":
+                            self.assertEqual(stops[0][1][2] - home[2], 22.5)
+                        else:
+                            self.assertAlmostEqual(_vec_dist(home, stops[0][1]), 20.8 if sid == "perks" else 17.2)
                         self.assertEqual(_vec_dist(home, part.get_field("origin")), 0)
                     else:
                         turns = part.__dict__["rotate_roll_calls"]
@@ -470,6 +476,57 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
                 if score:
                     self.assertEqual([sound for sound, _ in self.gsc.station_sounds], played + ["bz_station_latch"])
 
+    def test_press_jaws_meet_on_the_intake_axis_and_return_on_diagonal_walls(self) -> None:
+        self._enable_all_phase1()
+        self.gsc.level.set_field("script", "nazi_zombie_sumpf")
+        self.gsc.call(BZ_HOOKS_MOD, "bz_init")
+        station = self.gsc.level.get_field("bz_stations")["pap"]
+        self.gsc.call(BZ_STATIONS_MOD, "bz_stations_cycle", "pap")
+        ends = []
+        for key in ("jaw_left", "jaw_right"):
+            part = station.get_field(key)
+            calls = [(name, args) for obj, name, args in self.gsc.thread_intents if obj is part]
+            self.assertEqual([name for name, _ in calls], ["bz_stations_slide"])
+            self.gsc.async_driver = lambda obj, method, args: ends.append(obj.get_field("origin")) if method == "waittill" else None
+            self.gsc.call_on(part, BZ_STATIONS_MOD, calls[0][0], *calls[0][1])
+            self.gsc.async_driver = None
+            self.assertAlmostEqual(_vec_dist(part.get_field("origin"), part.get_field("bz_home")), 0)
+        self.assertEqual(len(ends), 2)
+        self.assertAlmostEqual(_vec_dist(*ends), 6.8)
+        self.assertAlmostEqual(ends[0][0] - ends[1][0], ends[0][1] - ends[1][1])
+        self.assertAlmostEqual(ends[0][2], ends[1][2])
+
+    def test_bottle_reserves_no_mover_and_only_a_finished_drink_runs_the_stroke(self) -> None:
+        for result, locked in ((True, False), (False, False), (True, True)):
+            with self.subTest(applied=result, stage_ended=locked):
+                self.setUp()
+                self._enable_all_phase1()
+                self.gsc.level.set_field("script", "nazi_zombie_factory")
+                self.gsc.call(BZ_HOOKS_MOD, "bz_init")
+                st = self.gsc.level.get_field("bz_stations")["perks"]
+                self.player.set_field("origin", st.get_field("origin"))
+                self.player.set_field("bz_drink", True)
+                self.player.set_field("bz_station_open", True)
+                self.player.set_field("bz_station_cycle_pending", "perks")
+                start = len(self.gsc.thread_intents)
+                self.assertTrue(self.gsc.call(BZ_STATIONS_MOD, "bz_stations_close_for_player", self.player))
+                self.assertFalse(self.player.get_field("bz_station_cycle_pending"))
+                actions = self.gsc.thread_intents[start:]
+                self.assertEqual([name for _, name, _ in actions], ["bz_stations_response", "bz_stations_after_drink"])
+                self.assertIs(st.get_field("cycle_end"), UNDEFINED)
+                self.gsc.call(BZ_STATIONS_MOD, "bz_stations_update_prompt_hud", self.player)
+                hud = self.player.get_field("bz_station_prompt_hud")
+                self.assertAlmostEqual(hud.get_field("alpha"), 0.35)
+                self.player.set_field("bz_drink", UNDEFINED)
+                self.gsc.level.set_field("gauntlet_stage_cleared", locked)
+                self.gsc.async_driver = lambda who, name, args: (result,) if name == "waittill" and args[0] == "bz_drink_over" else ()
+                self.gsc.call_on(self.player, BZ_STATIONS_MOD, "bz_stations_after_drink")
+                strokes = [m for m, name, _ in self.gsc.thread_intents[start:] if name == "bz_stations_slide"]
+                expect = result and not locked
+                self.assertEqual(strokes, [st.get_field("sleeves"), st.get_field("slide")] if expect else [])
+                self.gsc.call(BZ_STATIONS_MOD, "bz_stations_update_prompt_hud", self.player)
+                self.assertAlmostEqual(hud.get_field("alpha"), 0.35 if expect else 1)
+
     def test_shutter_returns_to_absolute_home_and_paid_cycle_has_priority(self) -> None:
         self._enable_all_phase1()
         self.gsc.call(BZ_HOOKS_MOD, "bz_init")
@@ -477,13 +534,13 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
         pilot = st.get_field("pilot")
         self.gsc.async_driver = lambda *args: None
         self.gsc.call_on(pilot, BZ_STATIONS_MOD, "bz_stations_response", st, False)
-        self.assertEqual(self.gsc.shutter_angles, [-48, -22])
+        self.assertEqual(self.gsc.station_roll_targets, [-48, -22])
         self.gsc.call(BZ_STATIONS_MOD, "bz_stations_cycle", "perks")
         start = len(self.gsc.thread_intents)
         self.gsc.call(BZ_STATIONS_MOD, "bz_stations_signal", st, False)
         self.assertEqual(len(self.gsc.thread_intents), start)
         self.gsc.call_on(pilot, BZ_STATIONS_MOD, "bz_stations_response", st, True)
-        self.assertEqual(self.gsc.shutter_angles[-2:], [90, -22])
+        self.assertEqual(self.gsc.station_roll_targets[-2:], [90, -22])
         self.assertEqual([turn[0] for turn in pilot.rotate_roll_calls], [-60, 60])
         self.assertEqual(self.gsc.thread_intents[-1][1], "bz_stations_idle_pilot")
 
@@ -494,14 +551,249 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
             self.assertEqual(self.gsc.call(BZ_STATIONS_MOD, "bz_stations_room_tone", "nazi_zombie_" + short), tone)
         st = self.gsc.level.get_field("bz_stations")["perks"]
         self.player.set_field("origin", st.get_field("origin"))
-        self.gsc.call(BZ_STATIONS_MOD, "bz_stations_play_nearby", "relay")
+        self.assertTrue(self.gsc.call(BZ_STATIONS_MOD, "bz_stations_play_nearby", "relay"))
         self.assertEqual([alias for alias, _ in self.gsc.station_sounds], ["bz_station_relay"])
         self.gsc.level.set_field("intermission", True)
-        self.gsc.call(BZ_STATIONS_MOD, "bz_stations_play_nearby", "relay")
+        self.assertFalse(self.gsc.call(BZ_STATIONS_MOD, "bz_stations_play_nearby", "relay"))
         self.gsc.level.set_field("intermission", False)
         self.player.set_field("origin", GscArray([99999, 99999, 0]))
-        self.gsc.call(BZ_STATIONS_MOD, "bz_stations_play_nearby", "relay")
+        self.assertFalse(self.gsc.call(BZ_STATIONS_MOD, "bz_stations_play_nearby", "relay"))
         self.assertEqual(len(self.gsc.station_sounds), 1)
+
+    def test_empty_room_waits_for_arrival_and_keeps_a_full_interval_between_cues(self) -> None:
+        self._enable_all_phase1()
+        self.gsc.call(BZ_HOOKS_MOD, "bz_init")
+        st = self.gsc.level.get_field("bz_stations")["perks"]
+        self.player.set_field("origin", GscArray([9000, 9000, 0]))
+        waits = []
+
+        def enter(obj, method, args):
+            if method != "wait":
+                return
+            waits.append(args[0])
+            if len(waits) == 2:
+                self.player.set_field("origin", st.get_field("origin"))
+            if len(waits) == 4:
+                self.gsc.level.set_field("bz_station_fixtures", UNDEFINED)
+
+        self.gsc.async_driver = enter
+        self.gsc.call(BZ_STATIONS_MOD, "bz_stations_ambience", "nazi_zombie_prototype")
+        self.assertEqual(waits, [9, 1, 17.5, 17.5])
+        self.assertEqual(len(self.gsc.station_sounds), 2)
+
+    def test_split_squad_prioritizes_the_visible_fitting_without_adding_a_voice(self) -> None:
+        self._enable_all_phase1()
+        self.gsc.call(BZ_HOOKS_MOD, "bz_init")
+        stations = self.gsc.level.get_field("bz_stations")
+        perks, other = stations["perks"], stations["arsenal"]
+        drive = perks.get_field("room_drive")
+        visitor = FakeEntity("AtCounter", ent_num=1)
+        visitor.set_field("origin", other.get_field("origin"))
+        self.gsc.players.append(visitor)
+        x, y, z = perks.get_field("origin").to_list()
+        self.player.set_field("origin", GscArray([x + 90, y, z]))
+        self.gsc.call(BZ_STATIONS_MOD, "bz_stations_play_nearby", "draft")
+        self.assertEqual(len(self.gsc.station_sounds), 1)
+        self.assertEqual(_vec_dist(self.gsc.station_sounds[0][1], drive.get_field("bz_home")), 0)
+        self.assertIn((drive, "bz_stations_room_motion", [perks]), self.gsc.thread_intents)
+
+        # A busy Perk Station leaves the ambience to the other occupied counter.
+        perks.set_field("cycle_end", 999999)
+        self.gsc.thread_intents.clear()
+        self.gsc.call(BZ_STATIONS_MOD, "bz_stations_play_nearby", "draft")
+        self.assertEqual(len(self.gsc.station_sounds), 2)
+        self.assertEqual(_vec_dist(self.gsc.station_sounds[1][1], other.get_field("origin")), 46)
+        self.assertNotIn((drive, "bz_stations_room_motion", [perks]), self.gsc.thread_intents)
+
+    def test_roguelite_keeps_the_wall_fitting_without_a_perk_shop_or_prompt(self) -> None:
+        self._enable_all_phase1()
+        self.dvars.set("gauntlet_enabled", "1")
+        self.dvars.set("gauntlet_roguelite", "1")
+        for short, model in (("prototype", "fan"), ("asylum", "tube"), ("sumpf", "drops"), ("factory", "wheel")):
+            with self.subTest(map_name=short):
+                gsc = StationHudRuntime(MOD_ROOT, self.dvars)
+                gsc.players.append(self.player)
+                gsc.level.set_field("script", "nazi_zombie_" + short)
+                gsc.call(BZ_HOOKS_MOD, "bz_pre_init")
+                gsc.call(BZ_HOOKS_MOD, "bz_init")
+                shops = gsc.level.get_field("bz_station_list").to_list()
+                self.assertNotIn("perks", [s.get_field("id") for s in shops])
+                self.assertFalse(any("station=perks" in e for e in gsc.emitted_events))
+                fixtures = gsc.level.get_field("bz_station_fixtures").to_list()
+                mounts = [s for s in fixtures if s.get_field("room_drive") is not UNDEFINED]
+                self.assertEqual(len(mounts), 1)
+                room = mounts[0]
+                drive = room.get_field("room_drive")
+                self.assertEqual(drive.get_field("model"), "bz_room_" + model)
+                self.assertNotIn(room, shops)
+                # Allow the full width of a random cabinet plus each fixture's
+                # outermost edge, including the pressure dial on Der Riese.
+                extent = {"fan": 13, "tube": 14, "drops": 11, "wheel": 17}[model]
+                plate = room.get_field("room_body").get_field("origin").to_list()
+                spots = gsc.call("maps\\_gauntlet_roguelite", "roguelite_get_map_spots", "nazi_zombie_" + short)
+                for spot in spots.to_list():
+                    gap = edge_distance(spot.get_field("origin").to_list(), spot.get_field("yaw"),
+                                        VENDING_HALF_EXTENTS, plate)
+                    self.assertGreaterEqual(gap - extent, 3, spot.get_field("id"))
+                for field in ("trigger", "pilot", "dust", "sleeves", "menu_name"):
+                    self.assertIs(room.get_field(field), UNDEFINED, field)
+                self.player.set_field("origin", room.get_field("origin"))
+                self.assertTrue(gsc.call(BZ_STATIONS_MOD, "bz_stations_play_nearby", room.get_field("tone")))
+                self.assertIn((drive, "bz_stations_room_motion", [room]), gsc.thread_intents)
+                self.assertEqual(_vec_dist(gsc.station_sounds[-1][1], drive.get_field("bz_home")), 0)
+                parts = room.get_field("parts").to_list()
+                self.assertEqual(len(parts), 4 if short == "factory" else 2)
+                self.assertTrue(all(e.not_solid and e.contents == 0 for e in parts))
+                gsc.call(BZ_HOOKS_MOD, "bz_on_end_game")
+                self.assertTrue(all(e.deleted for e in parts))
+                self.assertEqual(gsc.level.get_field("bz_station_fixtures").size, 0)
+
+    def test_wall_machinery_has_no_use_target_and_follows_nearby_sound(self) -> None:
+        profiles = {
+            "prototype": ("vent", "fan", [720, 360]),
+            "asylum": ("relay", "tube", [145, -92, 77, -130]),
+            "sumpf": ("collector", "drops", []),
+            "factory": ("valve", "wheel", [128, -137, 9]),
+        }
+        for short, (body, mover, turns) in profiles.items():
+            with self.subTest(map_name=short):
+                self._enable_all_phase1()
+                gsc = StationHudRuntime(MOD_ROOT, self.dvars)
+                gsc.players.append(self.player)
+                gsc.level.set_field("script", "nazi_zombie_" + short)
+                gsc.call(BZ_HOOKS_MOD, "bz_pre_init")
+                gsc.call(BZ_HOOKS_MOD, "bz_init")
+                st = gsc.level.get_field("bz_stations")["perks"]
+                case = st.get_field("room_body")
+                drive = st.get_field("room_drive")
+                for part, name in ((case, body), (drive, mover)):
+                    self.assertEqual(part.get_field("model"), "bz_room_" + name)
+                    self.assertTrue(part.not_solid)
+                    self.assertEqual(part.contents, 0)
+                    self.assertIs(part.get_field("bz_station_id"), UNDEFINED)
+                self.player.set_field("origin", st.get_field("origin"))
+                tone = st.get_field("tone")
+                gsc.call(BZ_STATIONS_MOD, "bz_stations_play_nearby", tone)
+                self.assertEqual(gsc.station_sounds[-1][0], "bz_station_" + tone)
+                self.assertEqual(_vec_dist(gsc.station_sounds[-1][1], drive.get_field("bz_home")), 0)
+                self.assertIn((drive, "bz_stations_room_motion", [st]), gsc.thread_intents)
+                starts = []
+                gsc.async_driver = lambda obj, method, args: starts.append(obj.get_field("origin")) if method == "waittill" else None
+                gsc.call_on(drive, BZ_STATIONS_MOD, "bz_stations_room_motion", st)
+                self.assertEqual([r[0] for r in drive.__dict__.get("rotate_roll_calls", [])], turns)
+                self.assertEqual(sum(turns) % 360, 0)
+                if short == "sumpf":
+                    self.assertEqual([_vec_dist(end, drive.get_field("bz_home")) for end in starts], [22.5] * 3)
+                    self.assertEqual(_vec_dist(drive.get_field("origin"), drive.get_field("bz_home")), 0)
+                if short == "factory":
+                    hand = st.get_field("room_hand")
+                    self.assertIn(hand, st.get_field("parts").to_list())
+                    self.assertEqual(hand.get_field("model"), "bz_station_needle")
+                    self.assertIn((hand, "bz_stations_relief_gauge", []), gsc.thread_intents)
+                    gsc.call_on(hand, BZ_STATIONS_MOD, "bz_stations_relief_gauge")
+                    sweeps = [r[0] for r in hand.rotate_roll_calls]
+                    self.assertEqual(sweeps, [-60, 158, -16, -82])
+                    self.assertEqual(sum(sweeps), 0)
+                    cap = st.get_field("room_cap")
+                    self.assertIn(cap, st.get_field("parts").to_list())
+                    self.assertTrue(cap.not_solid)
+                    self.assertEqual(cap.contents, 0)
+                    self.assertEqual(cap.get_field("model"), "bz_room_relief")
+                    self.assertIn((cap, "bz_stations_pop_relief", []), gsc.thread_intents)
+                    starts.clear()
+                    gsc.call_on(cap, BZ_STATIONS_MOD, "bz_stations_pop_relief")
+                    home = cap.get_field("bz_home")
+                    self.assertEqual([round(end[2] - home[2], 1) for end in starts], [4.2, 0, 0.7, 0])
+                    self.assertEqual(len(gsc.station_effects), 1)
+                    gsc.players.append(FakeEntity("Guest", ent_num=1))
+                    gsc.thread_intents.clear()
+                    gsc.call_on(drive, BZ_STATIONS_MOD, "bz_stations_room_motion", st)
+                    self.assertIn((cap, "bz_stations_pop_relief", []), gsc.thread_intents)
+                    self.assertEqual(len(gsc.station_effects), 1)
+                gsc.call(BZ_HOOKS_MOD, "bz_on_end_game")
+                self.assertTrue(case.deleted and drive.deleted)
+                if short == "factory":
+                    self.assertTrue(hand.deleted and cap.deleted)
+
+    def test_collector_hides_the_trip_back_to_the_spout_between_every_fall(self) -> None:
+        self._enable_all_phase1()
+        self.gsc.level.set_field("script", "nazi_zombie_sumpf")
+        self.gsc.call(BZ_HOOKS_MOD, "bz_init")
+        mount = self.gsc.level.get_field("bz_stations")["perks"]
+        drops = mount.get_field("room_drive")
+        self.assertTrue(drops.hidden)
+        beats = []
+
+        def watch(obj, method, args):
+            if obj is not drops:
+                return
+            if method == "wait":
+                self.assertTrue(drops.hidden)
+                self.assertEqual(_vec_dist(drops.origin, drops.bz_home), 0)
+                beats.append(args[0])
+            elif method == "waittill":
+                self.assertFalse(drops.hidden)
+                self.assertEqual(args, ["movedone"])
+                self.assertEqual(drops.bz_home[2] - drops.origin[2], 22.5)
+                beats.append("fall")
+
+        self.gsc.async_driver = watch
+        for _ in range(2):
+            self.gsc.call_on(drops, BZ_STATIONS_MOD, "bz_stations_room_motion", mount)
+            self.assertTrue(drops.hidden)
+        self.assertEqual(beats, [0.10, "fall", 0.50, "fall", 0.65, "fall"] * 2)
+
+    def test_wall_fitting_skips_custom_maps_and_offsets_to_the_bracket_plane(self) -> None:
+        self._enable_all_phase1()
+        self.gsc.level.set_field("script", "nazi_zombie_custom")
+        self.gsc.call(BZ_HOOKS_MOD, "bz_pre_init")
+        self.gsc.call(BZ_HOOKS_MOD, "bz_init")
+        station = self.gsc.level.get_field("bz_stations")["perks"]
+        self.assertIs(station.get_field("room_drive"), UNDEFINED)
+        station.set_field("origin", GscArray([100, 200, 0]))
+        station.set_field("angles", GscArray([0, 0, 0]))
+        self.gsc.bullet_trace_fn = lambda start, end: {"fraction": 0.25}
+        self.gsc.call(BZ_STATIONS_MOD, "bz_stations_fit_room", station, "nazi_zombie_prototype")
+        self.assertEqual(station.get_field("room_body").get_field("origin").to_list(), [96, 167, 78])
+        self.assertAlmostEqual(station.get_field("room_drive").get_field("origin")[0], 100.1)
+
+    def test_vapour_keeps_both_ends_of_the_jet_with_half_the_emissions(self) -> None:
+        self._enable_all_phase1()
+        self.gsc.level.set_field("script", "nazi_zombie_prototype")
+        self.gsc.call(BZ_HOOKS_MOD, "bz_pre_init")
+        self.gsc.call(BZ_HOOKS_MOD, "bz_init")
+        self.gsc.async_driver = lambda *_: None
+        for sid in ("perks", "pap"):
+            st = self.gsc.level.get_field("bz_stations")[sid]
+            self.gsc.station_effects.clear()
+            self.gsc.call_on(st.get_field("model"), BZ_STATIONS_MOD, "bz_stations_discharge", st)
+            self.assertEqual(len(self.gsc.station_effects), 2)
+            a, b = self.gsc.station_effects
+            self.assertEqual(a[0], b[0])
+            self.assertAlmostEqual(b[1][2] - a[1][2], 3.75)
+
+    def test_a_vent_mid_drift_restores_both_dust_pivots_before_idle(self) -> None:
+        self._enable_all_phase1()
+        self.gsc.level.set_field("script", "nazi_zombie_prototype")
+        self.gsc.call(BZ_HOOKS_MOD, "bz_init")
+        station = self.gsc.level.get_field("bz_stations")["perks"]
+
+        class Settled(Exception):
+            pass
+
+        def stop_after_return(obj, method, args):
+            if method == "waittill" and args[0] == "movedone" and obj.origin.to_list() == obj.bz_home.to_list():
+                raise Settled
+
+        self.gsc.async_driver = stop_after_return
+        for name in ("dust", "dust_far"):
+            part = station.get_field(name)
+            rest = part.angles.to_list()
+            for progress in (0.3, 0.9):
+                part.set_field("angles", GscArray([*rest[:2], rest[2] + part.bz_swirl * progress]))
+                with self.assertRaises(Settled):
+                    self.gsc.call_on(part, BZ_STATIONS_MOD, "bz_stations_drift", True)
+                self.assertEqual(part.angles.to_list(), rest)
 
     def test_pilot_shutters_open_and_close_silently_at_distinct_speeds(self) -> None:
         self._enable_all_phase1()
@@ -626,7 +918,33 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
             self.assertNotIn("rotate_roll_calls", roller.__dict__)
             respond("close")
             self.assertFalse(self.player.get_field("bz_station_cycle_pending"))
+            self.gsc.call(BZ_STATIONS_MOD, "bz_stations_update_prompt_hud", self.player)
+            prompt = self.player.get_field("bz_station_prompt_hud")
+            self.assertEqual(self.player.get_field("bz_station_prompt_id"), "pap")
+            self.assertAlmostEqual(prompt.get_field("alpha"), 1 if points == 4999 else 0.35)
         self.assertEqual(roller.__dict__["rotate_roll_calls"], [(720, 3, 0.35, 0.75)])
+
+    def test_buyer_hint_recovers_without_dimming_the_next_customer_or_changing_use(self) -> None:
+        self._enable_all_phase1()
+        self.gsc.level.set_field("script", "nazi_zombie_prototype")
+        self.gsc.call(BZ_HOOKS_MOD, "bz_init")
+        press = self.gsc.level.get_field("bz_stations")["pap"]
+        visitor = FakeEntity("SecondPlayer", ent_num=1)
+        self.gsc.players.append(visitor)
+        for player in (self.player, visitor):
+            player.set_field("origin", press.get_field("origin"))
+        self.player.set_field("bz_station_open", True)
+        self.player.set_field("bz_station_cycle_pending", "pap")
+        self.gsc.call(BZ_STATIONS_MOD, "bz_stations_close_for_player", self.player)
+        start = self.gsc.sim_time_ms
+        for elapsed, opacity in ((0, 0.35), (2750, 0.675), (3000, 1)):
+            self.gsc.sim_time_ms = start + elapsed
+            for player in (self.player, visitor):
+                self.gsc.call(BZ_STATIONS_MOD, "bz_stations_update_prompt_hud", player)
+                hud = player.get_field("bz_station_prompt_hud")
+                self.assertAlmostEqual(hud.get_field("alpha"), opacity if player is self.player else 1)
+                self.assertEqual(self.gsc.call(BZ_STATIONS_MOD, "bz_stations_resolve_use_target", player, ""), "pap")
+        self.assertIs(self.player.get_field("bz_viewing_cycle"), UNDEFINED)
 
     def test_verruckt_spawns_one_of_each_station_and_cleans_up(self) -> None:
         self._enable_all_phase1()
@@ -642,12 +960,14 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
         tracked = _station_entities(self.gsc.level.get_field("bz_station_entities").to_list())
         expected = [st.get_field(part) for st in instances
                     for part in ("anchor", "trigger", "model", *STATION_PARTS[st.get_field("id")])]
+        idx = 3 + len(STATION_PARTS["perks"])
+        expected[idx:idx] = [primaries["perks"].get_field(part) for part in ("room_body", "room_drive")]
         self.assertEqual(tracked, expected)
-        self.assertEqual(len({id(ent) for ent in tracked}), 30)
+        self.assertEqual(len({id(ent) for ent in tracked}), 37)
         self.assertTrue(all(not ent.deleted for ent in tracked))
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_end_game")
         self.assertTrue(all(ent.deleted for ent in tracked))
-        for field in ("bz_station_entities", "bz_stations", "bz_station_list"):
+        for field in ("bz_station_entities", "bz_stations", "bz_station_list", "bz_station_fixtures"):
             self.assertEqual(self.gsc.level.get_field(field).size, 0)
 
     def test_spawned_station_models_are_non_solid_with_zero_contents_across_all_maps(self) -> None:
@@ -678,7 +998,8 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
                     self.assertAlmostEqual(axis[1] - pos[1], 8.6 * math.sin(math.radians(yaw)))
                     self.assertAlmostEqual(axis[2] - pos[2], height)
                     self.assertAlmostEqual(roller.get_field("angles")[1], yaw + 90)
-            expected_count = sum(1 + len(STATION_PARTS[sid]) for sid in station_ids)
+            room_models = 4 if map_name == "nazi_zombie_factory" else 2
+            expected_count = room_models + sum(1 + len(STATION_PARTS[sid]) for sid in station_ids)
             self.assertEqual(
                 len(models),
                 expected_count,
@@ -718,7 +1039,7 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
         self.assertIs(stations["class"], UNDEFINED)
         self.assertIs(stations["arsenal"], UNDEFINED)
         self.assertIs(stations["pap"], UNDEFINED)
-        self.assertEqual(len(self.gsc.spawned_entities), 9)
+        self.assertEqual(len(self.gsc.spawned_entities), 3 + len(STATION_PARTS["perks"]) + 4)
 
         # The Squad Station follows the Companions gate alone (ADR-0011): Special Weapons on without
         # Companions leaves it unspawned, Companions on spawns it even with every other gate off.
