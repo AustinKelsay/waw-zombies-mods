@@ -259,13 +259,46 @@ def companion_health(ctx):
     return [int(rows[f"c{slot}"].rsplit("/", 1)[1]) for slot in range(visuals.SQUAD)]
 
 
-def shoot(ctx, label, stand, yaw, pitch, target):
+def plate_at_center(box, width, height):
+    # The 12u plate extends 3u beyond each edge of the 6u chevrons.
+    # The rear face is about 61u from the camera in this setup.
+    x, y = width // 2, height // 2
+    plate_border_px = round(3 * height * 0.71 / 61)
+    return (box is not None and box[0] - plate_border_px <= x <= box[2] + plate_border_px
+            and box[1] + 5 <= y <= box[3] + 8)
+
+
+def capture_plate(ctx, label, reference):
+    """Let the breathing animation return to the fixed camera mark before the test starts.
+
+    Keep every attempted pose. The original empty view is only a staging
+    aid. The final check still uses the matching empty control below.
+    """
+    deadline = time.monotonic() + 5
+    poses = []
+    while True:
+        name = f"{label}_pose{len(poses)}" if poses else label
+        capture = ctx.capture(name, fast_png=True)
+        frame = read_png(capture.path)
+        box = measure_iff(frame, reference, frame.width // 2, frame.height // 2, 55)["bbox"]
+        poses.append({"frame": name, "bbox": box})
+        if plate_at_center(box, frame.width, frame.height):
+            common.record(ctx, "plate_poses", poses)
+            return capture
+        if time.monotonic() >= deadline:
+            common.record(ctx, "plate_poses", poses)
+            ctx.fail(f"Pack never returned to the center of the frame: {poses}")
+        time.sleep(0.12)
+
+
+def shoot(ctx, label, stand, yaw, pitch, target, reference=None):
     camera_at(ctx, stand, yaw, pitch)
     _companion_tiers._place(ctx, target)
     before_clip = clip(ctx)
     before_companions = companion_health(ctx)
     before_zombie = zombie_health(ctx, target)
-    frame = ctx.capture(f"shoot_{label}_before")
+    name = f"shoot_{label}_before"
+    frame = ctx.capture(name) if reference is None else capture_plate(ctx, name, reference)
     ctx.refocus()
     # X11 button 3 sends the right mouse button (WaW's MOUSE2).
     with ctx.input.hold_button(3):
@@ -312,7 +345,7 @@ def shoot_through(ctx, short):
         shot_yaw = yaw - round(math.degrees(math.atan2(dx / 2, focal)))
         pitch += round(math.degrees(math.atan2(dy / 2, focal)))
         target = offset(stand, shot_yaw, 112)
-        pack_frame, through = shoot(ctx, "through", stand, shot_yaw, pitch, target)
+        pack_frame, through = shoot(ctx, "through", stand, shot_yaw, pitch, target, reference=empty)
         stage(ctx, 0, parking)
         empty_frame, control = shoot(ctx, "control", stand, shot_yaw, pitch, target)
         pack = read_png(pack_frame.path)
@@ -323,11 +356,7 @@ def shoot_through(ctx, short):
         common.record(ctx, "shot", {"control": control, "through": through, "companion": actor, "target": target,
                                    "yaw": shot_yaw, "pitch": pitch})
         box = alignment["bbox"]
-        # The 12u plate extends 3u beyond each edge of the 6u chevrons.
-        # The rear face is about 61u from the camera in this setup.
-        plate_border_px = round(3 * focal / 61)
-        ctx.require("aim_crosses_rear_pack", box is not None and box[0] - plate_border_px <= x <= box[2] + plate_border_px
-                    and box[1] + 5 <= y <= box[3] + 8,
+        ctx.require("aim_crosses_rear_pack", plate_at_center(box, pack.width, pack.height),
                     f"crosshair {(x, y)}, amber bounds {box}")
         for label, shot in (("control", control), ("through", through)):
             weapon, count = shot["clip_before"]
