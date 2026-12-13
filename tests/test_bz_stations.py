@@ -2185,6 +2185,33 @@ class TestBzStationPrerequisiteFeedback(unittest.TestCase):
 class TestBzStationMenusManifestAndWaw17Compliance(unittest.TestCase):
     """Slice 3: .menu structural/ASCII/token validation, manifest registration, and WaW 1.7 GSC compliance."""
 
+    def test_perk_badges_have_a_clear_column_beside_every_name_and_effect(self) -> None:
+        menu = (MOD_ROOT / "ui" / "bz_station_perks.menu").read_text(encoding="ascii")
+        rows = menu.split('PERK_STATES("stat_')[1:]
+        self.assertEqual(len(rows), 9 + 9 + 6)
+        for row in rows:
+            with self.subTest(perk=row.split('"', 1)[0]):
+                x, y, w, h = map(int, row.split(",")[1].split())
+                badge = row.split("BZ_ST_ICON(")[1].split(",")[0]
+                left, top, width, height = map(int, badge.split())
+                self.assertGreaterEqual(left, x)
+                self.assertGreaterEqual(top, y)
+                self.assertLessEqual(top + height, y + h)
+                button = row.split("BZ_ST_ROW_BUTTON(")[1].split(")")[0]
+                inset, baseline = map(int, button.rsplit(",", 2)[1:])
+                name_left = x + inset
+                self.assertGreaterEqual(name_left, left + width + 4)
+                effects = re.findall(r'PERK_EFFECT\((\d+) (\d+) (\d+) \d+, "[^"]+", (\d+),', row)
+                self.assertTrue(effects)
+                previous = y + baseline
+                for start, top, span, offset in effects:
+                    self.assertEqual(int(start), name_left)
+                    self.assertLessEqual(int(start) + int(span), x + w)
+                    line = int(top) + int(offset)
+                    self.assertGreaterEqual(line - previous, 11)
+                    self.assertLess(line, y + h)
+                    previous = line
+
     def test_all_four_station_menus_are_ascii_balanced_non_fullscreen_and_complete(self) -> None:
         import verify_hud_menus
 
