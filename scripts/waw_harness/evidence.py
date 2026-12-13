@@ -5,7 +5,7 @@ Layout::
     report.json          status, timings, steps, checks, frames, errors
     console.log          log slice covering the scenario
     dvars.json           last logged value of every dvar (``dvar set`` history)
-    frames/<label>.png   captured frames (real monotonic capture timestamps)
+    frames/<label>.png   captured frames (repeat takes add __02, __03, etc.)
     steps/<nn>_<name>.log  per-step log slices
     contact_sheet.html   optional thumbnails of every frame
     playerbot/attempt.json  optional Player Bot manifest, timeline and timed clip links
@@ -25,7 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
 
-from waw_harness.capture import Frame
+from waw_harness.capture import Frame, unused_frame_path
 from waw_harness.playerbot_evidence import PlayerBotEvidence
 
 REPORT_SCHEMA = 1
@@ -112,7 +112,7 @@ class EvidenceBundle:
 
     def frame_path(self, label: str) -> Path:
         self.ensure()
-        return self.frames_dir / f"{_safe(label)}.png"
+        return unused_frame_path(self.frames_dir / f"{_safe(label)}.png")
 
     @contextmanager
     def step(self, name: str, log_slice=None) -> Iterator[Step]:

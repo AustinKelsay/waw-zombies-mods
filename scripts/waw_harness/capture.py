@@ -121,6 +121,16 @@ def capture_frame(
     return Frame(label or path.stem, path, hashlib.sha256(path.read_bytes()).hexdigest(), t_start, t_end, wall, backend, region)
 
 
+def unused_frame_path(path: Path) -> Path:
+    """Keep the first name stable and preserve earlier takes in a scenario's frame directory."""
+    candidate = path
+    take = 1
+    while candidate.exists():
+        take += 1
+        candidate = path.with_name(f"{path.stem}__{take:02d}{path.suffix}")
+    return candidate
+
+
 def capture_burst(
     display: str,
     out_dir: Path,
@@ -136,7 +146,9 @@ def capture_burst(
         delay = next_at - time.monotonic()
         if delay > 0:
             time.sleep(delay)
-        frames.append(capture_frame(display, Path(out_dir) / f"{label}_{i:02d}.png", label=f"{label}_{i:02d}", **kwargs))
+        name = f"{label}_{i:02d}"
+        path = unused_frame_path(Path(out_dir) / f"{name}.png")
+        frames.append(capture_frame(display, path, label=name, **kwargs))
         next_at = frames[-1].t_mono_start + interval_s
     return frames
 
