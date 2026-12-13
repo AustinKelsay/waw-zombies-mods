@@ -15,6 +15,25 @@ from pathlib import Path
 from waw_harness.playerbot import FRESH_FRAME_S, VisibleFrame
 
 
+def _grab_client(display: str, region: tuple[int, int, int, int]) -> list[str]:
+    x, y, width, height = region
+    return ["-probesize", "32", "-analyzeduration", "0", "-f", "x11grab", "-framerate", "20",
+            "-video_size", f"{width}x{height}", "-draw_mouse", "0", "-i", f"{display}+{x},{y}"]
+
+
+def _uncut_clip(path: Path) -> list[str]:
+    # Keep the microsecond x11grab clock. Rounding input times to 20 Hz can
+    # turn a jittery pair into a duplicate timestamp followed by a false gap.
+    return ["-c:v", "libx264", "-threads:v", "2", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+            "-fps_mode", "passthrough", "-enc_time_base:v", "1:1000000", str(path)]
+
+
+def diagnostic_clip_command(display: str, region: tuple[int, int, int, int], path: Path) -> list[str]:
+    """Record the game client alone for the scripted movement and landmark checks."""
+    return ["ffmpeg", "-hide_banner", "-loglevel", "warning", "-filter_threads", "1",
+            *_grab_client(display, region), *_uncut_clip(path)]
+
+
 class CaptureClock:
     """Correlate x11grab's microsecond wall-clock PTS with host monotonic time."""
 
@@ -82,7 +101,7 @@ class RenderedClip:
     """A single x11grab split into a timestamped RGB stream and uncut MP4."""
 
     def __init__(self, display, region, clip: Path, log: Path):
-        x, y, self.width, self.height = region
+        self.width, self.height = region[2:]
         self.clip, self.log = clip, log
         self.mailbox = FrameMailbox()
         self.metadata = queue.Queue()
@@ -97,12 +116,10 @@ class RenderedClip:
         self.clock = CaptureClock(time.monotonic() - time.time())
         self.process = subprocess.Popen(
             ["ffmpeg", "-hide_banner", "-nostats", "-loglevel", "info", "-copyts",
-             "-probesize", "32", "-analyzeduration", "0", "-f", "x11grab", "-framerate", "20", "-video_size",
-             f"{self.width}x{self.height}", "-draw_mouse", "0", "-i", f"{display}+{x},{y}",
+             *_grab_client(display, region),
              "-filter_complex", "[0:v]split=2[clip][raw];[clip]setpts=PTS-STARTPTS[video];"
              "[raw]showinfo=checksum=0[route]",
-             "-map", "[video]", "-c:v", "libx264", "-threads:v", "2",
-             "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-fps_mode", "passthrough", str(clip),
+             "-map", "[video]", *_uncut_clip(clip),
              "-map", "[route]", "-c:v", "rawvideo", "-threads:v", "1",
              "-pix_fmt", "rgb24", "-fps_mode", "passthrough", "-f", "rawvideo", "pipe:1"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)

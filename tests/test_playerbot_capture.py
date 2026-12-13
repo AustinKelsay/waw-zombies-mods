@@ -7,6 +7,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 
 class ClipFrameTests(unittest.TestCase):
+    def test_diagnostic_keeps_the_client_rectangle_and_sub_frame_clock(self):
+        from waw_harness.playerbot_capture import diagnostic_clip_command
+
+        command = diagnostic_clip_command(":42", (17, 59, 1280, 720), Path("trial 1.mp4"))
+        self.assertEqual(command.count("-i"), 1)
+        self.assertEqual(command[-1], "trial 1.mp4")
+        for flag, expected in [("-i", ":42+17,59"), ("-video_size", "1280x720"), ("-draw_mouse", "0"),
+                               ("-framerate", "20"), ("-fps_mode", "passthrough"),
+                               ("-enc_time_base:v", "1:1000000")]:
+            self.assertEqual(command[command.index(flag) + 1], expected)
+        self.assertNotIn("-r", command)
+
     def test_timestamp_is_capture_pts_not_pipe_arrival_and_sequence_is_strict(self):
         from waw_harness.playerbot_capture import CaptureClock
 

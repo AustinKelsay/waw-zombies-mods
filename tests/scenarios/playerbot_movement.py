@@ -9,6 +9,7 @@ import time
 
 import _common as common
 from waw_harness.playerbot_calibration import effective_settings, load_latest
+from waw_harness.playerbot_capture import diagnostic_clip_command
 from waw_harness.playerbot_motion import MotionEnvelope, maneuver_plan, measure_motion
 from waw_harness.scenarios import Scenario
 
@@ -36,21 +37,18 @@ def run(ctx):
     directory = ctx.evidence.ensure()
     clip = directory / "movement.mp4"
     # Capture just the leased game client continuously, with original timeline.
-    x, y, width, height = ctx.client_region()
+    command = diagnostic_clip_command(ctx.display, ctx.client_region(), clip)
     with (directory / "capture.log").open("w") as capture_log:
         capture_launch = time.monotonic()
         video = subprocess.Popen(
-            ["ffmpeg", "-hide_banner", "-loglevel", "warning", "-f", "x11grab",
-             "-framerate", "20", "-video_size", f"{width}x{height}", "-draw_mouse", "0",
-             "-i", f"{ctx.display}+{x},{y}", "-c:v", "libx264", "-preset", "ultrafast",
-             "-pix_fmt", "yuv420p", "-fps_mode", "passthrough", str(clip)],
+            command,
             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=capture_log)
         intervals = []
         started = end = time.monotonic()
         try:
             time.sleep(.6)
             ctx.require("capture_started", video.poll() is None)
-            ctx.capture("initial_scene")
+            ctx.capture("initial_scene", fast_png=True)
             started = time.monotonic()
             for name in ("strafe_left", "retreat", "reposition", "reacquire", "strafe_right"):
                 start = time.monotonic()
@@ -76,7 +74,7 @@ def run(ctx):
                 intervals.append({"name": name, "start_s": start, "end_s": finish, **segment})
                 time.sleep(.15)
             end = time.monotonic()
-            ctx.capture("final_scene")
+            ctx.capture("final_scene", fast_png=True)
             time.sleep(.5)
         finally:
             ctx.input.release_all()

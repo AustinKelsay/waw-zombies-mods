@@ -14,6 +14,7 @@ import _common as common
 from waw_harness import capture
 from waw_harness.playerbot_calibration import (STATION_REGION, effective_settings, load_latest,
                                                recognize_station_landmark)
+from waw_harness.playerbot_capture import diagnostic_clip_command
 from waw_harness.playerbot_motion import MotionEnvelope, NavigationCue, maneuver_plan, measure_motion
 from waw_harness.playerbot_navigation import VisibleNavigation
 from waw_harness.scenarios import Scenario
@@ -64,10 +65,7 @@ def run(ctx):
     completed = False
     with (directory / "capture.log").open("w") as capture_log:
         video = subprocess.Popen(
-            ["ffmpeg", "-hide_banner", "-loglevel", "warning", "-f", "x11grab",
-             "-framerate", "20", "-video_size", f"{width}x{height}", "-draw_mouse", "0",
-             "-i", f"{ctx.display}+{x},{y}", "-c:v", "libx264", "-preset", "ultrafast",
-             "-pix_fmt", "yuv420p", "-fps_mode", "passthrough", str(clip)],
+            diagnostic_clip_command(ctx.display, (x, y, width, height), clip),
             stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=capture_log,
         )
         worker.start()
