@@ -1,6 +1,6 @@
 # Playtest Guide: v0.22.0 (Industrial Detail)
 
-Start with the Living World II preview checks. The notes below them cover published builds through v0.22.0. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
+Start with the Living World III preview checks. The notes below them cover published builds through v0.22.0. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
 
 ## Before you start
 
@@ -12,13 +12,15 @@ Start with the Living World II preview checks. The notes below them cover publis
 
 ### Station and equipment visuals
 
-Living World II preview
+Living World III preview
 
-- On Nacht, buy a perk and close the menu. Watch the side covers lift to expose two green windows. At the Class Altar the shield flips over to show a compass, and the Squad Station raises a striped guard. At the press, watch the two halves close to form a violet ring. Each part should settle back in place. The Use prompt should fade during the motion, stay usable and brighten again as it finishes. A rejected purchase should leave the mechanism closed.
-- Stand a few steps back from the Specialty Perk Station for 20 seconds. Look left on Nacht for a fan above the chalk mark. On the other maps look right for a lamp under the vent on Verrückt, rain falling into a collector on Shi No Numa, or a handwheel on Der Riese. Check for clipping and sound that follows the moving part. The pressure needle should swing into the red, drop at the hiss and return as the wheel closes. Check that the small red cap rises at the hiss, reveals the pale slots and bounces once on its way down. In solo there’s also a faint puff above the outlet.
+- On Nacht, buy a perk and close the menu. Watch the tap turn and the green stream reach the grate. On maps where you drink from a bottle, the pour waits for the drink to finish. A refused purchase should leave the tap shut.
+- Check the brass ring at the Class Altar, the centre drawer under the Squad Station's guard and the wheel below the Pack-a-Punch rollers. The ring should stay on the ruler. The drawer should slide shut. The wheel's white mark should return to its starting point. Listen for a single click when the moving parts settle.
+- At the Specialty Perk Station, read the exact balance at the top. Try a perk you cannot afford. The message at the bottom should tell you the shortfall and you should keep every point. If the team gets Bonus Points while the menu is open, check that the new total and the Buy buttons agree. Close the menu with Use held down. It should stay closed until you release the key and press it again.
+- Wait by the Perk Station for 20 seconds. Look left on Nacht and right on the other three maps. The flap below the Nacht fan should close while the blades are still turning. On Verrückt, compare the red windows above the ward lamp with the white ones after power. Watch the wires light up in sequence in Gauntlet. On Shi No Numa, look for a small splash under each drip. On Der Riese, watch the striped band and the red cap rise as the gauge drops. Listen for the hiss and look for a short puff in solo.
 - In Gauntlet Roguelite, look for the same wall fitting, even when all three Perk Machines appear elsewhere. The fitting should move and make a sound without offering a purchase. Check the nearby Perk Machine for a clear view and a working prompt if one appears there.
 - In Roguelite, check the round sign against the machine’s name. On Verrückt and Der Riese, look for three yellow bolts in the right window before power. After the switch, all three machines should show bottles. Buy both tiers at a Standard Perk machine. Only that rack should advance. Listen for one glass clink when each tray lands. The bottles should settle without jumping back up. On Nacht it moves immediately. On the other maps it waits for the drink to finish. A refused or refunded purchase should leave it still.
-- Hire three Companions. Count the amber marks under the chevrons and look for a loop aerial, two spare cells and a reel. While the squad is resting, step about a metre and a half to one side. Check that they glance your way at slightly different times, then face forward. Try an order midway through a glance and check for a smooth turn.
+- Hire three Companions. Count the amber marks under the chevrons and look for a loop aerial, two spare cells and a reel. Let them rest for ten seconds. Look for a tilt, a double take and a glance down. Step about a metre and a half to one side. Check that they glance your way at slightly different times, then face forward. Give an order midway through a glance. Watch for three nods in quick succession. Start walking again and check that nobody waits to finish the nod.
 - In co-op, compare both players’ views when one player goes down near an idle squad. The reaction should never delay movement or interrupt an order.
 
 From v0.22.0

@@ -60,3 +60,14 @@ The [eleven new in-game views](../img/g/living-world-ii/) come from solo session
 - Page 7 shows the fan on Nacht der Untoten and the lamp on Verrückt. Two 60 fps recordings caught the drop in the Shi No Numa collector at frame 182 and the raised valve cap on Der Riese at frame 192. Both counts start at zero.
 - Page 24 shows three hired Companions lined up on Nacht der Untoten. Each wears a different pack. The lower image is a Blender study of those packs.
 - Page 32 shows the same window on a Stamin-Up machine in the Der Riese courtyard before and after using the power switch. Both photos crop the same area of the frame.
+
+
+## Living World III
+
+The [thirteen in-game images](../img/g/living-world-iii/) come from private solo test sessions on December 13, 2026. The four Station photos, four wall details and four Companion photos use a 2560 × 1440 camera with the HUD hidden. The guide uses the same exposure adjustment as the previous preview. The screenshot of the menu retains its original colours.
+
+- Page 6 shows the four cabinets on Nacht before a purchase. The insets are [Blender studies](../../art/field/studies/living-world-iii/) of the actual moving parts, with studio lights.
+- Page 7 crops the 1280 × 720 `reply_need_0` frame from `station_receipt_prototype`. The player tried to buy Lightweight at 2,499. The Bonus Points example uses the separate `station_balance_prototype` test.
+- Page 8 shows one frame from each map, counted from zero on the 60 fps timeline. The shutter is open at frame 152 on Nacht, the ward lamp is on at 123 on Verrückt, water falls at 178 on Shi No Numa and the cap lifts at 190 on Der Riese.
+- Page 25 pairs the hired squad on Nacht with a studio view of the three packs. Page 26 shows the same three pack types up close, in slot order. The camera faces the backs of the staged Companions.
+- Page 34 keeps the Living World II comparison of the Stamin-Up machine before and after power.

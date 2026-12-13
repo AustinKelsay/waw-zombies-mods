@@ -41,12 +41,12 @@ python3 scripts/build_guide.py --art --previews dist/guide/art-previews  # compa
 | Pages | Part | Opener headline |
 |---|---|---|
 | 1–4 | Intro: cover, briefing, contents and glossary, the four modes | |
-| 5–15 | I · Enhanced Mode: Stations, Room sounds, Classes, Perks, Apex Perks, Pack-a-Punch, Bonus Points, Pack Leader, Elite zombies (two pages) | "Gear up." |
-| 16–22 | II · The Arsenal: the six weapons, a page per pair, War Club, melee slot, Mystery Box | "New hardware." |
-| 23–25 | III · Squad and Movement: Companions, movement | "Bring backup." |
-| 26–33 | IV · The Zombie Gauntlet: how a Run works, Directives, Bounties and Requisitions, Boons, what you keep, Roguelite, Perk Machine signs | "One run. Four maps." |
-| 34–39 | V · The Workshop: art direction, motion, under the hood, timeline, what's cooking | "Built fast. Still cooking." |
-| 40 | Back cover: install and get started | |
+| 5–16 | I · Enhanced Mode: Stations, Paying at a Station, Room sounds, Classes, Perks, Apex Perks, Pack-a-Punch, Bonus Points, Pack Leader, Elite zombies (two pages) | "Gear up." |
+| 17–23 | II · The Arsenal: the six weapons, a page per pair, War Club, melee slot, Mystery Box | "New hardware." |
+| 24–27 | III · Squad and Movement: Companions, Squad cues, Movement | "Bring backup." |
+| 28–35 | IV · The Zombie Gauntlet: how a Run works, Directives, Bounties and Requisitions, Boons, what you keep, Roguelite, Perk Machine signs | "One run. Four maps." |
+| 36–41 | V · The Workshop: art direction, motion, under the hood, timeline, what's cooking | "Built fast. Still cooking." |
+| 42 | Back cover: install and get started | |
 
 A small script at the end of `guide.html` fills in the page numbers, so you never edit them by hand:
 - every page's folio number (`NN / total`);

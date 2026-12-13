@@ -30,19 +30,19 @@ python3 scripts/preview_bz_models.py --transparent --out docs/art/field/studies 
 python3 scripts/preview_bz_models.py --transparent --out docs/art/field/studies --size 960 --views back_three_quarter bz_companion_rig
 ```
 
-Studies IV–VII and the guide’s detail views are [assembled model renders](field/studies/living-world-ii/). These use the generated meshes, UVs and colour, normal and gloss maps in Blender Cycles. For the cabinets, assemble the moving parts at the local pivots in `bz_stations_fit_parts`. For the wall fittings, use the offsets from each housing in `bz_stations_fit_room`. For the three packs, undo the spine attachment transform before posing them upright. For the bottle rack, align the case and carrier origins. Turn the carrier half a revolution to show the unpowered state. The floor, lighting, shadows and reflections belong to the studio. Label these views **Concept art**.
+Studies IV–VI and the guide’s detail views use the [Living World III assemblies](field/studies/living-world-iii/). Study VII keeps the [Living World II bottle rack](field/studies/living-world-ii/bottles-wide.jpg). These use the generated meshes, UVs and colour, normal and gloss maps in Blender Cycles. For the cabinets, assemble the moving parts at the local pivots in `bz_stations_fit_parts`. For the wall fittings, use the offsets from each housing in `bz_stations_fit_room`. For the three packs, undo the spine attachment transform before posing them upright. For the bottle rack, align the case and carrier origins. Turn the carrier half a revolution to show the unpowered state. The floor, lighting, shadows and reflections belong to the studio. Label these views **Concept art**.
 
 The cabinet study shows each mechanism near its widest travel. The wall study places the four map fittings side by side, with the lamp lit, a droplet in flight and the pressure hand dropping as the cap lifts. The pack study shows the markings in slot order. The third view of the rack separates the carrier from the case to show all four trays. Use the live scenarios below to check timing, contrast in fog and fit against the wall.
 
 ## Current build inventory
 
-The sheets include earlier designs. For the current roster, see [the mesh generator](../../scripts/generate_bz_weapon_models.py) and [the Perk Machine generator](../../scripts/bz_vending_reskin.py). The build links **66 original meshes and 12 Perk Machine reskins**. The 26 HUD icons are separate.
+The sheets include earlier designs. For the current roster, see [the mesh generator](../../scripts/generate_bz_weapon_models.py) and [the Perk Machine generator](../../scripts/bz_vending_reskin.py). The build links **75 original meshes and 12 Perk Machine reskins**. The 26 HUD icons are separate.
 
 | Group | Count | What ships |
 |---|---:|---|
 | Core | 19 | Six first-person and six world models, three airborne forms, four Station cabinets |
-| Station fittings | 16 | Rollers, gauge hand, four pilot lamps, motes, sill and eight other mechanical parts |
-| Room fittings | 9 | One housing and one moving part per map. Der Riese adds a spring cap and reuses the Station gauge hand. |
+| Station fittings | 21 | Includes the pour valve and stream, chart reader, sliding drawer and flywheel |
+| Room fittings | 13 | Four housings, eight moving parts and a spring cap. Der Riese also reuses the Station gauge hand. |
 | Arsenal | 4 | Cluster Grenade first-person, world and detached models, plus the Bowie Knife wall display |
 | Pack-a-Punch | 12 | Acid Sprayer, Cryo Cannon and Multi-Crossbow, two upgrades each in both perspectives |
 | Other | 4 | Three Companion packs and Bonus Points |
@@ -100,7 +100,9 @@ The Pack-a-Punch press uses two copies of one roller mesh. Each has four tractio
 
 The Perk Station and Class Altar share a counterweighted gauge hand. Each has a small idle tick and a longer sweep on payment. The brass slides ride the three ampoule rails. The Class Altar’s straightedge runs between two fixed scales on the 20-degree glass. Each scale has a red centre mark. The Squad Station’s vise turns about its screw above nine numbered drawers. Run `living_stations` on Nacht to measure travel and return angles and record all three transactions.
 
-The scales and drawer plates share a 145 × 45 texel patch on the existing 512 × 512 frame sheet. The two amber stops on the vise sample the space between holes on the pegboard sheet. The Perk Station uses 1,098 triangles, the Class Altar 985, the Squad Station 1,082 and the press 1,140. Count both roller instances and all the fittings against Sheet 08.
+The scales and drawer plates share a 145 × 45 texel patch on the existing 512 × 512 frame sheet. The two amber stops on the vise sample the space between holes on the pegboard sheet. The Perk Station uses 1,096 triangles, the Class Altar 993, the Squad Station 1,099 and the press 1,136. Each assembled cabinet uses four materials. Count both roller instances and all the fittings against Sheet 08.
+
+Inspect the linkages at normal speed and one frame at a time. Follow the white index mark on the flywheel. It turns three times against two turns of the upper roller and stops at its starting angle. Watch the green stream reach the grate while the tap is open. The ring on the Class Altar should stay on the ruler along the entire diagonal, even on its return. The middle drawer on the Squad Station travels 3.8 units. Check for gaps behind the drawer and between the folded guard and the drafting square. The latch should sound as the last part comes to rest.
 
 The two sleeve guards rise 12 units to uncover the Perk Station’s return tubes. On maps with bottles, light the pilot as the drink starts and wait for the drink to apply before moving the sleeves and slides. A refund or Stage transition cancels the stroke. On Nacht, start on menu close. The Class Altar’s crest flips on a transverse axle, catches at 192 degrees and settles back 12 degrees to reveal its compass rose. The Squad Station’s slatted guard rises 22.5 units behind the vise. The press slides two halves of one guard along its own axis, including on Shi No Numa’s diagonal wall. The half-rings on the guard form one violet locking ring with a 0.4-unit seam and separate as the rollers brake.
 
@@ -112,16 +114,20 @@ The fitting stays at its original wall in Gauntlet Roguelite. Register the mount
 
 All eleven Roguelite machine designs share a bottle rack. Align its axis with the machine’s facing direction before applying the body’s yaw correction. Its pivot sits 15.45 units forward, 12.6 across and 48.1 above the base. The fixed case uses 216 triangles. The 504-triangle carrier turns inside it to show either the yellow power plates or three returnable bottles. A fourth tray waits under the upper hood. Keep all four trays identical. WaW blends a direct change of origin between frames. A second instance of the carrier holds the same pose while the first returns 7.6 units to the top. Show only one carrier at a time. Register both with the case for cleanup. The single opaque `mtl_bz_vend_glass` sheet holds the glass, labels, stamped caps and enamel signs. Reuse the kiosk metals for the case and trays. Neither part takes collision, a HUD slot or an effect. Play one spatial glass clink at the bottom of each sale, before the spring returns. A power change alone should stay quiet at the rack.
 
-The nearby wall carries a separate housing and moving parts. They share the Perk Station’s cleanup list and have no collision or Use trigger. Fit their mounting plane at the bracket height. Keep the moving model inside its cage, pipe or guard and align the sound with the moving part. The shared `mtl_bz_room_glass` sheet has punched bronze, opal glass, enamel and water regions. All are opaque. The only ambient particle is one short, existing vapour effect on the solo factory outlet.
+The nearby wall carries a separate housing and moving parts. They share the Perk Station’s cleanup list and have no collision or Use trigger. Fit their mounting plane at the bracket height. Keep the moving model inside its cage, pipe or guard and align the sound with the moving part. The shared `mtl_bz_room_glass` sheet has punched bronze, opal glass, enamel and water regions. All are opaque. The water and spray are opaque meshes. The factory outlet adds a short puff of existing vapour in solo. The relay windows and the exposed band on the valve use unlit surfaces. They cast no light on the wall.
 
-| Map | Moving part | Triangles including housing |
-|---|---|---:|
-| Nacht der Untoten | Four pitched vanes behind a fixed grille | 440 |
-| Verrückt | A rotating half-lit tube behind steel bars | 280 |
-| Shi No Numa | Three beads falling into a collector | 572 |
-| Der Riese | Indexed red handwheel, falling pressure hand and spring cap with four pale slots | 692 |
+| Map | Moving parts | Triangles with housing | Vertices |
+|---|---|---:|---:|
+| Nacht der Untoten | Four fan blades behind a fixed grille and a hinged lower flap | 626 | 448 |
+| Verrückt | A rotating half-lit tube behind steel bars and a moving contact | 684 | 488 |
+| Shi No Numa | Falling water and a separate splash at the lip of the funnel | 692 | 477 |
+| Der Riese | Indexed red handwheel, gauge hand, rising band and spring cap | 698 | 487 |
 
-The three packs share one attachment point and two materials. The loop aerial, reserve cells and cable spool use 644, 650 and 640 triangles respectively. The bottom strip of the pack steel sheet holds cable windings, ribbed sockets and screw heads. Keep the normal and gloss maps aligned with those details. Each has one to three small amber pips below the chevrons. The trim lives on the last fifth of the identification sheet, away from the bright marks and their dark backing. Keep those marks visible at 500 units. Check the shoulder fittings in `companion_reactions` and the rear and side markings in `companion_pack_gates_*`.
+Each wall assembly uses four materials. Check that the Nacht flap closes before the blades stop. The Verrückt windows show the power state through a flicker. A splash should appear only at the bottom of each fall on Shi No Numa. On Der Riese, the band and the cap must move independently.
+
+The three packs share one attachment point and two materials. The loop aerial, reserve cells and cable spool use 638, 644 and 634 triangles respectively. The bottom strip of the pack steel sheet holds cable windings, ribbed sockets and screw heads. Keep the normal and gloss maps aligned with those details. Each has one to three small amber pips below the chevrons. The trim lives on the last fifth of the identification sheet, away from the bright marks and their dark backing. Keep those marks visible at 500 units. Check the shoulder fittings in `companion_reactions` and the rear and side markings in `companion_pack_gates_*`.
+
+Watch the three packs during an uninterrupted idle. The loop aerial tips to one side, the twin cells turn back for a second look and the cable reel dips before it rises. An owner moving at least 48 units within earshot can draw a glance. A nearby order takes priority, with a 100 ms delay between slots. Let movement and combat interrupt the gesture. The stock breathing animation should continue under the turn.
 
 The Portal crystal hovers about 44 units above the fixed trigger. In the final 1.5 seconds its cage spins faster and sinks. The Boomerang eases into the catch. The three wings repeat every 120 degrees, so the roll stays below 60 degrees per 50 ms step. Both animations reuse the existing models and effects.
 

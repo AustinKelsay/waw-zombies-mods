@@ -115,9 +115,6 @@
 .room-scenes { position: absolute; inset: 182px 48px 93px; display: grid; grid-template-columns: 1fr 1fr; gap: 23px 36px; }
 .room-scene { display: grid; grid-template-columns: 330px 1fr; gap: 19px; align-items: center; border-top: 1px solid var(--rule); padding-top: 15px; }
 .room-scene .frame { position: relative; height: 190px; }
-.room-scene:first-child img { transform: scale(1.45); }
-.room-scene:nth-child(2) img { transform: scale(1.34); transform-origin: 50% 38%; }
-.room-scene:last-child img { transform: scale(1.29); }
 .room-scene h3 { color: var(--hue); margin-bottom: 13px; }
 .room-scene p { color: var(--paper-2); line-height: 1.32; font-size: 16px; }
 
@@ -132,6 +129,27 @@
 .stn .hue-bar { margin-top: 12px; width: 40px; }
 table.stn-t { position: absolute; left: 48px; top: 500px; width: 1184px; }
 .stn-note { position: absolute; left: 48px; top: 652px; }
+
+/* Station balance */
+.receipt-example { position: absolute; left: 48px; top: 174px; width: 642px; }
+.receipt-example img { width: 100%; display: block; border: 1px solid var(--brass); }
+.receipt-example .cap { margin-top: 9px; }
+.receipt-steps { position: absolute; left: 735px; width: 490px; top: 179px; }
+.receipt-steps h3 { font-size: 34px; }
+.receipt-steps p { font-size: 17px; line-height: 1.4; margin-top: 12px; color: var(--paper-2); }
+.receipt-steps dl { margin: 17px 0; font-size: 17px; font-family: var(--din); letter-spacing: .04em; }
+.receipt-steps dl > div { display: flex; justify-content: space-between; padding: 6px 10px; border-bottom: 1px solid #e9e2cf24; }
+.receipt-steps dl > div:last-child { color: var(--brass-hi); background: #c9a24a16; font-weight: 700; border-color: var(--brass); }
+.receipt-steps dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* Companion signals */
+.squad-line { position: absolute; inset: 184px 48px auto; display: grid; grid-template-columns: repeat(3,1fr); gap: 22px; --hue: var(--xbow); }
+.squad-line .frame { position: relative; height: 286px; }
+.squad-line h3 { font-size: 30px; margin-top: 15px; }
+.squad-line h3 b { font: 700 16px var(--din); color: var(--xbow); letter-spacing: .12em; margin-right: 9px; }
+.squad-line p { color: var(--paper-2); margin-top: 9px; font-size: 16px; line-height: 1.4; }
+.squad-tip { position: absolute; left: 48px; right: 48px; top: 612px; padding-top: 12px; border-top: 1px solid #e9e2cf33; font-size: 16px; }
+.squad-tip b { font: 700 14px var(--din); text-transform: uppercase; color: var(--xbow); letter-spacing: .08em; }
 
 /* ---------- 08 classes ---------- */
 .cl-shot { left: 48px; top: 186px; width: 624px; height: 351px; }
@@ -424,7 +442,8 @@ table.perks td.t2 { border-left: 1px solid var(--rule); padding-left: 16px; }
 .stn .frame img { transform: scale(1.11); transform-origin: 50% 64%; }
 .stn:nth-child(2) .frame img { transform: scale(1.24); transform-origin: 50% 83%; }
 .shop-view { transform: scale(1.16); }
-img[src^="img/g/living-world-ii/"] { filter: brightness(1.22) contrast(1.07) saturate(1.05); }
+img[src^="img/g/living-world-ii/"],
+img[src^="img/g/living-world-iii/"]:not(.receipt-menu) { filter: brightness(1.22) contrast(1.07) saturate(1.05); }
 .pp-tri .frame, .ar .cpt { background: radial-gradient(ellipse at center, #394049, #13171b); }
 .ar:nth-child(n+4) .eng img { object-position: 50% 50%; transform: scale(1.24); transform-origin: center; }
 .ar:nth-child(5) .eng img { transform: scale(2.2); transform-origin: 69% 75%; }
