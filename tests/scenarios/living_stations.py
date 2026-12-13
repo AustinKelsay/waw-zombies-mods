@@ -1,0 +1,67 @@
+"""Measure and film purchase strokes on Nacht's installed Stations."""
+
+import _common as common
+import _matrix
+from art_capture import game_ms, motion, wait_until_ms
+from waw_harness.scenarios import Scenario
+
+
+SCENARIO = Scenario(
+    id="living_stations",
+    title="Station gauges, slides and vise respond to paid menu clicks and return home",
+    map_name="nazi_zombie_prototype",
+    tiers=("nightly",),
+    dvars=common.ENHANCED_DVARS,
+    launch_cmd="+map",
+    fresh_boot=True,
+    timeout_s=300.0,
+)
+
+
+def _sample(ctx, sid, home):
+    fields = ctx.probe("station_motion")
+    roll = float(fields[sid + "_roll"])
+    # The engine can wrap the crank's negative resting angle around 360.
+    swing = abs((roll - home + 180) % 360 - 180)
+    travel = float(fields.get(sid + "_travel", 0))
+    return int(fields["time"]), swing, travel
+
+
+def run(ctx):
+    spots = _matrix.NACHT.stations
+    with ctx.step("arrange"):
+        common.arrange_solo(ctx, points=50000, freeze=False)
+        ctx.wait_event("BZ_EVENT", "ROUND_START", since=0, timeout_s=120)
+        ctx.send("freeze_ai 1")
+
+    for sid, button, item, pitch, home, distance in (
+        ("perks", "btn_perk_juggernog", "juggernog", 8, 48, 20.8),
+        ("class", "btn_class_assassin", "assassin", 26, 62, 17.2),
+        ("arsenal", "btn_companion_hire", "hire", 27, -16, 0),
+    ):
+        with ctx.step(sid):
+            common.stand_at(ctx, spots[sid], pitch=pitch)
+            wait_until_ms(ctx, game_ms(ctx) + 750)
+            ctx.capture(sid + "_idle")
+            common.open_station(ctx, sid, spots=spots, pitch=pitch)
+            with motion(ctx, sid, 45, stop_on_exit=True):
+                # Nacht applies perks directly, so the buyer dismisses all three menus.
+                event = common.click_item(ctx, sid, button, item, spots=spots)
+                common.close_station(ctx)
+                ctx.require(sid + "_paid", event.fields.get("status") == "ok" and int(event.fields["cost"]) > 0,
+                            event.raw)
+                samples = [_sample(ctx, sid, home)]
+                start = samples[0][0]
+                ctx.capture(sid + "_stroke")
+                for ms in (250, 550, 850, 1400, 2550):
+                    wait_until_ms(ctx, start + ms)
+                    samples.append(_sample(ctx, sid, home))
+                common.record(ctx, sid + "_motion", samples)
+                ctx.capture(sid + "_rest")
+            ctx.check(sid + "_turns", max(angle for _, angle, _ in samples) > 50, str(samples))
+            if distance:
+                peak = max(travel for _, _, travel in samples)
+                ctx.check(sid + "_travels", distance * 0.65 < peak <= distance + 0.1, str(samples))
+            # A small idle tick is allowed on the gauges, never on the crank.
+            _, angle, travel = samples[-1]
+            ctx.check(sid + "_home", angle <= (13.1 if distance else 0.1) and travel < 0.1, str(samples))

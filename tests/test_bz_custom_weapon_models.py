@@ -43,10 +43,18 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
 
         known_materials = set(bz_models.ALL_CUSTOM_MATERIALS)
         for mesh in meshes:
-            self.assertGreaterEqual(len(mesh.verts), 40, f"{mesh.name} has too few vertices")
+            # Single mechanical parts share the cabinet's material and geometry budget.
+            minimum = {
+                "bz_station_needle": (10, 16, 1),
+                "bz_station_doser": (24, 36, 1),
+                "bz_station_plotter": (24, 36, 2),
+                "bz_station_crank": (30, 36, 2),
+                "bz_station_float": (16, 16, 1),
+            }.get(mesh.name, (40, 40, 2))
+            self.assertGreaterEqual(len(mesh.verts), minimum[0], f"{mesh.name} has too few vertices")
             self.assertLessEqual(len(mesh.verts), 4000, f"{mesh.name} exceeds WaW 1.7 safe viewmodel vertex budget")
-            self.assertGreaterEqual(len(mesh.faces), 40, f"{mesh.name} has too few faces")
-            self.assertGreaterEqual(len(mesh.materials), 2, f"{mesh.name} should use multi-material detailing")
+            self.assertGreaterEqual(len(mesh.faces), minimum[1], f"{mesh.name} has too few faces")
+            self.assertGreaterEqual(len(mesh.materials), minimum[2], mesh.name)
             for mat_name in mesh.materials:
                 self.assertIn(mat_name, known_materials)
 
@@ -236,12 +244,39 @@ class TestCustomWeaponModelGenerator(unittest.TestCase):
                     self.assertLess(max(u_values), 0.5)
         self.assertEqual(insert_count, 2)
 
-    def test_assembled_press_stays_within_the_station_budget(self) -> None:
-        press = bz_models.build_station_kiosk("bz_station_pap_kiosk", "pap")
+    def test_assembled_kiosks_share_the_cabinet_budget(self) -> None:
+        meshes = {m.name: m for m in bz_models.build_all_meshes()}
+        for sid, verts, tris, parts in (
+            ("perks", 1450, 1100, ("needle", "doser")),
+            ("class", 1350, 1000, ("needle", "plotter")),
+            ("arsenal", 1450, 1100, ("crank",)),
+            ("pap", 1500, 1150, ("pap_roller", "pap_roller", "float")),
+        ):
+            cabinet = meshes[f"bz_station_{sid}_kiosk"]
+            assembly = [cabinet] + [meshes[f"bz_station_{part}"] for part in parts]
+            self.assertLessEqual(sum(len(m.verts) for m in assembly), verts, sid)
+            self.assertLessEqual(sum(len(m.faces) for m in assembly), tris, sid)
+            for part in assembly:
+                self.assertLessEqual(set(part.materials), set(cabinet.materials), part.name)
+
+    def test_station_hands_and_vise_clear_their_surrounds(self) -> None:
+        needle = bz_models.build_station_needle()
+        for (x, y, z), _ in needle.verts:
+            self.assertGreater(x, 0)  # clear of the porcelain at every angle
+            self.assertLess(math.hypot(y, z), 3.0)
+        crank = bz_models.build_station_crank()
+        for (x, y, z), _ in crank.verts:
+            self.assertLessEqual(16.6 + x, 17)
+            self.assertGreater(16.6 - abs(x), 13.8)  # outside the slab when vertical
+        caps = [face for face in crank.faces if crank.materials[face.mat_idx].endswith("_glow")]
+        self.assertEqual(len(caps), 24)
+        for face in caps:
+            for u, v in (face.uv0, face.uv1, face.uv2):
+                self.assertLessEqual(abs(u - 0.5), 0.011)
+                self.assertLessEqual(abs(v - 0.5), 0.021)
+
+    def test_press_rollers_fit_the_fixed_axles(self) -> None:
         drum = bz_models.build_press_roller()
-        self.assertLessEqual(len(press.faces) + 2 * len(drum.faces), 1150)
-        self.assertLessEqual(len(press.verts) + 2 * len(drum.verts), 1500)
-        self.assertLessEqual(set(drum.materials), set(press.materials))
         self.assertEqual(len([f for f in drum.faces if drum.materials[f.mat_idx].endswith("_glow")]), 16)
         for (x, y, z), _ in drum.verts:
             self.assertLess(abs(x), 10.8)

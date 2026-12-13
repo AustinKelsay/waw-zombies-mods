@@ -56,7 +56,7 @@
 // position, so a solo scenario can stream the npc aliases a co-op guest's shots would).
 // refill_ammo (#282: max reserve and a full clip for the held weapon, so a real held trigger can fire for a
 // whole round).
-// Read-only Probe vocabulary: probe hud|perks|weapons|world|players|ai|companions|class|wall_use|powerups|variant|stock_jugg|directive|bounty.
+// Read-only Probe vocabulary: probe hud|perks|weapons|world|players|ai|companions|class|station_motion|wall_use|powerups|variant|stock_jugg|directive|bounty.
 // probe directive (#426): this Stage's Directive ids, the badge and Prep texts, the saved last roll and the
 // Headhunter hit counters. The roll knob is the dvar gauntlet_test_directive <id[,id]|none> (set at boot).
 // Read-only sampler (TH-T4, #141): trace weapon|origin|spine ticks (1-80) ACKs at once,
@@ -844,6 +844,27 @@ bzt_agent_show_model( toks )
 	m.angles = ( pitch, Int( toks[5] ), roll );
 	m SetModel( name );
 	level.bzt_shown_models[level.bzt_shown_models.size] = m;
+	// Fit the same moving parts as a live cabinet for art captures.
+	if ( IsDefined( level.bz_station_list ) )
+	{
+		for ( i = 0; i < level.bz_station_list.size; i++ )
+		{
+			if ( level.bz_station_list[i].model_name != name )
+			{
+				continue;
+			}
+			copy = SpawnStruct();
+			copy.id = level.bz_station_list[i].id;
+			copy.origin = m.origin;
+			copy.angles = m.angles;
+			maps\_bz_stations::bz_stations_fit_parts( copy );
+			for ( j = 0; j < copy.parts.size; j++ )
+			{
+				level.bzt_shown_models[level.bzt_shown_models.size] = copy.parts[j];
+			}
+			break;
+		}
+	}
 	return bzt_agent_result( true, "", "model=" + name + ";count=" + level.bzt_shown_models.size );
 }
 
@@ -1469,6 +1490,11 @@ bzt_agent_probe( seq, toks, p )
 	{
 		bzt_agent_emit( "PROBE", head + bzt_agent_probe_melee_slot( p ) );
 		return bzt_agent_result( true, "", "kind=melee_slot" );
+	}
+	if ( kind == "station_motion" )
+	{
+		bzt_agent_emit( "PROBE", head + bzt_agent_probe_station_motion() );
+		return bzt_agent_result( true, "", "kind=station_motion" );
 	}
 	if ( kind == "wallbuys" )
 	{
@@ -2217,6 +2243,28 @@ bzt_agent_probe_melee_slot( p )
 		";out=" + bzt_agent_bool( p.bz_boomerang_in_flight ) + ";altmelee=" + bzt_agent_bool( p HasPerk( "specialty_altmelee" ) ) +
 		";has_altmelee=" + bzt_agent_bool( p.has_altmelee ) + ";downed=" + bzt_agent_bool( IsDefined( p.revivetrigger ) ) +
 		";alive=" + bzt_agent_bool( IsAlive( p ) ) + ";current=" + p GetCurrentWeapon();
+}
+
+bzt_agent_probe_station_motion()
+{
+	fields = "time=" + GetTime();
+	for ( i = 0; i < level.bz_station_list.size; i++ )
+	{
+		st = level.bz_station_list[i];
+		if ( IsDefined( st.slide ) )
+		{
+			fields += ";" + st.id + "_travel=" + Distance( st.slide.origin, st.slide.bz_home );
+		}
+		if ( IsDefined( st.needle ) )
+		{
+			fields += ";" + st.id + "_roll=" + st.needle.angles[2];
+		}
+		if ( IsDefined( st.crank ) )
+		{
+			fields += ";arsenal_roll=" + st.crank.angles[2];
+		}
+	}
+	return fields;
 }
 
 bzt_agent_probe_wallbuys( p )

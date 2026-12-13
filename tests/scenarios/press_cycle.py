@@ -31,7 +31,7 @@ def run(ctx):
         wait_until_ms(ctx, game_ms(ctx) + 900)
         ctx.capture("idle")
     with ctx.step("press_cycle"):
-        common.open_station(ctx, "pap", spots=spots)
+        common.open_station(ctx, "pap", spots=spots, pitch=35)
         with motion(ctx, "press_cycle", 45, stop_on_exit=True):
             event = common.click_item(ctx, "pap", "btn_pap_single", "single_pap", spots=spots)
             ctx.require("press_paid", event.fields.get("status") == "ok", event.raw)
@@ -40,9 +40,12 @@ def run(ctx):
             time.sleep(3.5)
             common.close_station(ctx)
             start = game_ms(ctx)
-            common.stand_at(ctx, spots["pap"], pitch=35)
+            travel = []
             for ms in (250, 650, 1050, 1450, 1950, 2350, 3250):
                 # A slow capture can outlast the next target. Label the actual sample time.
                 wait_until_ms(ctx, start + ms)
                 elapsed = game_ms(ctx) - start
+                travel.append(float(ctx.probe("station_motion")["pap_travel"]))
                 ctx.capture(f"press_{elapsed}")
+            ctx.check("sight_band_rises", 7.5 < max(travel) <= 10.1, str(travel))
+            ctx.check("sight_band_returns", travel[-1] < 0.1, str(travel))

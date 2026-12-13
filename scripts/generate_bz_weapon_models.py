@@ -127,6 +127,11 @@ ALL_CUSTOM_XMODELS: tuple[str, ...] = (
     "bz_station_arsenal_kiosk",
     "bz_station_pap_kiosk",
     "bz_station_pap_roller",
+    "bz_station_needle",
+    "bz_station_doser",
+    "bz_station_plotter",
+    "bz_station_crank",
+    "bz_station_float",
     # Wave 2 (NSV-W2, Sheet 09 — 7 XMODELs, +3 weapons, 0 FX)
     "viewmodel_bz_pap_cluster",
     "world_bz_pap_cluster",
@@ -2788,7 +2793,8 @@ def build_station_kiosk(name: str, kind: str) -> MeshBuilder:
             m.add_quad_uv(glow, p_bl, p_br, p_tr, p_tl, (u0, 0.92), (u1, 0.92), (u1, 0.08), (u0, 0.08))
         # 3 slender steel-caged emerald serum ampoules (recessed vertical slits clear of collars, ZERO ring clipping!)
         for tube, ty in enumerate((-5.6, 0.0, 5.6)):
-            m.add_tapered_prism(frame, (7.7, ty, 27.0), (7.7, ty, 54.0), 1.65, 1.65, sides=8, bone_idx=0)
+            m.add_tapered_prism(frame, (7.7, ty, 27.0), (7.7, ty, 54.0), 1.65, 1.65, sides=8,
+                                cap_start=False, cap_end=False)  # buried inside the end collars
             # Each chamber has its own fill line and inspection scale.
             center = (tube + 0.5) / 4
             u0, u1 = center - _SERUM_HALF_WIDTH, center + _SERUM_HALF_WIDTH
@@ -2871,7 +2877,7 @@ def build_station_kiosk(name: str, kind: str) -> MeshBuilder:
         # Tactile brass rotary dials & toggle switches mounted on left/right control cheeks & lower rail!
         for dy in (-12.8, +12.8):
             for rx_off, rz_off in ((-3.5, 40.8), (1.0, 39.2), (5.5, 37.6)):
-                m.add_tapered_prism(brass, (rx_off, dy, rz_off - 0.3), (rx_off + 0.5, dy, rz_off + 0.9), 0.95, 0.82, sides=8, bone_idx=0)
+                m.add_tapered_prism(brass, (rx_off, dy, rz_off - 0.3), (rx_off + 0.5, dy, rz_off + 0.9), 0.95, 0.82, sides=8, cap_start=False)
         for dy in (-6.0, 0.0, +6.0):
             m.add_tapered_prism(brass, (9.6, dy, 35.8), (10.8, dy, 36.4), 0.72, 0.62, sides=6, bone_idx=0)
         # Slender curved open rear steel fork yoke holding pointed heraldic "935" shield crest (peaking cleanly at z=58.0u!)
@@ -2933,14 +2939,13 @@ def build_station_kiosk(name: str, kind: str) -> MeshBuilder:
         # Thick dark forged-iron armored benchtop slab (z=30.2..33.0) with lighter steel front edge trim!
         add_aabb(iron, -13.8, -26.8, 30.2, 13.8, 26.8, 33.0, bevel=0.40)
         # BOLD sculpted heavy machinist's bench vise on PLAYER'S FRONT-LEFT (y = -22..-12, high-contrast steel jaw plates!)
-        m.add_tapered_prism(frame, (8.8, -17.2, 32.9), (8.8, -17.2, 34.8), 4.2, 3.6, sides=8, bone_idx=0)
+        m.add_tapered_prism(frame, (8.8, -17.2, 32.9), (8.8, -17.2, 34.8), 4.2, 3.6, sides=8, cap_start=False)
         add_aabb(frame, 5.4, -20.8, 34.6, 9.6, -13.6, 40.4, bevel=0.40)        # tall rear fixed jaw + anvil deck
         add_aabb(iron, 9.4, -20.6, 38.2, 10.2, -13.8, 40.2)                   # contrasting machined jaw face
         add_aabb(frame, 11.4, -20.8, 34.6, 15.2, -13.6, 40.2, bevel=0.40)     # tall sliding front jaw
         add_aabb(iron, 10.8, -20.6, 38.2, 11.6, -13.8, 40.0)                  # contrasting front jaw face
         add_aabb(iron, 8.6, -19.0, 34.6, 12.2, -15.4, 37.2)                   # forged slide beam
-        m.add_tapered_prism(brass, (15.0, -17.2, 36.8), (16.98, -17.2, 36.8), 0.72, 0.72, sides=6, bone_idx=0)
-        m.add_tapered_prism(brass, (16.6, -22.2, 36.8), (16.6, -12.2, 36.8), 0.36, 0.36, sides=6, bone_idx=0)
+        m.add_tapered_prism(brass, (15.0, -17.2, 36.8), (16.98, -17.2, 36.8), 0.72, 0.72, sides=6, cap_start=False)
         # Rear armored tool wall + single [0,1]-mapped warm dark-amber perforated pegboard panel (outward +X CCW: -Y -> +Y!)
         add_aabb(frame, -13.6, -26.2, 33.0, -5.6, 26.2, 57.5, bevel=0.4)
         m.add_quad_uv(
@@ -3034,7 +3039,7 @@ def build_station_kiosk(name: str, kind: str) -> MeshBuilder:
                           (13.72, right, high), (13.72, left, high),
                           (u0, v0), (u1, v0), (u1, v1), (u0, v1))
         # DETACHED asymmetric PLAYER'S-RIGHT (+Y) exhaust flue rising 10.4u proud to exact 68.0u H w/ clean air gap outside crown (total W <= 40.6u! F31)
-        m.add_tapered_prism(iron, (-2.2, +20.1, 22.0), (-2.2, +20.1, 67.6), 1.65, 1.50, sides=8, bone_idx=0)
+        m.add_tapered_prism(iron, (-2.2, +20.1, 22.0), (-2.2, +20.1, 67.6), 1.65, 1.50, sides=8, cap_end=False)
         m.add_tapered_prism(frame, (-2.2, +20.1, 65.0), (-2.2, +20.1, 68.0), 1.85, 1.75, sides=8, bone_idx=0)
         for bz in (28.0, 50.0):
             add_aabb(frame, -3.8, 17.2, bz - 1.3, -0.4, 20.3, bz + 1.3)
@@ -3071,6 +3076,61 @@ def _pack_press_glass(m: MeshBuilder, glow: str) -> None:
     for i, face in enumerate(m.faces):
         if m.materials[face.mat_idx] == glow:
             _remap_faces_to_atlas(m, i, i + 1, glow, 0.025, 0.475)
+
+
+def build_station_needle() -> MeshBuilder:
+    """Counterweighted hand, with its spindle at local zero and its tip at twelve."""
+    m = _FieldMesh("bz_station_needle", "mtl_bz_kiosk_frame")
+    m.add_extruded_yz_profile(m.metal, 0.08, 0.26,
+                              [(0, -1.02), (0.34, -0.12), (0, 2.87), (-0.34, -0.12)])
+    m.finish_metal()
+    return m
+
+
+def build_station_doser() -> MeshBuilder:
+    """Three synchronized brass slides ride the rails flanking the ampoules."""
+    m = MeshBuilder("bz_station_doser", BONES_RIGID, model_type="rigid")
+    for y in (-5.6, 0, 5.6):
+        m.add_box("mtl_bz_kiosk_brass", (0, y, 0), (0.56, 2.72, 1.28))
+    return m
+
+
+def build_station_plotter() -> MeshBuilder:
+    """Straightedge with a steel carriage on each raised end of the map glass."""
+    m = _FieldMesh("bz_station_plotter", "mtl_bz_kiosk_frame")
+    m.add_box("mtl_bz_kiosk_brass", (0, 0, 0), (15.6, 0.56, 0.42), rot_xyz=(0, 20, 0))
+    for x in (-7.8, 7.8):
+        m.add_box(m.metal, rot_y((x, 0, 0), 20), (1.16, 1.62, 0.82), rot_xyz=(0, 20, 0))
+    m.finish_metal()
+    return m
+
+
+def build_station_crank() -> MeshBuilder:
+    """Vise tommy bar about its screw axis, with amber enamel stops."""
+    m = MeshBuilder("bz_station_crank", BONES_RIGID, model_type="rigid")
+    brass = "mtl_bz_kiosk_brass"
+    m.add_tapered_prism(brass, (0, -4.55, 0), (0, 4.55, 0), 0.36, 0.36,
+                        sides=6, cap_start=False, cap_end=False)
+    first_stop = len(m.faces)
+    for side in (-1, 1):
+        m.add_tapered_prism("mtl_bz_kiosk_arsenal_glow", (0, side * 4.44, 0), (0, side * 5.4, 0),
+                            0.7, 1.04, sides=4, cap_start=False, angle_offset_deg=45,
+                            scale_y=0.5, uv_v_repeat=1)
+    # Sample between the pegboard holes. The flattened heads clear the
+    # cabinet's 17u front limit even when the handle is vertical.
+    for i in range(first_stop, len(m.faces)):
+        face = m.faces[i]
+        uv = [(0.49 + u * 0.02, 0.48 + v * 0.04) for u, v in (face.uv0, face.uv1, face.uv2)]
+        m.faces[i] = replace(face, uv0=uv[0], uv1=uv[1], uv2=uv[2])
+    return m
+
+
+def build_station_float() -> MeshBuilder:
+    """Dark sight-glass band between the upper two fixed ferrules."""
+    m = MeshBuilder("bz_station_float", BONES_RIGID, model_type="rigid")
+    m.add_tapered_prism("mtl_bz_kiosk_iron", (0, 0, -0.78), (0, 0, 0.78),
+                        1.52, 1.52, sides=8, cap_start=False, cap_end=False)
+    return m
 
 
 def build_press_roller() -> MeshBuilder:
@@ -3800,7 +3860,7 @@ def _field_surface(u: float, v: float, a: float, b: float, wear: float, grain: f
         return color, height, gloss
 
     if u >= 0.5:
-        # Porcelain dial, red sector, black sweep hand and blued bezel.
+        # Porcelain dial, red sector and blued bezel. The hand pivots in front of the dial.
         dx, dy = x - 0.5, y - 0.5
         radius = math.hypot(dx, dy)
         angle = math.atan2(dx, -dy)
@@ -3818,7 +3878,7 @@ def _field_surface(u: float, v: float, a: float, b: float, wear: float, grain: f
                 color = (30, 28, 25)
         if y > 0.59 and _sample_935_stencil_alpha((x - 0.29) / 0.42, (y - 0.56) / 0.28, pixel * 4) > 0.5:
             color = (62, 55, 41)
-        if _sd_seg(x, y, 0.43, 0.60, 0.70, 0.208) < 0.017 or radius < 0.057:
+        if radius < 0.057:
             color = (34, 28, 23) if radius > 0.024 else (159, 120, 67)
         return color, 0.36, 0.27
 
@@ -5217,6 +5277,11 @@ def build_all_meshes() -> list[MeshBuilder]:
         build_station_kiosk("bz_station_arsenal_kiosk", "arsenal"),
         build_station_kiosk("bz_station_pap_kiosk", "pap"),
         build_press_roller(),
+        build_station_needle(),
+        build_station_doser(),
+        build_station_plotter(),
+        build_station_crank(),
+        build_station_float(),
         # Wave 2 (NSV-W2, Sheet 09 — 7 XMODELs)
         build_pap_cluster_grenade("viewmodel_bz_pap_cluster", is_world=False),
         build_pap_cluster_grenade("world_bz_pap_cluster", is_world=True),

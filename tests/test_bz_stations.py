@@ -52,6 +52,12 @@ STOCK_MAPS = (
     "nazi_zombie_sumpf",
 )
 EXPECTED_STATION_IDS = ("perks", "class", "arsenal", "pap")
+STATION_PARTS = {
+    "perks": ("needle", "slide"),
+    "class": ("needle", "slide"),
+    "arsenal": ("crank",),
+    "pap": ("lower_roller", "upper_roller", "slide"),
+}
 EXPECTED_FACTORY_STATION_IDS = ("perks", "class", "arsenal")
 EXPECTED_STATION_IDS_BY_MAP = {
     "nazi_zombie_factory": EXPECTED_FACTORY_STATION_IDS,
@@ -365,13 +371,13 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
             self.assertIsNot(stations[sid], UNDEFINED, f"Station {sid} did not spawn on Der Riese")
         self.assertIs(stations["pap"], UNDEFINED, "Der Riese must NOT spawn duplicate standalone PaP station")
 
-        # Der Riese: 3 stations x (script_origin + trigger_radius + visible script_model) = 9 entities, zero FX
+        # Der Riese has three anchors, three triggers, three cabinets and five moving fittings.
         station_ents = _station_entities(self.gsc.spawned_entities)
-        self.assertEqual(len(station_ents), 9)
+        self.assertEqual(len(station_ents), 14)
         triggers = [e for e in station_ents if e.classname == "trigger_radius"]
         models = [e for e in station_ents if e.classname == "script_model"]
         self.assertEqual(len(triggers), 3)
-        self.assertEqual(len(models), 3)
+        self.assertEqual(len(models), 8)
         for mdl in models:
             self.assertTrue(bool(mdl.get_field("model")))
         for trig in triggers:
@@ -403,7 +409,102 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
             for sid in EXPECTED_STATION_IDS:
                 self.assertIsNot(stations2[sid], UNDEFINED, f"Station {sid} did not spawn on {non_factory}")
             expected_ids = EXPECTED_STATION_IDS_BY_MAP.get(non_factory, EXPECTED_STATION_IDS)
-            self.assertEqual(len(_station_entities(gsc2.spawned_entities)), len(expected_ids) * 3 + 2, non_factory)
+            expected_count = sum(3 + len(STATION_PARTS[sid]) for sid in expected_ids)
+            self.assertEqual(len(_station_entities(gsc2.spawned_entities)), expected_count, non_factory)
+
+    def test_living_station_strokes_start_only_after_payment_and_return_home(self) -> None:
+        self._enable_all_phase1()
+        self.gsc.level.set_field("script", "nazi_zombie_prototype")
+        self.gsc.call(BZ_HOOKS_MOD, "bz_pre_init")
+        self.gsc.call(BZ_HOOKS_MOD, "bz_init")
+        self.player.set_field("bz_menu_source", "ui")
+        for sid, buy, expected in (
+            ("perks", "buy_perk:juggernog", {"bz_stations_sweep_gauge", "bz_stations_slide"}),
+            ("class", "buy_class:assassin", {"bz_stations_sweep_gauge", "bz_stations_slide"}),
+            ("arsenal", "buy_companion:hire", {"bz_stations_turn_crank"}),
+        ):
+            station = self.gsc.level.get_field("bz_stations")[sid]
+            self.player.set_field("origin", station.get_field("origin"))
+            for score in (0, 50000):
+                self.player.set_field("score", score)
+                self.assertTrue(self.gsc.call(BZ_STATIONS_MOD, "bz_stations_open_for_player", self.player, sid))
+                start = len(self.gsc.thread_intents)
+                self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.player, "bz_station_" + sid, buy)
+                if self.player.get_field("bz_station_open"):
+                    self.assertFalse(any(name in expected for _, name, _ in self.gsc.thread_intents[start:]))
+                    self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.player, "bz_station_" + sid, "close")
+                if score:
+                    # The purchase already started a cycle. A second response shares it.
+                    before = len(self.gsc.thread_intents)
+                    self.gsc.call(BZ_STATIONS_MOD, "bz_stations_cycle", sid)
+                    self.assertEqual(len(self.gsc.thread_intents), before)
+                strokes = [(obj, name, args) for obj, name, args in self.gsc.thread_intents[start:] if name in expected]
+                self.assertCountEqual([name for _, name, _ in strokes], expected if score else [], sid)
+                for part, name, args in strokes:
+                    self.assertIn(part, station.get_field("parts").to_list())
+                    stops = []
+
+                    def observe(receiver, method, params):
+                        if method == "waittill":
+                            stops.append((params[0], receiver.get_field("origin")))
+
+                    self.gsc.async_driver = observe
+                    self.gsc.call_on(part, BZ_STATIONS_MOD, name, *args)
+                    self.gsc.async_driver = None
+                    if name == "bz_stations_slide":
+                        home = part.get_field("bz_home")
+                        self.assertEqual(stops[0][0], "movedone")
+                        self.assertAlmostEqual(_vec_dist(home, stops[0][1]), 20.8 if sid == "perks" else 17.2)
+                        self.assertEqual(_vec_dist(home, part.get_field("origin")), 0)
+                    else:
+                        turns = part.__dict__["rotate_roll_calls"]
+                        self.assertEqual(sum(degrees for degrees, *_ in turns), 0)
+                        self.assertGreater(abs(turns[0][0]), 100)
+                        self.assertTrue(all(event == "rotatedone" for event, _ in stops))
+
+    def test_pressure_sweep_waits_for_an_idle_tick_and_suppresses_the_next_tick(self) -> None:
+        self._enable_all_phase1()
+        self.gsc.call(BZ_HOOKS_MOD, "bz_init")
+        gauge = self.gsc.level.get_field("bz_stations")["perks"].get_field("needle")
+
+        class StopAfterInterval(Exception):
+            pass
+
+        def one_interval():
+            intervals = []
+
+            def drive(receiver, method, params):
+                if method == "wait":
+                    if intervals:
+                        raise StopAfterInterval
+                    intervals.append(params[0])
+
+            self.gsc.async_driver = drive
+            with self.assertRaises(StopAfterInterval):
+                self.gsc.call_on(gauge, BZ_STATIONS_MOD, "bz_stations_idle_gauge", 4.25)
+
+        one_interval()
+        turns = gauge.__dict__["rotate_roll_calls"]
+        self.assertEqual([turn[0] for turn in turns], [-13, 13])
+        self.assertIn((gauge, "bz_tick_done"), self.gsc.notifies)
+        gauge.set_field("bz_ticking", True)
+        events = []
+
+        def finish_tick(receiver, method, params):
+            if method == "waittill":
+                events.append(params[0])
+                if params[0] == "bz_tick_done":
+                    self.assertEqual(len(turns), 2)
+                    self.assertTrue(gauge.get_field("bz_sweeping"))
+                    gauge.set_field("bz_ticking", False)
+
+        self.gsc.async_driver = finish_tick
+        self.gsc.call_on(gauge, BZ_STATIONS_MOD, "bz_stations_sweep_gauge")
+        self.assertEqual(events, ["bz_tick_done", "rotatedone", "rotatedone", "rotatedone"])
+        self.assertFalse(gauge.get_field("bz_sweeping"))
+        gauge.set_field("bz_sweeping", True)
+        one_interval()
+        self.assertEqual(len(turns), 5)
 
     def test_press_turns_only_on_payment_and_shares_an_active_cycle(self) -> None:
         self._enable_all_phase1()
@@ -451,7 +552,7 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
                 self.assertEqual(self.player.get_field("score"), 0)
             self.assertNotIn("rotate_roll_calls", roller.__dict__)
             respond("close")
-            self.assertFalse(self.player.get_field("bz_station_press_pending"))
+            self.assertFalse(self.player.get_field("bz_station_cycle_pending"))
         self.assertEqual(roller.__dict__["rotate_roll_calls"], [(720, 3, 0.35, 0.75)])
 
     def test_verruckt_spawns_one_of_each_station_and_cleans_up(self) -> None:
@@ -466,11 +567,10 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
             self.assertIs(primaries[station.get_field("id")], station)
 
         tracked = _station_entities(self.gsc.level.get_field("bz_station_entities").to_list())
-        expected = [st.get_field(part) for st in instances for part in ("anchor", "trigger", "model")]
-        press = primaries["pap"]
-        expected.extend([press.get_field("lower_roller"), press.get_field("upper_roller")])
+        expected = [st.get_field(part) for st in instances
+                    for part in ("anchor", "trigger", "model", *STATION_PARTS[st.get_field("id")])]
         self.assertEqual(tracked, expected)
-        self.assertEqual(len({id(ent) for ent in tracked}), 14)
+        self.assertEqual(len({id(ent) for ent in tracked}), 20)
         self.assertTrue(all(not ent.deleted for ent in tracked))
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_end_game")
         self.assertTrue(all(ent.deleted for ent in tracked))
@@ -505,7 +605,7 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
                     self.assertAlmostEqual(axis[1] - pos[1], 8.6 * math.sin(math.radians(yaw)))
                     self.assertAlmostEqual(axis[2] - pos[2], height)
                     self.assertAlmostEqual(roller.get_field("angles")[1], yaw + 90)
-            expected_count = len(station_ids) + len(rollers)
+            expected_count = sum(1 + len(STATION_PARTS[sid]) for sid in station_ids)
             self.assertEqual(
                 len(models),
                 expected_count,
@@ -545,7 +645,7 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
         self.assertIs(stations["class"], UNDEFINED)
         self.assertIs(stations["arsenal"], UNDEFINED)
         self.assertIs(stations["pap"], UNDEFINED)
-        self.assertEqual(len(self.gsc.spawned_entities), 3)
+        self.assertEqual(len(self.gsc.spawned_entities), 5)
 
         # The Squad Station follows the Companions gate alone (ADR-0011): Special Weapons on without
         # Companions leaves it unspawned, Companions on spawns it even with every other gate off.

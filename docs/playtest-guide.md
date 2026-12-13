@@ -12,9 +12,11 @@ What changed in recent builds, up to v0.20.0, and what to try. For a plain-langu
 
 ### Station and equipment visuals
 
-New in v0.20.0
+In the Living Stations preview
 
-- On Nacht, Verrückt or Shi No Numa, buy a Pack-a-Punch upgrade. Leave the menu open for a few seconds, then close it. The two rollers should turn in opposite directions for three seconds. A declined purchase should leave them still. Der Riese keeps its original machine.
+- Watch the two pressure gauges for a few seconds. Each hand should tick occasionally. Buy a perk to see the three brass slides drop when the menu closes. Buy a Class and close the menu to see the ruler cross the blue map and return.
+- Hire a Companion. The vise handle should turn, pause and unwind when the menu closes. Opening the menu or being short on points should leave the vise still.
+- On Nacht, Verrückt or Shi No Numa, buy a Pack-a-Punch upgrade. Leave the menu open for a few seconds, then close it. The two rollers should turn in opposite directions for three seconds while the band rises and falls on the violet tube. A declined purchase should leave them still. Der Riese keeps its original machine.
 - In Roguelite, check that the name on each Perk Machine matches its round sign. In a dark room, compare the one-bar and two-bar markings on the three custom primaries after each upgrade.
 - Watch the portal crystal rise, hover, then spin faster and sink before the portal closes. Check a Companion’s side lights from an angle in Verrückt’s courtyard, especially when dust blows through.
 

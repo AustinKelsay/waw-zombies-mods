@@ -9,7 +9,7 @@
 //   - Pack-a-Punch Station (`pap` -> `bz_station_pap` on Nacht, Verruckt, and Shi No Numa;
 //     Der Riese integrates Double PaP + scripted bz_* Tier 1 directly into native PaP)
 //
-// Zero extra FX or model assets required (stays safely within Der Riese's 400-FX cap).
+// Zero extra FX required (stays safely within Der Riese's 400-FX cap).
 // Strictly WaW 1.7 GSC compliant:
 //   - Indexed for-loops only (zero foreach).
 //   - Never attach endon() inside functions called synchronously from parent/engine loops.
@@ -449,6 +449,11 @@ bz_stations_pre_init()
 	PrecacheModel( "bz_station_arsenal_kiosk" );
 	PrecacheModel( "bz_station_pap_kiosk" );
 	PrecacheModel( "bz_station_pap_roller" );
+	PrecacheModel( "bz_station_needle" );
+	PrecacheModel( "bz_station_doser" );
+	PrecacheModel( "bz_station_plotter" );
+	PrecacheModel( "bz_station_crank" );
+	PrecacheModel( "bz_station_float" );
 	bz_wallbuy_pre_init();
 }
 
@@ -521,44 +526,161 @@ bz_stations_get_model_for_station( map_name, station_id )
 	return "";
 }
 
-// The two banks of traction rings share a mesh along local X. Its roll
-// axis points across the cabinet regardless of the Station's map yaw.
-bz_stations_fit_roller( station, height )
+// All fittings use cabinet coordinates (+X out of the front, +Y across).
+// Keep the pivot on the mover so repeated strokes always use the same home.
+bz_stations_fit_part( station, model, offset, yaw_offset, roll )
 {
-	pos = station.origin;
 	yaw = station.angles[1];
-	dir = AnglesToForward( ( 0, yaw, 0 ) );
-	roller = Spawn( "script_model", ( pos[0] + dir[0] * 8.6, pos[1] + dir[1] * 8.6, pos[2] + height ) );
-	roller.angles = ( 0, yaw + 90, 0 );
-	roller SetModel( "bz_station_pap_roller" );
-	roller SetContents( 0 );
-	roller NotSolid();
-	level.bz_station_entities[level.bz_station_entities.size] = roller;
-	return roller;
+	fwd = AnglesToForward( ( 0, yaw, 0 ) );
+	pos = station.origin;
+	pivot = ( pos[0] + fwd[0] * offset[0] - fwd[1] * offset[1],
+	          pos[1] + fwd[1] * offset[0] + fwd[0] * offset[1], pos[2] + offset[2] );
+	part = Spawn( "script_model", pivot );
+	part.angles = ( 0, yaw + yaw_offset, roll );
+	part SetModel( model );
+	part SetContents( 0 );
+	part NotSolid();
+	part.bz_home = pivot;
+	station.parts[station.parts.size] = part;
+	return part;
 }
 
-bz_stations_cycle_press()
+bz_stations_fit_parts( station )
 {
-	if ( !IsDefined( level.bz_stations ) || !IsDefined( level.bz_stations["pap"] ) )
+	station.parts = [];
+	if ( station.id == "perks" )
 	{
-		return;
+		station.needle = bz_stations_fit_part( station, "bz_station_needle", ( 7.77, 0, 60.45 ), 0, 48 );
+		station.slide = bz_stations_fit_part( station, "bz_station_doser", ( 9.92, 0, 50.8 ), 0, 0 );
 	}
-	press = level.bz_stations["pap"];
-	if ( !IsDefined( press.lower_roller ) || !IsDefined( press.upper_roller ) )
+	else if ( station.id == "class" )
 	{
-		return;
+		station.needle = bz_stations_fit_part( station, "bz_station_needle", ( 7.79, 0, 24 ), 0, 62 );
+		// 0.6 above the pitched glass, parked on the left edge.
+		station.slide = bz_stations_fit_part( station, "bz_station_plotter", ( 1.805, -8.6, 39.914 ), 0, 0 );
 	}
+	else if ( station.id == "arsenal" )
+	{
+		station.crank = bz_stations_fit_part( station, "bz_station_crank", ( 16.6, -17.2, 36.8 ), 0, -16 );
+	}
+	else if ( station.id == "pap" )
+	{
+		station.lower_roller = bz_stations_fit_part( station, "bz_station_pap_roller", ( 8.6, 0, 26.2 ), 90, 0 );
+		station.upper_roller = bz_stations_fit_part( station, "bz_station_pap_roller", ( 8.6, 0, 38.4 ), 90, 0 );
+		station.slide = bz_stations_fit_part( station, "bz_station_float", ( 10.2, 18.8, 40.3 ), 0, 0 );
+	}
+}
 
-	// Let simultaneous purchases share one cycle. Never interrupt a mover
-	// or delay the next purchase while the previous animation is finishing.
-	now = GetTime();
-	if ( IsDefined( press.cycle_end ) && now < press.cycle_end )
+// Only called from child threads guarded by end_game and mover death.
+// Let the engine finish braking before starting a return stroke.
+bz_stations_roll_and_wait( degrees, seconds, accel, brake )
+{
+	self RotateRoll( degrees, seconds, accel, brake );
+	self waittill( "rotatedone" );
+}
+
+// Brief pressure ticks, staggered so the two gauges don't move in lockstep.
+// A sale during a tick queues the full stroke without interrupting RotateRoll.
+bz_stations_idle_gauge( interval )
+{
+	level endon( "end_game" );
+	self endon( "death" );
+	for ( ;; )
+	{
+		wait interval;
+		if ( !IsDefined( self ) )
+		{
+			return;
+		}
+		if ( !IsDefined( self.bz_sweeping ) || !self.bz_sweeping )
+		{
+			self.bz_ticking = true;
+			self bz_stations_roll_and_wait( -13, 0.15, 0.05, 0.05 );
+			self bz_stations_roll_and_wait( 13, 0.35, 0.10, 0.20 );
+			self.bz_ticking = false;
+			self notify( "bz_tick_done" );
+		}
+	}
+}
+
+bz_stations_sweep_gauge()
+{
+	level endon( "end_game" );
+	self endon( "death" );
+	self.bz_sweeping = true;
+	if ( IsDefined( self.bz_ticking ) && self.bz_ticking )
+	{
+		self waittill( "bz_tick_done" );
+	}
+	self bz_stations_roll_and_wait( -148, 0.45, 0.10, 0.20 );
+	self bz_stations_roll_and_wait( 24, 0.20, 0.05, 0.10 );
+	self bz_stations_roll_and_wait( 124, 1.20, 0.30, 0.65 );
+	self.bz_sweeping = false;
+}
+
+bz_stations_slide( travel, stroke, hold, reset )
+{
+	level endon( "end_game" );
+	self endon( "death" );
+	self MoveTo( self.bz_home + travel, stroke, 0.15, 0.20 );
+	self waittill( "movedone" );
+	wait hold;
+	if ( IsDefined( self ) )
+	{
+		self MoveTo( self.bz_home, reset, 0.20, 0.30 );
+	}
+}
+
+bz_stations_turn_crank()
+{
+	level endon( "end_game" );
+	self endon( "death" );
+	self bz_stations_roll_and_wait( 132, 0.70, 0.20, 0.35 );
+	wait 0.25;
+	if ( IsDefined( self ) )
+	{
+		self RotateRoll( -132, 0.95, 0.20, 0.45 );
+	}
+}
+
+bz_stations_cycle( sid )
+{
+	if ( !IsDefined( level.bz_stations ) || !IsDefined( level.bz_stations[sid] ) )
 	{
 		return;
 	}
-	press.cycle_end = now + 3000;
-	press.lower_roller RotateRoll( -720, 3, 0.35, 0.75 );
-	press.upper_roller RotateRoll( 720, 3, 0.35, 0.75 );
+	station = level.bz_stations[sid];
+	now = GetTime();
+	// A burst of purchases shares one stroke. Only the visuals are gated.
+	if ( !IsDefined( station.model ) || ( IsDefined( station.cycle_end ) && now < station.cycle_end ) )
+	{
+		return;
+	}
+	station.cycle_end = now + 2600;
+	if ( IsDefined( station.needle ) )
+	{
+		station.needle thread bz_stations_sweep_gauge();
+	}
+	if ( sid == "perks" )
+	{
+		station.slide thread bz_stations_slide( ( 0, 0, -20.8 ), 0.60, 0.25, 1.25 );
+	}
+	else if ( sid == "class" )
+	{
+		fwd = AnglesToForward( station.angles );
+		station.slide thread bz_stations_slide( ( -17.2 * fwd[1], 17.2 * fwd[0], 0 ), 1.05, 0.25, 0.75 );
+	}
+	else if ( sid == "arsenal" )
+	{
+		station.crank thread bz_stations_turn_crank();
+	}
+	else if ( sid == "pap" )
+	{
+		station.cycle_end = now + 3000;
+		station.lower_roller RotateRoll( -720, 3, 0.35, 0.75 );
+		station.upper_roller RotateRoll( 720, 3, 0.35, 0.75 );
+		station.slide thread bz_stations_slide( ( 0, 0, 10 ), 0.70, 0.65, 1.45 );
+	}
 }
 
 bz_stations_spawn_one( map_name, spec )
@@ -611,12 +733,19 @@ bz_stations_spawn_one( map_name, spec )
 	if ( IsDefined( vis ) )
 	{
 		level.bz_station_entities[level.bz_station_entities.size] = vis;
-	}
-
-	if ( spec.id == "pap" && IsDefined( vis ) )
-	{
-		station.lower_roller = bz_stations_fit_roller( station, 26.2 );
-		station.upper_roller = bz_stations_fit_roller( station, 38.4 );
+		bz_stations_fit_parts( station );
+		for ( i = 0; i < station.parts.size; i++ )
+		{
+			level.bz_station_entities[level.bz_station_entities.size] = station.parts[i];
+		}
+		if ( station.id == "perks" )
+		{
+			station.needle thread bz_stations_idle_gauge( 4.25 );
+		}
+		else if ( station.id == "class" )
+		{
+			station.needle thread bz_stations_idle_gauge( 5.85 );
+		}
 	}
 
 	model_label = model_name;
@@ -1997,10 +2126,10 @@ bz_stations_close_for_player( player )
 	player.bz_active_station_id = "";
 	player.bz_active_station_menu = "";
 	player closeMenu();
-	if ( IsDefined( player.bz_station_press_pending ) && player.bz_station_press_pending )
+	if ( IsDefined( player.bz_station_cycle_pending ) && player.bz_station_cycle_pending != "" )
 	{
-		player.bz_station_press_pending = false;
-		bz_stations_cycle_press();
+		bz_stations_cycle( player.bz_station_cycle_pending );
+		player.bz_station_cycle_pending = "";
 	}
 	bz_stations_play_sound( player, "lid_close" );
 	return true;
@@ -2058,7 +2187,7 @@ bz_stations_open_for_player( player, station_id, source )
 	{
 		help = "The press upgrades the weapon in your hands.";
 	}
-	player.bz_station_press_pending = false;
+	player.bz_station_cycle_pending = "";
 	player.bz_station_open = true;
 	player.bz_active_station_id = sid;
 	player.bz_active_station_menu = menu_name;
@@ -2553,17 +2682,18 @@ bz_stations_on_menu_response( player, menu, response )
 
 	if ( res.status == "ok" )
 	{
-		if ( category == "pap" )
+		if ( IsDefined( res.cost ) && res.cost > 0 )
 		{
-			// Start the visible cycle as the menu clears, even if the buyer
-			// spends several seconds reading the next upgrade.
+			// Menu/category validation above guarantees a bz_station_<id> menu.
+			prefix = "bz_station_";
+			sid = GetSubStr( norm_menu, prefix.size, norm_menu.size );
 			if ( source == "ui" )
 			{
-				player.bz_station_press_pending = true;
+				player.bz_station_cycle_pending = sid;
 			}
 			else
 			{
-				bz_stations_cycle_press();
+				bz_stations_cycle( sid );
 			}
 		}
 		bz_stations_play_sound( player, "cha_ching" );
