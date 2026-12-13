@@ -167,14 +167,16 @@ def control_trial(ctx, kind, chord, *, interruption=None):
     controller = PlayerController(display, objectives=("diagnostic",), frame_timeout_s=FRAME_TIMEOUT_S,
                                   stall_s=10, goal_timeout_s=6, reply_timeout_s=.25,
                                   focus_probe=focus_probe)
-    frame = ctx.capture(kind + "_goal")
+    # Two full frames must be saved before dispatch. Use the recorder's
+    # lossless encoding so compression doesn't consume the freshness budget.
+    frame = ctx.capture(kind + "_goal", fast_png=True)
     goal = controller.observe(Observation.from_frame(frame, b"", "diagnostic"))
     if goal is None or not controller.reply(goal.token, "diagnostic"):
         controller.close()
         ctx.fail("Failed to install diagnostic goal")
     late_rejected = True
     try:
-        frame = ctx.capture(kind + "_input")
+        frame = ctx.capture(kind + "_input", fast_png=True)
         observation = Observation.from_frame(frame, b"", "diagnostic")
         dispatch = time.monotonic()
         controller.observe(observation, chord)
@@ -194,7 +196,7 @@ def control_trial(ctx, kind, chord, *, interruption=None):
         elif interruption == "stale":
             deadline = observation.captured_at + FRAME_TIMEOUT_S
         elif interruption == "delayed_planner":
-            newer = ctx.capture(kind + "_request")
+            newer = ctx.capture(kind + "_request", fast_png=True)
             deadline = min(deadline, time.monotonic())
             request = controller.observe(Observation.from_frame(newer, b"", "next"))
             time.sleep(.30)
@@ -281,7 +283,7 @@ def scenery(ctx, measurements):
     a, b, c, d = STATION_REGION
     region = (x + int(width * a), y + int(height * b),
               int(width * c) - int(width * a), int(height * d) - int(height * b))
-    initial = ctx.capture("landmark_reference")
+    initial = ctx.capture("landmark_reference", fast_png=True)
     reference = recognize_station_landmark(capture.read_png(initial.path))
 
     def recognize(frame):
@@ -296,7 +298,7 @@ def scenery(ctx, measurements):
         for index in range(5):
             label = f"landmark_{'moving' if moving else 'standing'}_{index}"
             before = snapshot(ctx)
-            start = ctx.capture(label + "_initial", region)
+            start = ctx.capture(label + "_initial", region, fast_png=True)
             start_score = recognize(start)
             outbound, inbound = ("a", "d") if index % 2 == 0 else ("d", "a")
             try:
@@ -308,7 +310,7 @@ def scenery(ctx, measurements):
                 if moving:
                     ctx.input.key_up(outbound)
             time.sleep(SETTLE_S)
-            lost = ctx.capture(label + "_lost", region)
+            lost = ctx.capture(label + "_lost", region, fast_png=True)
             lost_pose = snapshot(ctx)
             lost_score = recognize(lost)
             returned_at = time.monotonic()
@@ -321,7 +323,7 @@ def scenery(ctx, measurements):
                 if moving:
                     ctx.input.key_up(inbound)
             time.sleep(SETTLE_S)
-            returned = ctx.capture(label + "_return", region)
+            returned = ctx.capture(label + "_return", region, fast_png=True)
             return_pose = snapshot(ctx)
             return_score = recognize(returned)
             elapsed = returned.t_mono_end - returned_at

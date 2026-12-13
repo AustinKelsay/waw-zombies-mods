@@ -361,6 +361,35 @@ class TestCapture(unittest.TestCase):
         png = capture.PNG_SIGNATURE + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
         self.assertEqual(capture.decode_png(png).rows, [bytes([10, 20]), bytes([11, 21])])
 
+    def test_fast_scenario_capture_preserves_region_and_frame_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            spec = scenarios.Scenario(id="camera", title="Camera", map_name="m")
+            bundle = evidence.EvidenceBundle("camera", Path(tmp))
+            window = Mock(client_origin=(3, 58), client_size=(1280, 720))
+            ctx = scenarios.ScenarioContext(spec, Mock(display_name=":131"), None, None, window,
+                                            bundle, Path(tmp) / "r.json")
+            png = capture.encode_png(capture.solid(4, 4, (1, 2, 3)))
+
+            def save(cmd, **kwargs):
+                Path(cmd[-1]).write_bytes(png)
+
+            with (
+                patch.object(capture, "available_backend", return_value="import"),
+                patch.object(capture.subprocess, "run", side_effect=save) as grab,
+            ):
+                normal = ctx.capture("default")
+                fast = ctx.capture("input", fast_png=True)
+                crop = ctx.capture("scenery", (11, 15, 26, 41), fast_png=True)
+            self.assertEqual(bundle.frames, [normal, fast, crop])
+            self.assertEqual(normal.region, (3, 58, 1280, 720))
+            self.assertEqual(fast.region, normal.region)
+            self.assertEqual(crop.region, (11, 15, 26, 41))
+            self.assertEqual(fast.sha256, hashlib.sha256(png).hexdigest())
+            standard, full, part = [call.args[0] for call in grab.call_args_list]
+            self.assertNotIn("png:compression-level=1", standard)
+            self.assertIn("png:compression-level=1", full)
+            self.assertIn("png:compression-level=1", part)
+
     def test_capture_records_real_monotonic_time_not_event_time(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             calls = []
