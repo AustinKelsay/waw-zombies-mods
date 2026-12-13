@@ -3160,6 +3160,21 @@ bz_stations_normalize_box_element_ammo( player, weap_name )
 
 bz_stations_format_feedback( category, item_id, res )
 {
+	// The stock HUD rounds 2495 up to 2500 after a Broker repair. The
+	// Station shows the exact balance and price. Explain the gap only
+	// when the rounded display would make this purchase look affordable.
+	if ( res.status == "insufficient_points" && IsDefined( res.remaining_score ) && IsDefined( res.cost ) )
+	{
+		gap = res.cost - res.remaining_score;
+		if ( gap > 0 && Int( ( res.remaining_score + 9 ) / 10 ) * 10 >= res.cost )
+		{
+			if ( gap == 1 )
+			{
+				return "1 point short. The HUD rounds up.";
+			}
+			return gap + " points short. The HUD rounds up.";
+		}
+	}
 	if ( IsDefined( res.feedback ) )
 	{
 		return res.feedback;

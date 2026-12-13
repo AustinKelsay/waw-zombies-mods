@@ -1998,6 +1998,31 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
         ):
             self.assertIn(row, readme)
 
+    def test_refusal_explains_a_rounded_hud_without_changing_the_price_or_balance(self) -> None:
+        for score in (2491, 2495, 2499, 2490):
+            with self.subTest(score=score):
+                self.p2.set_field("score", score)
+                self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p2, "bz_station_perks", "buy_perk:lightweight")
+                gap = 2500 - score
+                noun = "point" if gap == 1 else "points"
+                message = f"{gap} {noun} short. The HUD rounds up." if gap < 10 else "Need 2500 pts for Lightweight"
+                self.assertEqual(self.p2.client_dvars["ui_bz_feedback"], message)
+                self.assertEqual(self.p2.client_dvars["ui_bz_score"], f"POINTS: {score}")
+                self.assertEqual(self.p2.client_dvars["ui_bz_perk_lightweight"], "NEED 2500")
+                self.assertEqual(self.p2.get_field("score"), score)
+        # A discounted price need not be a multiple of ten. Even a six
+        # point gap is unambiguous if the HUD is still below the price.
+        res = GscStruct()
+        res.set_field("status", "insufficient_points")
+        res.set_field("cost", 1875)
+        res.set_field("remaining_score", 1869)
+        res.set_field("feedback", "Need 1875 pts")
+        self.assertEqual(self.gsc.call(BZ_STATIONS_MOD, "bz_stations_format_feedback", "perk", "lightweight", res),
+                         "Need 1875 pts")
+        res.set_field("remaining_score", 1871)
+        self.assertEqual(self.gsc.call(BZ_STATIONS_MOD, "bz_stations_format_feedback", "perk", "lightweight", res),
+                         "4 points short. The HUD rounds up.")
+
     def test_rejected_purchases_and_disabled_gates_never_deduct_score_or_fire_hook(self) -> None:
         hook_calls: list[str] = []
         self.gsc.call(

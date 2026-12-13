@@ -227,7 +227,7 @@ class TestCompanionUpgradePurchases(unittest.TestCase):
             self.assertEqual(_upgrade(gsc, player), "insufficient_points")
             self.assertEqual(player.get_field("score"), price - 1)
             self.assertEqual(comp.get_field("bz_tier"), tier - 1)
-            self.assertIn(f"Need {price} pts", _feedback(gsc, player))
+            self.assertEqual(_feedback(gsc, player), "1 point short. The HUD rounds up.")
             player.set_field("score", price)
             self.assertEqual(_upgrade(gsc, player), "ok")
             self.assertEqual(player.get_field("score"), 0)
@@ -1082,7 +1082,7 @@ class TestArsenalCompanionUpgradeMenu(unittest.TestCase):
         self.assertIn("Squad 1/4 (players + Companions)", player.client_dvars["ui_bz_companion_capacity"])
         player.set_field("score", 4999)
         _hire(gsc, player)
-        self.assertEqual((_feedback(gsc, player), player.get_field("score")), ("Need 5000 pts for Companion", 4999))
+        self.assertEqual((_feedback(gsc, player), player.get_field("score")), ("1 point short. The HUD rounds up.", 4999))
         self.assertEqual(player.client_dvars["ui_bz_companion_hire"], "NEED 5000")
         self.assertEqual(int(player.client_dvars["ui_bz_companion_hire_state"]), 2)
 
