@@ -1,6 +1,6 @@
-# Playtest Guide: v0.22.0 (Industrial Detail)
+# Playtest Guide: v0.23.0 (Living World III)
 
-Start with the Living World III preview checks. The notes below them cover published builds through v0.22.0. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
+Start on Nacht to try the new Station controls, then check the sounds and moving parts on all four maps. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
 
 ## Before you start
 
@@ -12,7 +12,7 @@ Start with the Living World III preview checks. The notes below them cover publi
 
 ### Station and equipment visuals
 
-Living World III preview
+New in v0.23.0
 
 - For a quick Solo check, open Mission Select, then Nazi Zombies and choose **ENHANCED: NACHT**. The Perk Station is free to reach in the first room, just left of the barred window. The Enhanced Mode shortcut on the Solo menu starts Der Riese.
 - On Nacht, buy a perk and close the menu. Watch the tap turn and the green stream reach the grate. On maps where you drink from a bottle, the pour waits for the drink to finish. A refused purchase should leave the tap shut.
@@ -22,13 +22,15 @@ Living World III preview
 - In Gauntlet Roguelite, look for the same wall fitting, even when all three Perk Machines appear elsewhere. The fitting should move and make a sound without offering a purchase. Check the nearby Perk Machine for a clear view and a working prompt if one appears there.
 - In Roguelite, check the round sign against the machine’s name. On Verrückt and Der Riese, look for three yellow bolts in the right window before power. After the switch, all three machines should show bottles. Buy both tiers at a Standard Perk machine. Only that rack should advance. Listen for one glass clink when each tray lands. The bottles should settle without jumping back up. On Nacht it moves immediately. On the other maps it waits for the drink to finish. A refused or refunded purchase should leave it still.
 - Hire three Companions. Count the amber marks under the chevrons and look for a loop aerial, two spare cells and a reel. Let them rest for ten seconds. Look for a tilt, a double take and a glance down. Step about a metre and a half to one side. Check that they glance your way at slightly different times, then face forward. Give an order midway through a glance. Watch for three nods in quick succession. Start walking again and check that nobody waits to finish the nod.
+- After a Second Chance save, stand still. Check that INVULN disappears after two seconds and the remaining status text moves into the gap. Try opening a Station again.
+- At the start of a Gauntlet Stage, check that the short build notice leaves the Stage and Next Map badge readable.
 - In co-op, compare both players’ views when one player goes down near an idle squad. The reaction should never delay movement or interrupt an order.
 
 From v0.22.0
 
 - Hire a Companion at the Squad Station and close the menu. Watch the brass gear turn with the vise handle, ease back one tooth and return to rest.
 - Look for the brass pipes along the Perk Station, the cables behind the Class Altar and the raised pipe on the Pack-a-Punch press. Watch for a short puff at the Perk Station and a spark at the Altar after a purchase.
-- Change orders while standing beside an idle Companion. Watch them glance toward you and turn back. Lead them around a corner and down stairs, then stop and check their last step.
+- Walk past an idle Companion. Watch them glance toward you and turn back. Lead them around a corner and down stairs, then stop and check their last step.
 
 Also worth checking from v0.21.0
 
