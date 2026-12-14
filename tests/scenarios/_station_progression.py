@@ -12,7 +12,8 @@ from waw_harness.scenarios import Scenario, ScenarioFailure
 
 def scenario(short, order, start_round):
     plan = _matrix.PLANS[short]
-    dvars = dict(world.run_dvars(1, 2, order))
+    # These routes measure stock Prep. Bargain Bin rolls a 30-second timer and has its own scenarios.
+    dvars = dict(world.run_dvars(1, 2, order, ("gauntlet_test_directive", "none")))
     dvars.update(gauntlet_start_round=str(start_round), gauntlet_target_round=str(start_round + 4),
                  gauntlet_total_rounds=str(start_round - 1), gauntlet_player_points="")
     return Scenario(
@@ -50,12 +51,30 @@ def origin(ctx):
     return tuple(int(component) for component in ctx.probe("players")["origin"].split(","))
 
 
-def walk(ctx, *waypoints, tolerance=20):
+def stopped_origin(ctx):
+    """Don't treat the last movement sample before braking as a Use position."""
+    deadline = time.monotonic() + 4
+    last, since = None, None
+    while time.monotonic() < deadline:
+        player = ctx.probe("players")
+        point = tuple(map(int, player["origin"].split(",")))
+        now = int(player["pose_t_ms"])
+        if point != last:
+            last, since = point, now
+        elif now - since >= 100:
+            return point
+        time.sleep(0.05)
+    ctx.capture("walk_did_not_stop")
+    ctx.fail(f"Still moving at {last} after releasing W")
+
+
+def walk(ctx, *waypoints, tolerance=20, settle=False):
     """Reach each waypoint with W; the bridge only aims and reads the player's position."""
     # Estimate movement per wall second from the previous hold so a slow engine
     # still gets enough input time without overshooting tight landings.
     speed = 110.0
-    px, py, z = origin(ctx)
+    position = stopped_origin if settle else origin
+    px, py, z = position(ctx)
     for x, y, floor in waypoints:
         for _ in range(16):
             dx, dy = x - px, y - py
@@ -67,7 +86,7 @@ def walk(ctx, *waypoints, tolerance=20):
             hold_s = min(4.0, max(0.1, (distance - tolerance / 2) / speed))
             ctx.input.press("w", duration_s=hold_s)
             time.sleep(0.18)
-            nx, ny, z = origin(ctx)
+            nx, ny, z = position(ctx)
             observed = math.hypot(nx - px, ny - py) / hold_s
             speed = max(30.0, min(195.0, (speed + observed) / 2))
             px, py = nx, ny
@@ -87,6 +106,7 @@ def buy_blocker(ctx, target, yaw):
     before = world.score(ctx)
     ctx.send(f"face {yaw}")
     ctx.refocus()
+    ctx.capture(f"blocker_{key[1]}_{key[2]}_approach")
     ctx.input.press("f", duration_s=1.3)
     time.sleep(0.5)
     after = world.score(ctx)

@@ -182,6 +182,29 @@ class SceneTimelineCadenceTests(unittest.TestCase):
     asked for a reading, once per handoff pass, and each pass waited on OCR. The reader itself kept completing.
     """
 
+    def test_navigation_frames_are_offered_without_inventing_a_completion(self):
+        offered, log = [], []
+        latest = None
+        reader = SimpleNamespace(offer=offered.append, newest=lambda: latest)
+        timeline = scene.SceneTimeline(reader, log)
+        first = frame_at(3.0)
+        self.assertIs(timeline.observe(first, "control"), first)
+        self.assertEqual(log, [])
+        latest = scene.SceneReading(first.t_mono, {"recognized": True}, {}, None, {})
+        second = frame_at(3.1)
+        timeline.observe(second, "control")
+        timeline.observe(None, "pump")
+        # The camera stayed live, but the worker skipped the second frame.
+        third = frame_at(3.8)
+        timeline.observe(third, "control")
+        latest = scene.SceneReading(third.t_mono, {"recognized": False}, {}, None, {})
+        self.assertIsNone(timeline.observe(None, "pump"))
+        self.assertEqual(offered, [first, second, third])
+        self.assertEqual(log, [
+            {"at": 3.0, "phase": "control", "recognized": True},
+            {"at": 3.8, "phase": "pump", "recognized": False},
+        ])
+
     def test_completed_readings_are_recorded_while_a_certificate_waits_on_ocr(self):
         from waw_harness.playerbot_ocr_worker import OcrWorker
         from waw_harness.playerbot_scene import SceneTimeline

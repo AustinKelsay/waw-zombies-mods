@@ -165,6 +165,15 @@ DRINK_CATEGORIES = ("perk", "perk_t2", "apex")
 _DRINK_CLOSED: set[int] = set()
 
 
+def wait_perk_drink_close(ctx, purchase):
+    """A bottle purchase closes the Perk Station, sometimes in the same log read."""
+    closed = ctx.wait_event("BZ_EVENT", "STATION_CLOSE", since=purchase.offset, timeout_s=4.0)
+    ctx.require("station_closed_for_the_drink",
+                (closed.fields.get("menu"), closed.fields.get("reason")) == (FACTORY_STATIONS["perks"].menu, "drink"),
+                closed.raw)
+    return closed
+
+
 def await_drink(ctx, since: int, perk: str, *, label: str | None = None, timeout_s: float = 12.0):
     """The ``PERK_DRINK`` for ``perk`` after ``since`` (one mid-drink frame first); requires it applied."""
     if label:
@@ -180,10 +189,11 @@ def await_drink(ctx, since: int, perk: str, *, label: str | None = None, timeout
 
 def click_item(
     ctx, station: str, button: str, item: str, *, timeout_s: float = 4.0, spots: dict[str, StationSpot] | None = None,
+    follow_drink: bool = True,
 ):
     """Real click on a Station button; returns the ``STATION_PURCHASE`` event for ``item``.
 
-    A buy that starts a perk-bottle drink (#394) is followed to its end, so the perk is owned on return.
+    Follow a perk-bottle drink (#394) to its end unless the caller samples the drink itself.
     """
     spot = (spots or FACTORY_STATIONS)[station]
     cursor = ctx.tail.cursor()
@@ -192,7 +202,7 @@ def click_item(
         ctx.evidence.steps[-1].data.setdefault("clicks", []).append({"button": button, "screen": list(point)})
     event = ctx.wait_event("BZ_EVENT", "STATION_PURCHASE", since=cursor, timeout_s=timeout_s, item=item)
     ctx.require(f"purchase_{item}_source_ui", event.fields.get("source") == "ui", event.raw)
-    if event.fields.get("status") == "ok" and event.fields.get("category") in DRINK_CATEGORIES:
+    if follow_drink and event.fields.get("status") == "ok" and event.fields.get("category") in DRINK_CATEGORIES:
         closed = None
         deadline = time.monotonic() + 1.0
         while closed is None and time.monotonic() < deadline:

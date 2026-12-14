@@ -9,6 +9,9 @@ from .. import BuiltinRegistry, BzGscRuntime, FakeDvarStore, GscStruct, UNDEFINE
 
 
 def _functions(runtime, name, args, line):
+    if name == "playfx":
+        runtime.station_effects.append(tuple(args))
+        return True, UNDEFINED
     if name == "playsoundatposition":
         runtime.station_sounds.append(tuple(args))
         return True, UNDEFINED
@@ -17,7 +20,8 @@ def _functions(runtime, name, args, line):
 
 def _methods(runtime, receiver: Any, method: str, args: list[Any], line: int) -> tuple[bool, Any]:
     if method == "rotateto":
-        runtime.shutter_angles.append(args[0][2])
+        runtime.station_roll_targets.append(args[0][2])
+        receiver.set_field("angles", args[0])
         return True, UNDEFINED
     if method == "destroy" and receiver in runtime.hud_elems:
         runtime.destroyed_huds.append(receiver)
@@ -27,7 +31,8 @@ def _methods(runtime, receiver: Any, method: str, args: list[Any], line: int) ->
 
 
 def _initialize(runtime) -> None:
-    runtime.shutter_angles: list[float] = []
+    runtime.station_effects: list[tuple] = []
+    runtime.station_roll_targets: list[float] = []
     runtime.station_sounds: list[tuple[str, tuple]] = []
     runtime.destroyed_huds: list[GscStruct] = []
     runtime.waits: list[tuple[Any, str]] = []

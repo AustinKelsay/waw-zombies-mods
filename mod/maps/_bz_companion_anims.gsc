@@ -18,7 +18,7 @@ bz_companion_anims_init()
 }
 
 // event: "spawn" (UseAnimTree + legs branch), "legs" (arg = state), "torso" (arg = "fire" | "reload"),
-// "clear_torso".
+// "clear_torso", "look" (arg = "scan" | "step" | "order" | "fall"), "clear_look".
 bz_companion_anim_event( event, comp, arg )
 {
 	if ( event == "spawn" )
@@ -72,7 +72,93 @@ bz_companion_anim_event( event, comp, arg )
 	if ( event == "clear_torso" )
 	{
 		comp ClearAnim( %bz_companion_torso, 0.2 );
+		return;
 	}
+	if ( event == "look" )
+	{
+		bz_companion_look( comp, arg );
+		return;
+	}
+	if ( event == "clear_look" )
+	{
+		comp ClearAnim( %bz_companion_watch, 0.15 );
+		comp ClearAnim( %bz_companion_react, 0.15 );
+	}
+}
+
+// A nod or a downward look can play with either turn, even with the owner straight ahead.
+// Fade the previous gesture out as the next takes over. Never restart the breathing cycle.
+bz_companion_look( comp, cue )
+{
+	weight = Abs( comp.bz_glance_yaw ) / 35.0;
+	rate = 1.0;
+	if ( cue == "scan" )
+	{
+		weight = 1.0;
+	}
+	else if ( cue == "order" )
+	{
+		rate = 1800.0 / 1400;
+	}
+	if ( weight > 0.01 )
+	{
+		comp SetAnim( %bz_companion_watch, weight, 0.15, 1.0 );
+		comp SetAnimKnobRestart( bz_companion_watch_clip( comp, cue ), 1.0, 0.15, rate );
+	}
+	else
+	{
+		comp ClearAnim( %bz_companion_watch, 0.15 );
+	}
+	if ( cue == "order" || cue == "fall" )
+	{
+		comp SetAnim( %bz_companion_react, 1.0, 0.10, 1.0 );
+		if ( cue == "order" )
+		{
+			comp SetAnimKnobRestart( %bz_watch_nod, 1.0, 0.12, 1.0 );
+		}
+		else
+		{
+			comp SetAnimKnobRestart( %bz_watch_fall, 1.0, 0.12, 1.0 );
+		}
+	}
+	else
+	{
+		comp ClearAnim( %bz_companion_react, 0.15 );
+	}
+}
+
+bz_companion_watch_clip( comp, cue )
+{
+	left = comp.bz_glance_yaw > 0;
+	if ( cue != "scan" )
+	{
+		if ( left )
+		{
+			return %bz_watch_turn_left;
+		}
+		return %bz_watch_turn_right;
+	}
+	if ( comp.bz_slot == 1 )
+	{
+		if ( left )
+		{
+			return %bz_watch_cells_left;
+		}
+		return %bz_watch_cells_right;
+	}
+	if ( comp.bz_slot == 2 )
+	{
+		if ( left )
+		{
+			return %bz_watch_reel_left;
+		}
+		return %bz_watch_reel_right;
+	}
+	if ( left )
+	{
+		return %bz_watch_radio_left;
+	}
+	return %bz_watch_radio_right;
 }
 
 bz_companion_legs_anim( state )

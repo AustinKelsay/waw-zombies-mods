@@ -24,6 +24,7 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 import box_weapons
 import build_audit
 import bz_vending_reskin
+import companion_motion
 import generate_bz_weapon_models as bz_models
 import station_audio
 import streamed_wav
@@ -32,7 +33,7 @@ from waw_harness import lease as harness_lease
 from waw_harness import menu_rects as harness_menu_rects
 
 MOD_NAME = "waw_gauntlet"
-BZ_BUILD_VERSION = "0.22.0"
+BZ_BUILD_VERSION = "0.23.0"
 BZ_BUILD_COMMIT_RE = re.compile(r"[0-9a-zA-Z_-]+")
 STOCK_MAPS = (
     "nazi_zombie_prototype",
@@ -996,6 +997,37 @@ GAUNTLET_GEAR_HOOKS = {
 }
 
 
+# Verrückt's client script walks five separate chains of wire sparks. At Stage 2
+# they can exhaust FX_ELEM_LIMIT together. The switch, electric doors and perk
+# machines use separate server notifications and stay on the original clock.
+_ASYLUM_WIRES = ("revive_on", "middle_door_open", "fast_reload_on", "doubletap_on", "jugger_on")
+
+
+def _sequence_asylum_wires(script: str, newline: str) -> str:
+    calls = [f'clientnotify("{wire}");' for wire in _ASYLUM_WIRES]
+    if not any(call in script for call in calls):
+        return script  # small maps used by the hook and order tests have no switch
+    block = newline.join("\t" + call for call in calls)
+    if script.count(block) != 1 or any(script.count(call) != 1 for call in calls):
+        raise ValueError("Unexpected wire calls at the Verrückt power switch")
+    replacement = newline.join((
+        '\tif ( GetDvarInt( "gauntlet_enabled" ) == 1 )',
+        "\t{",
+        "\t\tlevel thread bz_asylum_wire_surge();",
+        "\t}",
+        "\telse",
+        "\t{",
+        *("\t\t" + call for call in calls),
+        "\t}",
+    ))
+    # Show the central door line first, then each branch. Start after the
+    # switch's own sparks and finish all calls within the stock six-second rise.
+    surge = ["", "bz_asylum_wire_surge()", "{", '\tlevel endon( "end_game" );']
+    for i, branch in enumerate((1, 0, 2, 3, 4)):
+        surge.extend(("\twait 0.15;" if i == 0 else "\twait 0.75;", "\t" + calls[branch]))
+    return script.replace(block, replacement) + newline.join(["", *surge, "}", ""])
+
+
 def inject_map_hooks(
     script_bytes: bytes,
     map_name: str,
@@ -1078,6 +1110,8 @@ def inject_map_hooks(
             f"\t{{{newline}\t\t{intro}{newline}\t}}",
             1,
         )
+    if map_name == "nazi_zombie_asylum":
+        patched = _sequence_asylum_wires(patched, newline)
     late_body = "".join(f"\t{ref}{newline}" for ref in (*BZ_LATE_INIT_REFS, *BZ_LATE_INIT_MAP_REFS.get(map_name, ())))
     patched = (
         patched.rstrip("\r\n")
@@ -2416,7 +2450,30 @@ def inject_hound_round_boss_parity(script_bytes: bytes, map_name: str) -> bytes:
     return text.encode("latin1")
 
 
+SPAWNER_PLAYER_PATH_LOG = 'debug_print( "Zombie couldn\'t path to player at origin: " + self.favoriteenemy.origin'
+
 SPAWNER_STOCK_GUARDS = (
+    # Shi No Numa / Der Riese: the target can disappear during the bad_path
+    # wait (seen after Second Chance). Take the stock no-target exit before
+    # reading its location for the diagnostic or fetching its breadcrumbs.
+    (
+        SPAWNER_PLAYER_PATH_LOG,
+        "if ( !IsDefined( self.favoriteenemy ) ) { self.zombie_path_timer = 0; return; } " + SPAWNER_PLAYER_PATH_LOG,
+    ),
+    # Nacht / Verrückt instead read the target in the loop condition. Recheck
+    # after each wait and use their existing invalid-enemy path to retry.
+    (
+        "for( i = 0; i < self.favoriteenemy.zombie_breadcrumbs.size; i++ )",
+        "for( i = 0; IsDefined( self.favoriteenemy ) && i < self.favoriteenemy.zombie_breadcrumbs.size; i++ )",
+    ),
+    (
+        "self jitter_enemies_bad_breadcrumbs( i );",
+        "if ( IsDefined( self.favoriteenemy ) ) self jitter_enemies_bad_breadcrumbs( i );",
+    ),
+    (
+        "if( enemy_is_not_valid )",
+        "if( enemy_is_not_valid || !IsDefined( self.favoriteenemy ) )",
+    ),
     # Shi No Numa / Der Riese: zombie_follow_enemy() reads self.favoriteenemy.on_zipline while the
     # zombie has no enemy yet (145 runtime errors in the Playtest 3 host log).
     (
@@ -2432,7 +2489,7 @@ SPAWNER_STOCK_GUARDS = (
 
 
 def guard_spawner_stock_bugs(text: str) -> str:
-    """Guard stock _zombiemode_spawner.gsc lines that raise script runtime errors (Playtest 3)."""
+    """Guard stock _zombiemode_spawner.gsc lines that raise script runtime errors."""
     for old, new in SPAWNER_STOCK_GUARDS:
         if text.count(old) > 1:
             raise ValueError(f"Expected at most 1 {old!r} in _zombiemode_spawner.gsc")
@@ -4278,6 +4335,28 @@ def _manifest_cache_valid(manifest: dict, raw_dir: Path, expected_digest: str) -
     return True
 
 
+def _convert_single(asset_type: str, asset_name: str, steam_root: Path, dev_root: Path) -> None:
+    env = os.environ.copy()
+    env["WAW_STEAM_ROOT"] = str(steam_root)
+    env["WAW_DEV_ROOT"] = str(dev_root)
+
+    cmd = [str(OPEN_TOOL_SH), "converter", "-single", asset_type, asset_name, "-n"]
+    res = subprocess.run(
+        cmd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        env=env,
+        check=False,
+    )
+    if res.returncode != 0 or "Conversion failed" in (res.stdout or ""):
+        raise RuntimeError(
+            f"converter.exe failed for {asset_type} {asset_name!r} (rc={res.returncode}):\n"
+            f"{(res.stdout or '').strip()}"
+        )
+
+
 def compile_custom_weapon_assets(
     tools_root: Path,
     steam_root: Path,
@@ -4448,35 +4527,14 @@ def _compile_custom_weapon_assets_locked(
             for stale in _find_xmodel_payloads(raw_dir / sub, xm):
                 stale.unlink(missing_ok=True)
 
-    env = os.environ.copy()
-    env["WAW_STEAM_ROOT"] = str(steam_root)
-    env["WAW_DEV_ROOT"] = str(dev_root)
-
-    def _convert_single(asset_type: str, asset_name: str) -> None:
-        cmd = [str(OPEN_TOOL_SH), "converter", "-single", asset_type, asset_name, "-n"]
-        res = subprocess.run(
-            cmd,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            env=env,
-            check=False,
-        )
-        if res.returncode != 0 or "Conversion failed" in (res.stdout or ""):
-            raise RuntimeError(
-                f"converter.exe failed for {asset_type} {asset_name!r} (rc={res.returncode}):\n"
-                f"{(res.stdout or '').strip()}"
-            )
-
     pre_spec_meta: dict[str, dict[str, tuple[int, int]]] = {
         stem: {p.name: (p.stat().st_mtime_ns, p.stat().st_size) for p in _find_spec_iwis(raw_dir / "images", stem)}
         for stem in spec_stems
     }
     for mtl in summary["materials"]:
-        _convert_single("material", mtl)
+        _convert_single("material", mtl, steam_root, dev_root)
     for xm in summary["xmodels"]:
-        _convert_single("xmodel", xm)
+        _convert_single("xmodel", xm, steam_root, dev_root)
 
     missing: list[str] = []
     recorded_materials: list[str] = []
@@ -6275,8 +6333,17 @@ def _build_profile_locked(
             f"{profile} build audit failed before linking:\n{build_audit.audit_failure_summary(audits)}"
             + "".join(f"\nanimtree order: {f}" for f in audits["animtree_order"].get("findings", []))
         )
+    clips = companion_motion.compile_clips(
+        tools_root, lambda name: _convert_single("xanim", name, steam_root, dev_root)
+    )
     out_dir = profile_dist_dir(profile)
     dist_ff = run_linker(tools_root=tools_root, steam_root=steam_root, dev_root=dev_root, out_dir=out_dir)
+    payload = read_fastfile_payload(dist_ff)
+    missing_clips = [name for name in clips if name.encode() + b"\0" not in payload]
+    if missing_clips:
+        dist_ff.unlink(missing_ok=True)
+        raise RuntimeError(f"Companion XANIMs missing from mod.ff: {missing_clips}")
+    audits["companion_motion"] = {"status": "pass", "clips": clips}
     # run_linker() already refused a mod.ff outside the FX allowlist before publishing; record it.
     audits["mod_ff_fx"] = audit_mod_ff_fx(dist_ff, tools_root)
     audits["loaded_sound_budget"] = audit_loaded_sound_budget(dist_ff, tools_root)

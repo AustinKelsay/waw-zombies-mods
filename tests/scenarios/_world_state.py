@@ -219,16 +219,19 @@ def open_blocker(ctx, target: Target, label: str) -> None:
     ctx.require(f"{label}_opened", not is_closed(keys, target_key(target)), str(sorted(keys)))
 
 
-def flip_power(ctx, plan: Plan) -> None:
+def flip_power(ctx, plan: Plan, *, trace: tuple[str, int] | None = None):
     before = score(ctx)
     powered = lambda: ctx.probe("world").get(plan.power_probe) == "1"  # noqa: E731
     for stand in stands_around(plan.power_switch, plan.power_stands):
+        # A map may need a second stand. Keep the recording of the press that worked.
+        reply = ctx.start_trace(*trace) if trace else None
         if hold_use(ctx, stand, "power", powered):
             break
     else:
         raise ScenarioFailure(f"no stand around {plan.power_switch} flipped the power switch")
     time.sleep(2.5)  # electric doors
     ctx.require("power_zero_debit", score(ctx) == before, f"{before} -> {score(ctx)}")
+    return reply
 
 
 def require_power(ctx, plan: Plan, world: dict[str, str], want: str) -> None:
@@ -241,6 +244,22 @@ def ready(ctx) -> None:
     ctx.wait_build_parity(45.0)
     ctx.send("ping")
     ctx.send("invuln 1")
+
+
+def defer_revisit_boon(ctx, prep_offset: int) -> None:
+    """Cycle 1 earned a pick. Its menu intercepts F11 until the player chooses or defers."""
+    offer = ctx.wait_event("GAUNTLET_EVENT", "BOON", since=prep_offset, timeout_s=45.0, event="offer")
+    ctx.require("cycle_1_credit", (offer.fields.get("pending"), offer.fields.get("owned")) == ("1", "0"), offer.raw)
+    time.sleep(1.5)  # The host announces the offer before the client opens the menu.
+    ctx.capture("visit_2_boon")
+    ctx.refocus()
+    ctx.input.press("Escape")  # Choose next Prep, preserving the player's stats and points.
+    time.sleep(0.4)
+    ctx.tail.poll()
+    picked = ctx.tail.first_since(prep_offset, "GAUNTLET_EVENT", "BOON", event="picked")
+    ctx.require("boon_unspent", picked is None, picked.raw if picked else "")
+    ended = ctx.tail.first_since(prep_offset, "GAUNTLET_EVENT", "PREP_PHASE_END")
+    ctx.require("deferred_during_prep", ended is None, ended.raw if ended else "")
 
 
 # --------------------------------------------------------------------------------------
@@ -290,6 +309,7 @@ def run_revisit(ctx, plan: Plan) -> None:
         ctx.require("replay_power", replay.fields.get("power") == ("1" if plan.power_switch else "0"), replay.raw)
         prep = ctx.wait_event("GAUNTLET_EVENT", "PREP_PHASE_START", since=stage.offset, timeout_s=15.0)
         ctx.require("replay_before_prep", replay.offset < prep.offset, f"{replay.offset} vs {prep.offset}")
+        defer_revisit_boon(ctx, prep.offset)
         ready(ctx)
         time.sleep(4.0)  # movers, electric doors
         world, restored = read_world(ctx, "visit_2")

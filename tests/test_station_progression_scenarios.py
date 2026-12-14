@@ -55,7 +55,49 @@ class FakeCtx:
             raise AssertionError(f"{label}: {detail}")
 
 
+class TestStationApproach(unittest.TestCase):
+    def test_coasting_and_repeated_frames_do_not_confirm_an_early_stop(self) -> None:
+        # Observed on the west hall approach. The 12 units after key-up can
+        # take the player past the stock door prompt and up to its glass.
+        ctx = mock.Mock()
+        ctx.probe.side_effect = [
+            {"origin": f"-774,{y},226", "pose_t_ms": str(t)}
+            for t, y in ((100, 534), (100, 534), (150, 526), (200, 522), (250, 522), (300, 522))
+        ]
+        with mock.patch.object(route.time, "sleep"):
+            self.assertEqual(route.stopped_origin(ctx), (-774, 522, 226))
+        self.assertEqual(ctx.probe.call_count, 6)
+        ctx.input.press.assert_not_called()
+
+    def test_a_frozen_game_clock_fails_before_a_purchase(self) -> None:
+        ctx = mock.Mock()
+        ctx.fail.side_effect = AssertionError("never settled")
+        ctx.probe.return_value = {"origin": "-774,534,226", "pose_t_ms": "100"}
+        with mock.patch.object(route.time, "sleep"), mock.patch.object(
+            route.time, "monotonic", side_effect=(0.0, 0.1, 0.4, 4.1)
+        ):
+            with self.assertRaisesRegex(AssertionError, "never settled"):
+                route.stopped_origin(ctx)
+        ctx.capture.assert_called_once_with("walk_did_not_stop")
+        ctx.input.press.assert_not_called()
+
+
 class TestStationProgressionFunds(unittest.TestCase):
+    def test_stock_route_excludes_bargain_bin_without_overriding_prep_length(self) -> None:
+        for scenario in (prototype.SCENARIO, asylum.SCENARIO):
+            with self.subTest(route=scenario.id):
+                dvars = dict(scenario.dvars)
+                self.assertEqual(dvars.get("gauntlet_test_directive"), "none")
+                self.assertNotIn("gauntlet_test_prep_duration", dvars)
+
+    def test_short_prep_still_fails_before_seeding_route_funds(self) -> None:
+        ctx = FakeCtx(score=600)
+        prep = SimpleNamespace(fields={"duration": "30"}, raw="PREP_PHASE_START")
+        with mock.patch.object(ctx, "wait_event", return_value=prep):
+            with self.assertRaisesRegex(AssertionError, "stock_prep_duration"):
+                route.start_prep(ctx, _matrix.NACHT, floor=600, funds=3000)
+        self.assertEqual(ctx.sent, [])
+
     def test_floors_match_points_floor_formula(self) -> None:
         self.assertEqual(stage_floor(prototype.START_ROUND), prototype.ROUTE_FLOOR)
         self.assertEqual(stage_floor(asylum.START_ROUND), asylum.ROUTE_FLOOR)

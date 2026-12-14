@@ -11,7 +11,7 @@ import _companion_tiers
 import _companion_visuals as visuals
 import _matrix
 from waw_harness import oracles
-from waw_harness.capture import read_png
+from waw_harness.capture import read_png, region_variance
 from waw_harness.scenarios import Scenario, ScenarioFailure
 
 # Squad centre and viewing direction in an outdoor lane on each map.
@@ -43,7 +43,10 @@ def scenario(short: str) -> Scenario:
     if short == "sumpf":
         # Some exterior camera stands leave every spawn volume. Keep the map in Prep Phase
         # so its stock round spawner never tries to select from an empty list.
-        dvars = _matrix.gauntlet_dvars(short) + (("gauntlet_test_prep_duration", "420"),)
+        # A random Bargain Bin changes both Prep length and the hire price.
+        dvars = _matrix.gauntlet_dvars(short) + (
+            ("gauntlet_test_prep_duration", "420"), ("gauntlet_test_directive", "none"),
+        )
     return Scenario(
         id=f"companion_pack_gates_{short}",
         title=f"Companion pack acceptance on {_matrix.PLANS[short].map_name}",
@@ -256,13 +259,46 @@ def companion_health(ctx):
     return [int(rows[f"c{slot}"].rsplit("/", 1)[1]) for slot in range(visuals.SQUAD)]
 
 
-def shoot(ctx, label, stand, yaw, pitch, target):
+def plate_at_center(box, width, height):
+    # The 12u plate extends 3u beyond each edge of the 6u chevrons.
+    # The rear face is about 61u from the camera in this setup.
+    x, y = width // 2, height // 2
+    plate_border_px = round(3 * height * 0.71 / 61)
+    return (box is not None and box[0] - plate_border_px <= x <= box[2] + plate_border_px
+            and box[1] + 5 <= y <= box[3] + 8)
+
+
+def capture_plate(ctx, label, reference):
+    """Let the breathing animation return to the fixed camera mark before the test starts.
+
+    Keep every attempted pose. The original empty view is only a staging
+    aid. The final check still uses the matching empty control below.
+    """
+    deadline = time.monotonic() + 5
+    poses = []
+    while True:
+        name = f"{label}_pose{len(poses)}" if poses else label
+        capture = ctx.capture(name, fast_png=True)
+        frame = read_png(capture.path)
+        box = measure_iff(frame, reference, frame.width // 2, frame.height // 2, 55)["bbox"]
+        poses.append({"frame": name, "bbox": box})
+        if plate_at_center(box, frame.width, frame.height):
+            common.record(ctx, "plate_poses", poses)
+            return capture
+        if time.monotonic() >= deadline:
+            common.record(ctx, "plate_poses", poses)
+            ctx.fail(f"Pack never returned to the center of the frame: {poses}")
+        time.sleep(0.12)
+
+
+def shoot(ctx, label, stand, yaw, pitch, target, reference=None):
     camera_at(ctx, stand, yaw, pitch)
     _companion_tiers._place(ctx, target)
     before_clip = clip(ctx)
     before_companions = companion_health(ctx)
     before_zombie = zombie_health(ctx, target)
-    frame = ctx.capture(f"shoot_{label}_before")
+    name = f"shoot_{label}_before"
+    frame = ctx.capture(name) if reference is None else capture_plate(ctx, name, reference)
     ctx.refocus()
     # X11 button 3 sends the right mouse button (WaW's MOUSE2).
     with ctx.input.hold_button(3):
@@ -309,7 +345,7 @@ def shoot_through(ctx, short):
         shot_yaw = yaw - round(math.degrees(math.atan2(dx / 2, focal)))
         pitch += round(math.degrees(math.atan2(dy / 2, focal)))
         target = offset(stand, shot_yaw, 112)
-        pack_frame, through = shoot(ctx, "through", stand, shot_yaw, pitch, target)
+        pack_frame, through = shoot(ctx, "through", stand, shot_yaw, pitch, target, reference=empty)
         stage(ctx, 0, parking)
         empty_frame, control = shoot(ctx, "control", stand, shot_yaw, pitch, target)
         pack = read_png(pack_frame.path)
@@ -320,11 +356,7 @@ def shoot_through(ctx, short):
         common.record(ctx, "shot", {"control": control, "through": through, "companion": actor, "target": target,
                                    "yaw": shot_yaw, "pitch": pitch})
         box = alignment["bbox"]
-        # The 12u plate extends 3u beyond each edge of the 6u chevrons.
-        # The rear face is about 61u from the camera in this setup.
-        plate_border_px = round(3 * focal / 61)
-        ctx.require("aim_crosses_rear_pack", box is not None and box[0] - plate_border_px <= x <= box[2] + plate_border_px
-                    and box[1] + 5 <= y <= box[3] + 8,
+        ctx.require("aim_crosses_rear_pack", plate_at_center(box, pack.width, pack.height),
                     f"crosshair {(x, y)}, amber bounds {box}")
         for label, shot in (("control", control), ("through", through)):
             weapon, count = shot["clip_before"]
@@ -372,6 +404,20 @@ def walk_through(ctx, short):
                     f"{start} -> {end}; companion at {actual_actor}; {past:.1f}u past")
 
 
+def open_squad(ctx, spots):
+    """Wait for the hire button to reach the screen before the first real click."""
+    common.open_station(ctx, "arsenal", spots=spots)
+    rect = ctx.input.menu_item_rect(ctx.menu_rects, ctx.window, spots["arsenal"].menu, "btn_companion_hire")
+    region = (round(rect.x0), round(rect.y0), round(rect.x1 - rect.x0), round(rect.y1 - rect.y0))
+    # On Verrückt the Station can report open during the end of the intro.
+    # Preserve the actual button and never double-click a delayed purchase.
+    common.settle(ctx, region, strict=False)
+    button = common.capture_region_image(ctx, "hire_button", region)
+    variance = region_variance(button)
+    common.record(ctx, "hire_button_variance", round(variance, 1))
+    ctx.require("hire_button_drawn", variance > 5.0, f"button variance {variance:.1f}")
+
+
 def run(ctx, short: str) -> None:
     plan = _matrix.PLANS[short]
     spots = plan.stations
@@ -380,7 +426,10 @@ def run(ctx, short: str) -> None:
         common.arrange_solo(ctx, points=visuals.FUNDS, freeze=short != "sumpf")
         if short == "sumpf":
             ctx.wait_event("GAUNTLET_EVENT", "PREP_PHASE_START", since=ctx.start_cursor, map=plan.map_name)
-        common.open_station(ctx, "arsenal", spots=spots)
+        elif short == "asylum":
+            # STATION_OPEN can arrive while the introduction still owns input.
+            ctx.wait_event("BZ_EVENT", "ROUND_START", since=ctx.tail.map_cursor(), timeout_s=120)
+        open_squad(ctx, spots)
         for _ in range(visuals.SQUAD):
             event = common.click_item(ctx, "arsenal", "btn_companion_hire", "hire", spots=spots)
             ctx.require("hired", (event.fields.get("status"), event.fields.get("cost")) ==

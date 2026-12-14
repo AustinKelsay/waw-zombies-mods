@@ -31,6 +31,7 @@ from waw_harness import capture
 from waw_harness import session as harness
 import verify_base_zombies_p1 as bz
 from verify_cycle1 import GauntletEvent, parse_gauntlet_events
+from verify_hud_menus import MAP_DISPLAYS, stage_badge_error
 
 
 def engine_errors(log_text: str) -> list[str]:
@@ -95,12 +96,6 @@ def _has_seeded_perm_and_perks(perm: str, perks: str) -> bool:
     return cls == "titan" and "wc" in flags and melee_slot == "war_club" and {"su", "mk"} <= t1
 
 
-MAP_DISPLAYS = {
-    "nazi_zombie_prototype": "Nacht der Untoten",
-    "nazi_zombie_asylum": "Verruckt",
-    "nazi_zombie_sumpf": "Shi No Numa",
-    "nazi_zombie_factory": "Der Riese",
-}
 GAUNTLET_STAGE_COUNT = 5
 
 
@@ -199,12 +194,13 @@ def analyze_enhanced_gauntlet_log(log_text: str) -> tuple[list[bz.BzEvent], list
 
     players: set[str] = set()
     factory_native_pap_ok = False
+    has_directives = any(isinstance(e, GauntletEvent) and e.event_type == "DIRECTIVE" for e in timeline)
     for index, (map_name, cycle, stage) in enumerate(stages):
         start, end = flow[index * 3][0], flow[index * 3 + 1][0]
-        expected_badge = f"GAUNTLET - C{cycle} S{stage} | Next: {MAP_DISPLAYS[init_events[index].fields['next_map']]}"
-        if not any(matches(e, "HUD_INIT", cycle=cycle, stage=stage, text=expected_badge)
-                   for e in timeline[start + 1:end]):
-            errors.append(f"Missing HUD_INIT matching STAGE_INIT announcement: {expected_badge}")
+        stage_events = [e for e in timeline[start:end] if isinstance(e, GauntletEvent)]
+        error = stage_badge_error(stage_events, require_directive=has_directives)
+        if error:
+            errors.append(error)
         restored_players: set[str] = set()
         restored_pos: dict[str, int] = {}
         restored_labels: dict[str, str] = {}

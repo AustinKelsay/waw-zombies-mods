@@ -342,11 +342,12 @@ class ScenarioContext:
             self.evidence.steps[-1].data.setdefault("frames", []).extend(f.label for f in frames)
         return frames
 
-    def capture(self, label: str, region: tuple[int, int, int, int] | None = None):
+    def capture(self, label: str, region: tuple[int, int, int, int] | None = None, *, fast_png: bool = False):
         from waw_harness import capture
 
         frame = capture.capture_frame(
-            self.display, self.evidence.frame_path(label), label=label, region=region or self.client_region()
+            self.display, self.evidence.frame_path(label), label=label, region=region or self.client_region(),
+            fast_png=fast_png,
         )
         self.evidence.add_frame(frame)
         if self.evidence.steps:

@@ -3,13 +3,14 @@
 Arrange (F11 bridge -> _bzt_agent): invulnerable host, 60000 points, standing 48 units
 east of the Perk Station facing it. Act (XTest): hold F (+activate) until
 ``BZ_EVENT|STATION_OPEN|station=perks``, click the Juggernog button at its calibrated
-``menu_rects.json`` rect, press ESC. Probe + Capture: ``probe hud`` / ``probe perks`` and
+``menu_rects.json`` rect, wait for the bottle to finish. Probe + Capture: ``probe hud`` / ``probe perks`` and
 frames with real capture timestamps. Also proves the bridge's replay protection (a stale
 seq under a fresh nonce answers ``BZT|DUP`` and runs nothing).
 """
 
 import time
 
+import _common as common
 from waw_harness.capture import read_png, region_variance
 from waw_harness.scenarios import Scenario
 
@@ -35,6 +36,12 @@ STAND_AT = (-245, -140, 1)
 FACE_YAW = 180
 POINTS = 60000
 JUGGERNOG_COST = 2500
+
+
+def follow_purchase(ctx, bought) -> None:
+    # Escape after the automatic close would pause the game mid-drink.
+    closed = common.wait_perk_drink_close(ctx, bought)
+    common.await_drink(ctx, closed.offset, "juggernog")
 
 
 def run(ctx) -> None:
@@ -87,11 +94,11 @@ def run(ctx) -> None:
         ctx.evidence.steps[-1].data["click"] = {"item": item, "screen": list(point)}
         bought = ctx.wait_event("BZ_EVENT", "STATION_PURCHASE", since=cursor, timeout_s=4.0, item="juggernog")
         ctx.require("juggernog_purchase_ok", bought.fields.get("status") == "ok", bought.raw)
+        ctx.require("juggernog_purchase_ui", bought.fields.get("source") == "ui", bought.raw)
+        ctx.require("juggernog_price", bought.fields.get("cost") == str(JUGGERNOG_COST), bought.raw)
 
-    with ctx.step("act_close_menu"):
-        cursor = ctx.tail.cursor()
-        ctx.input.press("Escape")
-        ctx.wait_event("BZ_EVENT", "STATION_CLOSE", since=cursor, timeout_s=4.0)
+    with ctx.step("automatic_close_and_drink"):
+        follow_purchase(ctx, bought)
 
     with ctx.step("probe_and_capture"):
         hud = ctx.probe("hud")

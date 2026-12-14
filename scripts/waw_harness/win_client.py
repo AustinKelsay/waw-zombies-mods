@@ -438,6 +438,16 @@ class WinEndpoint:
     def press(self, key: str, seconds: float = 0.08) -> None:
         if not 0 <= seconds <= MAX_HOLD_S:
             raise WinClientError(f"press duration must be within [0, {MAX_HOLD_S}]s")
+        if key == "mouse1":
+            # An in-game hold must leave the camera alone. Menu clicks move it.
+            self._window()
+            self.api.focus(self.hwnd)
+            self.api.button(up=False)
+            try:
+                self.sleep(seconds)
+            finally:
+                self.api.button(up=True)
+            return
         vk = vk_for_key(key)
         self._window()
         self.api.focus(self.hwnd)

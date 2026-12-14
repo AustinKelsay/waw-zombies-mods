@@ -505,14 +505,15 @@ class TestAgentRuntime(unittest.TestCase):
         station.set_field("model_name", "bz_station_perks_kiosk")
         self.rt.level.set_field("bz_station_list", GscArray([station]))
         self._send(1, "s1", "show_model bz_station_perks_kiosk 10 20 1 90")
-        self.assertIn(";count=7", self._event())
+        self.assertIn(";count=10", self._event())
         self.assertEqual([args[0] for name, args in self.calls if name == "setmodel"],
                          ["bz_station_perks_kiosk", "bz_station_needle", "bz_station_doser", "bz_station_perks_pilot",
-                          "bz_station_motes", "bz_station_motes", "bz_station_sill"])
+                          "bz_station_motes", "bz_station_motes", "bz_station_sleeves",
+                          "bz_station_tap", "bz_station_stream", "bz_station_sill"])
         copies = self.rt.level.get_field("bzt_shown_models").to_list()
         self.assertAlmostEqual(copies[1].get_field("origin")[1], 27.77)
         self._send(2, "s2", "show_model clear")
-        self.assertIn(";removed=7", self._event())
+        self.assertIn(";removed=10", self._event())
         self.assertTrue(all(obj.deleted for obj in copies))
         self.assertIs(self.rt.level.get_field("bz_station_list")[0], station)
 
@@ -967,6 +968,27 @@ class TestAgentTh4Probes(unittest.TestCase):
         self.assertIn(";ok=0;err=no_player", self._send(6, "p1 trace weapon 5"))  # targets p1, not the host
         self.rt.players.append(FakePlayer("Guest"))
         self.assertIn(";ok=1;trace=weapon", self._send(7, "p1 trace weapon 5"))
+
+    def test_vend_trace_reads_the_real_facing_and_translated_origin(self) -> None:
+        from tests.waw_sim import GscArray, GscStruct
+
+        machines = []
+        for spot, angle, z in (("back", 270, 48), ("turn", 180, 48), ("down", -270, 40.2)):
+            rack = GscStruct()
+            rack.set_field("origin", GscArray([0, 0, z]))
+            rack.set_field("bz_home", GscArray([0, 0, 48]))
+            rack.set_field("angles", GscArray([0, angle, 0]))
+            machine = GscStruct()
+            machine.set_field("spot_id", spot)
+            machine.set_field("yaw", 90)
+            machine.set_field("rack", rack)
+            machines.append(machine)
+        self.rt.level.set_field("gauntlet_rl_machines", GscArray(machines))
+        self.assertIn(";ok=1;trace=vend;ticks=4", self._send(1, bridge.validate_command("trace vend 4")))
+        self.rt.call(AGENT_MODULE, "bzt_agent_trace_vend", 1, 4)
+        event = self.dvars.get("bzt_event")
+        self.assertEqual(event, "BZT|TRACE|seq=1;kind=vend;ticks=4;back=200,200,0,0,0,0;"
+                         "turn=141,141,4,0,0,0;down=0,0,0,78,4,78")
 
     def test_trace_weapon_run_length_encodes_the_timeline(self) -> None:
         self.weapon_seq = ["kar98k", "kar98k", "bz_war_club", "bz_war_club", "bz_war_club", "kar98k"]

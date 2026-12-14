@@ -7,9 +7,9 @@ The window is chosen from static map data only, and a trip never starts while a 
 
 Every input goes through the caller's one input owner, one bounded piece at a time, and each piece is preceded by a fresh
 observation. Engine zombie distance is read only between pieces (never while a key or Use is held), and it may refuse a
-trip or abort one to combat. The repair prompt is read from a fresh HUD frame, and no Use is pressed until a labelled
-``board:repair`` exemplar reads (fail closed; the first live take captures the frames). A repair is confirmed only by a
-positive score delta during the hold, and every trip is written to the survival evidence.
+trip or abort one to combat. The stopped player needs a complete Rebuild Barrier prompt and score from one fresh
+rendered frame. Only a score increase captured after the press can confirm a repair.
+Every trip is written to the survival evidence.
 
 ``RepairLoop`` is the survival loop's entry point: between waves, one trip per round, never while a resupply trip is
 pending or the gun is dry (resupply has priority).
@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import json
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from . import playerbot_navigate as navigate
@@ -132,6 +132,8 @@ class TripObservation:
     # None without a sample.
     eye: tuple | None = None
     yaw: float | None = None
+    # Background OCR can finish after a newer scene has already arrived.
+    score_t: float | None = None
 
 
 def observe_frame(frame, reading, sample, *, recognized: bool) -> TripObservation:
@@ -144,10 +146,19 @@ def observe_frame(frame, reading, sample, *, recognized: bool) -> TripObservatio
     distance, _ = survival_mode.nearest_aim(sample)
     return TripObservation(t=reading.t_mono if reading is not None else frame.t_mono,
                            prompt=labels.get("shop_prompt"), balance=labels.get("visible_score"),
+                           score_t=labels.get("score_t"),
                            nearest_units=distance, facade=bool(recognized and reading is not None),
                            sampled=sample is not None, frame=frame,
                            eye=tuple(sample.eye) if sample is not None else None,
                            yaw=float(sample.yaw) if sample is not None else None)
+
+
+def observe_board(frame, balance, sample, *, recognized: bool) -> TripObservation:
+    """Only an exact-frame repair reading can grant Use. Never reuse the scene reader's last prompt."""
+    scene = observe_frame(frame, None, sample, recognized=False)
+    if type(balance) is not int or balance < 0:
+        return scene
+    return replace(scene, prompt=repair.REPAIR_PROMPT, balance=balance, score_t=frame.t_mono, facade=recognized)
 
 
 def _threat(observation: TripObservation) -> bool:
@@ -198,15 +209,15 @@ class RepairTrip:
                 "use_hold_ms": 0, "balance_before": None, "balance_after": None, "score_delta": None,
                 "outcome": None, "abort_reason": None, "navigation": None, "return": None, "end": None}
 
-    def run(self, pilot, owner, *, observe, read_frame, clock, sleep, capture=None) -> dict:
+    def run(self, pilot, owner, *, observe, read_frame, clock, sleep, capture=None, arrival=None) -> dict:
         try:
             return self._run(pilot, owner, observe=observe, read_frame=read_frame, clock=clock, sleep=sleep,
-                             capture=capture)
+                             capture=capture, arrival=arrival or observe)
         finally:
             # Every exit, abort included, leaves no input held by the trip.
             owner.release()
 
-    def _run(self, pilot, owner, *, observe, read_frame, clock, sleep, capture):
+    def _run(self, pilot, owner, *, observe, read_frame, clock, sleep, capture, arrival):
         self.started = clock()
         trips = sum(1 for r in pilot.repair_trips if r["round"] == self.round_number and r["gate"] is None)
         first = observe()
@@ -224,7 +235,7 @@ class RepairTrip:
             abort = rec["navigation"]["abort_reason"]
             return self._close(rec, clock, outcome=f"aborted:{abort}", gate=None, abort=abort)
         rec["arrival"] = round(clock(), 3)
-        abort, decision, last = self._look(pilot, observe=observe, clock=clock, sleep=sleep, capture=capture, rec=rec)
+        abort, decision, last = self._look(pilot, observe=arrival, clock=clock, sleep=sleep, capture=capture, rec=rec)
         if abort:
             return self._close(rec, clock, outcome=f"aborted:{abort}", gate=None, abort=abort)
         if decision.action != "use":
@@ -263,8 +274,7 @@ class RepairTrip:
                 # The first observation after the walk is the arrival: log where the engine put the bot.
                 arriving = False
                 self._log_arrival(rec, obs.eye)
-            # Every arrival frame is saved (up to CAPTURE_MAX_FRAMES) whatever the prompt reads: "none" is a matched
-            # label, not an unread one, and a board:repair exemplar can only be labelled from a saved frame (#289 take 7).
+            # Keep both successful and unread arrival frames for independent review.
             if capture is not None and self.captured < CAPTURE_MAX_FRAMES:
                 capture(obs)
                 self.captured += 1
@@ -286,25 +296,35 @@ class RepairTrip:
     def _repair(self, pilot, owner, *, observe, read_frame, clock, sleep, rec, press):
         before = press.balance
         rec["balance_before"] = before
+        started = clock()
+
+        def after_press(obs):
+            stamp = obs.score_t if obs.score_t is not None else obs.t
+            return obs.balance if started <= stamp <= clock() else None
 
         def confirmed() -> bool:
             # Polled between frames by the port's held Use: a positive score delta ends the hold early.
-            now = read_frame()
-            return now.balance is not None and before is not None and now.balance > before
+            balance = after_press(read_frame())
+            return balance is not None and before is not None and balance > before
 
         held = owner.hold_use(repair.REPAIR_HOLD_MS / 1000, confirmed)
         rec["use_hold_ms"] = round((held or 0.0) * 1000)
         deadline = clock() + repair.REPAIR_CONFIRM_S
         while True:
             obs = observe()
-            post = pilot.repair_plan(t=obs.t, window=self.window, prompt=obs.prompt, balance=obs.balance,
+            balance = after_press(obs)
+            post = pilot.repair_plan(t=obs.t, window=self.window, prompt=obs.prompt, balance=balance,
                                      board="open" if obs.prompt == repair.REPAIR_PROMPT else None, now=clock())
             if post.action == "continue" or clock() >= deadline:
                 break
             sleep(LOOK_STEP_S)
-        rec["balance_after"] = obs.balance
-        if before is not None and obs.balance is not None:
-            rec["score_delta"] = obs.balance - before
+        rec["balance_after"] = balance
+        if before is not None and balance is not None:
+            rec["score_delta"] = balance - before
+        if post.action != "continue":
+            # No readable post-press score. A later pickup cannot retroactively
+            # confirm the trip, and the attempted window stays spent.
+            pilot.repair.pending = None
         return post.reason if post.action == "continue" else "repair_unresolved"
 
 
@@ -334,11 +354,11 @@ class RepairLoop:
         trips = sum(1 for r in pilot.repair_trips if r["round"] == pilot.round_number and r["gate"] is None)
         return trips < MAX_TRIPS_PER_ROUND
 
-    def step(self, now: float, *, owner, observe, read_frame, clock, sleep, capture=None,
+    def step(self, now: float, *, owner, observe, read_frame, clock, sleep, capture=None, arrival=None,
              resupply_busy: bool = False, gun_dry: bool = False):
         if not self.due(now, resupply_busy=resupply_busy, gun_dry=gun_dry):
             return None
         self.next_check = now + self.check_s
         trip = RepairTrip(self.window, round_number=self.pilot.round_number)
         return trip.run(self.pilot, owner, observe=observe, read_frame=read_frame, clock=clock, sleep=sleep,
-                        capture=capture)
+                        capture=capture, arrival=arrival)

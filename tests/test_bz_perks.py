@@ -388,6 +388,9 @@ class TestBzStandardPerksAndTier2Upgrades(unittest.TestCase):
         self.gsc.sim_time_ms = 10000
         granted = self.gsc.call(BZ_PERKS_MOD, "bz_perks_apply_revive_completed", self.player, ally)
         self.assertTrue(granted)
+        for participant in (self.player, ally):
+            self.gsc.call(BZ_PERKS_MOD, "bz_perks_sync_invuln_hud", participant)
+            self.assertEqual(participant.get_field("bz_perks_hud_text"), "STATUS: INVULN")
 
         # At t=11500ms (inside 2s window): damage to both reviver and revived is cancelled (0)
         zombie = PerksFakeEntity("zombie_1", ent_num=21, is_player=False)
@@ -410,6 +413,10 @@ class TestBzStandardPerksAndTier2Upgrades(unittest.TestCase):
             zombie, zombie, 50, 0, "MOD_MELEE", "none", GscArray([0, 0, 0]), GscArray([1, 0, 0]), "none", 0, 0,
         )
         self.assertEqual(dmg_after, 50)
+        for participant in (self.player, ally):
+            self.assertTrue(self.gsc.call(BZ_PERKS_MOD, "bz_perks_sync_invuln_hud", participant))
+            self.assertEqual(participant.get_field("bz_perks_hud_text"), "")
+            self.assertEqual(participant.get_field("bz_perks_hud").get_field("alpha"), 0)
 
 
 class TestBzApexPerks(unittest.TestCase):
@@ -724,6 +731,31 @@ class TestBzPerksDownResetHudAndWaw17Compliance(unittest.TestCase):
         self.gsc.call(BZ_PERKS_MOD, "bz_perks_register")
         self.gsc.call(BZ_HOOKS_MOD, "bz_pre_init")
         self.gsc.call(BZ_HOOKS_MOD, "bz_init")
+
+    def test_invulnerability_label_follows_an_extended_timer_without_rewriting_the_rest_of_status(self):
+        sync = "bz_perks_sync_invuln_hud"
+        self.assertFalse(self.gsc.call(BZ_PERKS_MOD, sync, self.p1))
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_perks", "buy_apex:second_chance")
+        self.p1.set_field("bz_second_chance_ready", False)
+        self.gsc.sim_time_ms = 6000
+        self.gsc.call(BZ_PERKS_MOD, "bz_perks_grant_invuln", self.p1, 2)
+        self.gsc.call(BZ_PERKS_MOD, "bz_perks_update_hud", self.p1)
+        hud = self.p1.get_field("bz_perks_hud")
+        self.assertEqual(hud.text, "STATUS: 2ND CH[USED] | INVULN")
+        writes = len(hud.set_text_calls)
+        self.gsc.sim_time_ms = 7500
+        self.gsc.call(BZ_PERKS_MOD, "bz_perks_grant_invuln", self.p1, 2)
+        for at in (8000, 9499):
+            self.gsc.sim_time_ms = at
+            self.assertFalse(self.gsc.call(BZ_PERKS_MOD, sync, self.p1))
+            self.assertEqual(len(hud.set_text_calls), writes)
+        self.gsc.sim_time_ms = 9500
+        self.assertTrue(self.gsc.call(BZ_PERKS_MOD, sync, self.p1))
+        self.assertEqual(hud.text, "STATUS: 2ND CH[USED]")
+        self.assertEqual(self.p1.get_field("bz_invuln_until"), 9500)
+        self.assertFalse(self.gsc.call(BZ_PERKS_MOD, sync, self.p1))
+        self.assertEqual(len(hud.set_text_calls), writes + 1)
+        self.assertIs(self.p1.get_field("bz_perks_hud"), hud)
 
     def test_scavenger_refills_and_stacked_overflow(self):
         weapon = "zombie_thompson"

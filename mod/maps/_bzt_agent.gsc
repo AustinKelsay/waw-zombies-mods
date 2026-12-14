@@ -25,8 +25,8 @@
 // targeted player, or ignores everyone and runs to the goal when one is given),
 // glide_dog_model x y z yaw goal_x goal_y goal_z ms (negative control: the Hellhound xmodel as a
 // plain script_model, so it has no animation and slides in bind pose; ms 0 removes it),
-// drop_bonus_points dist [capped] (#266: one forced Bonus Points dist units ahead through the production
-// bz_drop_bonus_points(); capped first fills the round's drop count to the stock cap),
+// drop_bonus_points dist [capped|on_open] (#266: one forced Bonus Points dist units ahead through the production
+// bz_drop_bonus_points(); capped fills the round's drop count, on_open waits for a Station menu),
 // roll_drops n x y z (#132: n pairs of kills through the patched stock powerup_drop(), then one
 // BZT|TRACE|kind=drops with the drop counts),
 // zombie_health n (#115: health and maxhealth of every live zombie and Hellhound; Zombie Variants keep theirs),
@@ -59,7 +59,7 @@
 // Read-only Probe vocabulary: probe hud|perks|weapons|world|players|ai|companions|class|station_motion|wall_use|powerups|variant|stock_jugg|directive|bounty.
 // probe directive (#426): this Stage's Directive ids, the badge and Prep texts, the saved last roll and the
 // Headhunter hit counters. The roll knob is the dvar gauntlet_test_directive <id[,id]|none> (set at boot).
-// Read-only sampler (TH-T4, #141): trace weapon|origin|spine ticks (1-80) ACKs at once,
+// Read-only sampler (TH-T4, #141): trace weapon|origin|spine|melee|titan|vend ticks (1-80) ACKs at once,
 // samples the host every 0.05 s on its own thread, then emits one
 //   BZT|TRACE|seq=<n>;kind=<kind>;ticks=<n>;...
 // so a scenario can drive real input while the agent records per-frame state.
@@ -1351,20 +1351,52 @@ bzt_agent_drop_bonus_points( p, toks )
 	{
 		return bzt_agent_result( false, "no_bonus_points", "" );
 	}
+	if ( toks.size > 2 && toks[2] == "on_open" )
+	{
+		p thread bzt_agent_drop_on_open( dist );
+		return bzt_agent_result( true, "", "on_open=1" );
+	}
 	if ( toks.size > 2 && toks[2] == "capped" )
 	{
 		level.powerup_drop_count = level.zombie_vars["zombie_powerup_drop_max_per_round"];
 	}
-	angles = p GetPlayerAngles();
-	fwd = AnglesToForward( ( 0, angles[1], 0 ) );
-	spot = p.origin + ( fwd[0] * dist, fwd[1] * dist, 0 );
-	drop = [[ level.bz_drop_bonus_points_fn ]]( spot );
+	drop = bzt_agent_bonus_drop_ahead( p, dist );
 	if ( !IsDefined( drop ) )
 	{
 		return bzt_agent_result( false, "not_dropped", "" );
 	}
 	return bzt_agent_result( true, "", "origin=" + Int( drop.origin[0] ) + "," + Int( drop.origin[1] ) + "," + Int( drop.origin[2] ) +
 		";round_drops=" + level.powerup_drop_count + ";cap=" + level.zombie_vars["zombie_powerup_drop_max_per_round"] );
+}
+
+bzt_agent_bonus_drop_ahead( p, dist )
+{
+	angles = p GetPlayerAngles();
+	fwd = AnglesToForward( ( 0, angles[1], 0 ) );
+	spot = p.origin + ( fwd[0] * dist, fwd[1] * dist, 0 );
+	return [[ level.bz_drop_bonus_points_fn ]]( spot );
+}
+
+// The live menu consumes F11. Arm this before Use, then let the stock grab
+// and payout run while the Station is already on screen.
+bzt_agent_drop_on_open( dist )
+{
+	self endon( "disconnect" );
+	level endon( "end_game" );
+	deadline = GetTime() + 15000;
+	while ( !IsDefined( self.bz_active_station_id ) || self.bz_active_station_id == "" )
+	{
+		if ( GetTime() >= deadline )
+		{
+			return;
+		}
+		wait( 0.05 );
+	}
+	wait( 2 );
+	if ( IsDefined( self.bz_active_station_id ) && self.bz_active_station_id != "" )
+	{
+		bzt_agent_bonus_drop_ahead( self, dist );
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -1493,7 +1525,7 @@ bzt_agent_probe( seq, toks, p )
 	}
 	if ( kind == "station_motion" )
 	{
-		bzt_agent_emit( "PROBE", head + bzt_agent_probe_station_motion() );
+		bzt_agent_emit( "PROBE", head + bzt_agent_probe_station_motion( p ) );
 		return bzt_agent_result( true, "", "kind=station_motion" );
 	}
 	if ( kind == "wallbuys" )
@@ -2245,12 +2277,17 @@ bzt_agent_probe_melee_slot( p )
 		";alive=" + bzt_agent_bool( IsAlive( p ) ) + ";current=" + p GetCurrentWeapon();
 }
 
-bzt_agent_probe_station_motion()
+bzt_agent_probe_station_motion( p )
 {
 	fields = "time=" + GetTime();
-	for ( i = 0; i < level.bz_station_list.size; i++ )
+	fields += ";drinking=" + bzt_agent_bool( IsDefined( p.bz_drink ) );
+	if ( IsDefined( p.bz_station_prompt_hud ) )
 	{
-		st = level.bz_station_list[i];
+		fields += ";hint_alpha=" + Int( p.bz_station_prompt_hud.alpha * 100 + 0.5 );
+	}
+	for ( i = 0; i < level.bz_station_fixtures.size; i++ )
+	{
+		st = level.bz_station_fixtures[i];
 		if ( IsDefined( st.pilot ) )
 		{
 			fields += ";" + st.id + "_lamp=" + Int( st.pilot.angles[2] );
@@ -2259,10 +2296,54 @@ bzt_agent_probe_station_motion()
 		{
 			fields += ";dust=" + Distance( st.dust.origin, st.dust.bz_home );
 			fields += ";far_dust=" + Distance( st.dust_far.origin, st.dust_far.bz_home );
+			fields += ";dust_roll=" + Int( st.dust.angles[2] );
+			fields += ";far_dust_roll=" + Int( st.dust_far.angles[2] );
 		}
 		if ( IsDefined( st.slide ) )
 		{
 			fields += ";" + st.id + "_travel=" + Distance( st.slide.origin, st.slide.bz_home );
+		}
+		if ( IsDefined( st.room_drive ) )
+		{
+			fields += ";fixture=" + st.room_drive.model + ";beat=" + st.room_drive.bz_room_beat;
+			fields += ";bracket=" + bzt_agent_vec( st.room_body.origin );
+			fields += ";fixture_roll=" + Int( st.room_drive.angles[2] );
+			fields += ";mains=" + bzt_agent_bool( st.room_on );
+			fields += ";indicator=" + st.indicator.model;
+			fields += ";vane=" + Int( st.indicator.angles[2] );
+			fields += ";lift=" + Int( 10 * Distance( st.indicator.origin, st.indicator.bz_home ) );
+			if ( IsDefined( st.room_hand ) )
+			{
+				fields += ";relief_roll=" + Int( st.room_hand.angles[2] );
+			}
+			if ( IsDefined( st.room_cap ) )
+			{
+				fields += ";cap=" + Int( 10 * Distance( st.room_cap.origin, st.room_cap.bz_home ) );
+			}
+			fields += ";fall=" + Int( 10 * Distance( st.room_drive.origin, st.room_drive.bz_home ) );
+		}
+		if ( IsDefined( st.sleeves ) )
+		{
+			fields += ";sleeves=" + Int( Distance( st.sleeves.origin, st.sleeves.bz_home ) * 10 );
+			fields += ";tap=" + Int( st.tap.angles[1] - st.angles[1] );
+			fields += ";flow=" + bzt_agent_bool( st.stream.bz_pouring );
+			fields += ";pour=" + Int( Distance( st.stream.origin, st.stream.bz_home ) * 10 );
+		}
+		if ( IsDefined( st.seal ) )
+		{
+			fields += ";seal=" + Int( st.seal.angles[2] );
+			fields += ";reader=" + Int( Distance( st.reader.origin, st.reader.bz_home ) * 10 );
+		}
+		if ( IsDefined( st.screen ) )
+		{
+			fields += ";screen=" + Int( Distance( st.screen.origin, st.screen.bz_home ) * 10 );
+			fields += ";till=" + Int( Distance( st.till.origin, st.till.bz_home ) * 10 );
+		}
+		if ( IsDefined( st.jaw_left ) )
+		{
+			fields += ";jaw_gap=" + Int( Distance( st.jaw_left.origin, st.jaw_right.origin ) * 10 );
+			fields += ";upper=" + Int( st.upper_roller.angles[2] ) + ";lower=" + Int( st.lower_roller.angles[2] );
+			fields += ";wheel=" + Int( st.flywheel.angles[2] );
 		}
 		if ( IsDefined( st.needle ) )
 		{
@@ -2544,12 +2625,80 @@ bzt_agent_trace( seq, toks, p )
 		level thread bzt_agent_trace_titan( p, seq, ticks );
 		return bzt_agent_result( true, "", "trace=titan;ticks=" + ticks );
 	}
+	if ( trace_kind == "vend" )
+	{
+		level thread bzt_agent_trace_vend( seq, ticks );
+		return bzt_agent_result( true, "", "trace=vend;ticks=" + ticks );
+	}
 	if ( trace_kind == "spine" )
 	{
 		level thread bzt_agent_trace_spine( seq );
 		return bzt_agent_result( true, "", "trace=spine;ticks=" + ticks );
 	}
 	return bzt_agent_result( false, "unknown_trace", "kind=" + trace_kind );
+}
+
+// Record actual poses over the switch / purchase, even while the host is capturing the drink.
+// Distance between unit facing vectors runs from 0 (bottles) to 2 (power plate), across yaw wrap.
+bzt_agent_trace_vend( seq, ticks )
+{
+	level endon( "end_game" );
+	rows = [];
+	if ( IsDefined( level.gauntlet_rl_machines ) )
+	{
+		for ( i = 0; i < level.gauntlet_rl_machines.size; i++ )
+		{
+			machine = level.gauntlet_rl_machines[i];
+			row = SpawnStruct();
+			row.rack = machine.rack;
+			row.spot = machine.spot_id;
+			row.front = AnglesToForward( ( 0, machine.yaw, 0 ) );
+			row.turns = 0;
+			row.peak = 0;
+			row.moving = 0;
+			rows[rows.size] = row;
+		}
+	}
+	for ( t = 0; t < ticks; t++ )
+	{
+		wait( 0.05 );
+		for ( i = 0; i < rows.size; i++ )
+		{
+			row = rows[i];
+			if ( !IsDefined( row.rack ) )
+			{
+				continue;
+			}
+			row.facing = Int( 100 * Distance( AnglesToForward( row.rack.angles ), row.front ) + 0.5 );
+			if ( t == 0 )
+			{
+				row.start = row.facing;
+			}
+			if ( row.facing > 20 && row.facing < 190 )
+			{
+				row.turns++;
+			}
+			row.travel = Int( 10 * Distance( row.rack.origin, row.rack.bz_home ) + 0.5 );
+			if ( row.travel > row.peak )
+			{
+				row.peak = row.travel;
+			}
+			if ( row.travel > 10 )
+			{
+				row.moving++;
+			}
+		}
+	}
+	out = "seq=" + seq + ";kind=vend;ticks=" + ticks;
+	for ( i = 0; i < rows.size; i++ )
+	{
+		row = rows[i];
+		if ( IsDefined( row.rack ) )
+		{
+			out += ";" + row.spot + "=" + row.start + "," + row.facing + "," + row.turns + "," + row.peak + "," + row.moving + "," + row.travel;
+		}
+	}
+	bzt_agent_emit( "TRACE", out );
 }
 
 // Read the applied multiplier and the actual visible status label (either HUD lane).
@@ -3124,6 +3273,15 @@ bzt_agent_probe_companions( player )
 		if ( IsDefined( c.bz_leg_name ) )
 		{
 			out += ";legs" + i + "=" + c.bz_leg_name;
+			if ( !c.bz_down )
+			{
+				out += ";head" + i + "=" + bzt_agent_vec( c GetTagAngles( "j_head" ) );
+				out += ";spine" + i + "=" + bzt_agent_vec( c GetTagAngles( "j_spine4" ) );
+			}
+			if ( IsDefined( c.bz_look_kind ) )
+			{
+				out += ";look" + i + "=" + c.bz_look_kind;
+			}
 		}
 		if ( IsDefined( player ) )
 		{

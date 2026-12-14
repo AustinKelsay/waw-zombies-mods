@@ -109,6 +109,13 @@ class LocalEndpoint:
         self.input.click(*(round(value) for value in screen))
 
     def press(self, key: str, seconds: float = 0.08) -> None:
+        if key == "mouse1":
+            if not 0 <= seconds <= 10:
+                raise ValueError("Mouse hold must be within 0 to 10 seconds")
+            self.input.focus(self.window)
+            with self.input.hold_button(1):
+                time.sleep(seconds)
+            return
         self.input.focus(self.window)
         self.input.press(key, seconds)
 

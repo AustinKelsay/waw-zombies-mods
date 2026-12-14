@@ -33,3 +33,11 @@
 .kit figure:nth-child(3) img { transform: translate(-50%,-50%); }
 .kit figure:nth-child(4) img { width: 43%; }
 .kit figure:nth-child(5) img { width: 42%; }
+
+/* Assembled models share a scale within each studio render. */
+.assembly header p { top: 55px; width: 470px; }
+.assembly figure { position: absolute; inset: 152px 54px 52px; height: auto; background: transparent; }
+.assembly img { display: block; position: static; width: 100%; height: 434px; object-fit: cover; transform: none; filter: none; }
+.assembly figcaption { position: static; display: flex; padding: 0; background: none; font: 16px/1.3 var(--sans); color: var(--paper-2); text-transform: none; letter-spacing: normal; }
+.assembly figcaption span { flex: 1; text-align: center; }
+.assembly figcaption b { display: block; padding: 11px 0 3px; font: 700 20px/1.1 var(--din); text-transform: uppercase; letter-spacing: .07em; color: var(--hue, var(--brass-hi)); }

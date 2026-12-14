@@ -27,7 +27,7 @@ WALL_OCR_WAIT_S = CERTIFY_WAIT_S
 from waw_harness.playerbot_integration_evidence import purchase_corroborated
 from waw_harness.playerbot_navigation import recovery_reposition, station_approach_cue
 from waw_harness.playerbot_scene import SceneReader, SceneTimeline, analyze_frame
-from waw_harness.playerbot_shop import (SHOP_PRICES, ShopView, spawn_room_for_prompt,
+from waw_harness.playerbot_shop import (FRESH_S, SHOP_PRICES, ShopView, spawn_room_for_prompt,
                                         wall_press_may_have_debited)
 from waw_harness import playerbot_survival_mode as survival_mode
 from waw_harness import playerbot_resupply as resupply_mod
@@ -200,13 +200,14 @@ def _run(ctx):
         15 frame gaps of 0.55 s each overlapped one 0.5 s walk piece. Pumping consumes the newest fresh frame and
         offers it to the scene reader, and never waits.
         """
-        frame = video.pump()
-        if frame is not None:
-            reader.offer(frame)
-        # Completed readings are recorded as the worker completes them, even while a certificate waits (#289 take 15).
-        timeline.drain("pump")
+        timeline.observe(video.pump(), "pump")
 
-    player, _, revoke = ports(ctx, audit, combat=combat, frame_source=video.frame, hold_pump=pump_frames)
+    def next_frame():
+        # Navigation also takes fresh frames for turns without consulting a
+        # landmark. Those frames need the same independent scene coverage.
+        return timeline.observe(video.frame(), "control")
+
+    player, _, revoke = ports(ctx, audit, combat=combat, frame_source=next_frame, hold_pump=pump_frames)
     # #253 shopping from rendered frames only. Labels are the committed visual
     # exemplars; an unlabelled prompt is unknown, so no Use is dispatched for it.
     # OCR reads the rendered text: no labelled exemplars (playerbot_ocr).
@@ -265,7 +266,6 @@ def _run(ctx):
 
         Every reading that shows the static facade also refreshes the shared last-seen side (#252).
         """
-        reader.offer(visible)
         timeline.drain("control")
         current = reader.latest()
         bounds = (current.station_wide or {}).get("facade_bounds") if current is not None else None
@@ -532,14 +532,21 @@ def _run(ctx):
         return repair_trip.observe_frame(frame, reader.latest(), sample_game(ctx, clock=time.monotonic),
                                          recognized=recognized)
 
+    def repair_arrival():
+        """Read the stopped player's exact frame, then recheck threats before Use."""
+        frame = player.frame()
+        recognized = record_scene(frame, "repair")
+        points = ocr.wait_for("repair_balance", frame, timeout=FRESH_S, pump=pump_frames)
+        return repair_trip.observe_board(frame, points, sample_game(ctx, clock=time.monotonic),
+                                         recognized=recognized)
+
     def repair_read():
         """A balance-only observation for the held Use's confirmation. No engine probe while Use is held."""
         frame = player.frame()
-        reader.offer(frame)
         return repair_trip.observe_frame(frame, reader.latest(), None, recognized=False)
 
     def repair_capture(observation):
-        """Unread prompt frames near the window, saved for a labelled board:repair exemplar (#289)."""
+        """Retain the window and prompt that the bot actually saw (#289)."""
         index = len(repair_frames) + 1
         window = repair_loop.window["targetname"]
         name = f"repair-capture-{index:02d}-round{survival_pilot.round_number}-{window}.png"
@@ -1126,7 +1133,7 @@ def _run(ctx):
                     # Between-waves board repair (#289): one trip at a time, never beside a pending resupply or a dry gun.
                     repair_record = repair_loop.step(time.monotonic(), owner=repair_port, observe=repair_observe,
                                                      read_frame=repair_read, clock=time.monotonic, sleep=time.sleep,
-                                                     capture=repair_capture,
+                                                     capture=repair_capture, arrival=repair_arrival,
                                                      resupply_busy=resupply["pending"] is not None,
                                                      gun_dry=gun_state["dry"])
                     if repair_record is not None:

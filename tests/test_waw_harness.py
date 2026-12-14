@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import os
@@ -359,6 +360,35 @@ class TestCapture(unittest.TestCase):
         raw = b"\x00\x0a\x14" + b"\x02\x01\x01"
         png = capture.PNG_SIGNATURE + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
         self.assertEqual(capture.decode_png(png).rows, [bytes([10, 20]), bytes([11, 21])])
+
+    def test_fast_scenario_capture_preserves_region_and_frame_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            spec = scenarios.Scenario(id="camera", title="Camera", map_name="m")
+            bundle = evidence.EvidenceBundle("camera", Path(tmp))
+            window = Mock(client_origin=(3, 58), client_size=(1280, 720))
+            ctx = scenarios.ScenarioContext(spec, Mock(display_name=":131"), None, None, window,
+                                            bundle, Path(tmp) / "r.json")
+            png = capture.encode_png(capture.solid(4, 4, (1, 2, 3)))
+
+            def save(cmd, **kwargs):
+                Path(cmd[-1]).write_bytes(png)
+
+            with (
+                patch.object(capture, "available_backend", return_value="import"),
+                patch.object(capture.subprocess, "run", side_effect=save) as grab,
+            ):
+                normal = ctx.capture("default")
+                fast = ctx.capture("input", fast_png=True)
+                crop = ctx.capture("scenery", (11, 15, 26, 41), fast_png=True)
+            self.assertEqual(bundle.frames, [normal, fast, crop])
+            self.assertEqual(normal.region, (3, 58, 1280, 720))
+            self.assertEqual(fast.region, normal.region)
+            self.assertEqual(crop.region, (11, 15, 26, 41))
+            self.assertEqual(fast.sha256, hashlib.sha256(png).hexdigest())
+            standard, full, part = [call.args[0] for call in grab.call_args_list]
+            self.assertNotIn("png:compression-level=1", standard)
+            self.assertIn("png:compression-level=1", full)
+            self.assertIn("png:compression-level=1", part)
 
     def test_capture_records_real_monotonic_time_not_event_time(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -862,6 +892,39 @@ class TestAddressSpace(unittest.TestCase):
 
 
 class TestEvidence(unittest.TestCase):
+    def test_repeated_captures_keep_each_image_in_the_report_and_contact_sheet(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = evidence.EvidenceBundle("views", Path(tmp), run_id="run1")
+            for i, label in enumerate(("view check", "view_check", "view_check")):
+                path = bundle.frame_path(label)
+                picture = capture.encode_png(capture.solid(2, 2, (i, 0, 0)))
+                path.write_bytes(picture)
+                bundle.add_frame(capture.Frame(label, path, hashlib.sha256(picture).hexdigest(), i, i, "", "import"))
+
+            report = json.loads(bundle.finalize().read_text())
+            sheet = (bundle.dir / "contact_sheet.html").read_text()
+            self.assertEqual(report["frames"][0]["path"], "frames/view_check.png")
+            self.assertEqual(len({f["path"] for f in report["frames"]}), 3)
+            for frame in report["frames"]:
+                saved = (bundle.dir / frame["path"]).read_bytes()
+                self.assertEqual(hashlib.sha256(saved).hexdigest(), frame["sha256"])
+                self.assertIn(f'src="{frame["path"]}"', sheet)
+
+    def test_two_drink_bursts_keep_their_original_labels_and_pixels(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            colors = iter(range(4))
+
+            def grab(cmd, **kwargs):
+                capture.write_png(capture.solid(2, 2, (next(colors), 0, 0)), Path(cmd[-1]))
+
+            with patch.object(capture.subprocess, "run", side_effect=grab):
+                bursts = [capture.capture_burst(":131", Path(tmp), "drink", 2, 0, backend="import") for _ in range(2)]
+            for burst in bursts:
+                self.assertEqual([f.label for f in burst], ["drink_00", "drink_01"])
+            self.assertEqual([f.path.name for f in bursts[0]], ["drink_00.png", "drink_01.png"])
+            pixels = [capture.read_png(f.path).pixel(0, 0)[0] for burst in bursts for f in burst]
+            self.assertEqual(pixels, [0, 1, 2, 3])
+
     def test_bundle_layout_report_and_contact_sheet(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             bundle = evidence.EvidenceBundle("smoke_x", Path(tmp), run_id="run1")

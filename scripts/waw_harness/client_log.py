@@ -15,7 +15,10 @@ from dataclasses import asdict, dataclass
 
 from waw_harness.logtail import FATAL_LOG_PATTERNS
 
-FX_LIMIT_RE = re.compile(r"FX_\w+_LIMIT\(\d+\) exceeded[^\r\n]*")
+# A WaW color code such as ^1 can touch the first letter of the warning.
+FX_LIMIT_RE = re.compile(
+    r"(?:\b|(?<=\^[0-9]))FX_\w+_LIMIT[ \t]*\([ \t]*\d+[ \t]*\)[ \t]+exceeded\b[^\r\n]*", re.I,
+)
 
 
 def fx_limit_lines(text: str) -> list[str]:

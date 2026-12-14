@@ -12,6 +12,7 @@ import random
 import statistics
 import sys
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -302,6 +303,21 @@ class RunTests(unittest.TestCase):
         self.assertEqual(owner.hold_calls, [])
         self.assertEqual(record["outcome"], "no_repair_prompt")
 
+    def test_a_previous_prompt_cannot_authorize_use_on_a_blank_or_stale_arrival(self):
+        self.world.prompt = repair.REPAIR_PROMPT
+        owner = TripOwner(self.world)
+
+        def arrival():
+            scene = self.world.observe()
+            if self.world.captured:
+                return trip.TripObservation(t=scene.t - .6, prompt=repair.REPAIR_PROMPT, balance=500,
+                                            nearest_units=None, sampled=True)
+            return trip.TripObservation(t=scene.t, prompt=None, balance=None, nearest_units=None, sampled=True)
+
+        self.run_trip(owner, arrival=arrival)
+        self.assertTrue(self.world.captured)
+        self.assertEqual(owner.hold_calls, [])
+
     def test_a_repair_prompt_holds_use_and_a_positive_score_delta_confirms_the_repair(self):
         self.world.prompt = repair.REPAIR_PROMPT
 
@@ -322,6 +338,24 @@ class RunTests(unittest.TestCase):
         record = self.run_trip(TripOwner(self.world, hold_script=lambda max_s, confirmed: 0.5))
         self.assertNotEqual(record["outcome"], "repair_confirmed")
         self.assertEqual(record["score_delta"], 0)
+
+    def test_late_ocr_from_before_the_hold_never_proves_a_repair(self):
+        self.world.prompt = repair.REPAIR_PROMPT
+        observe, read = self.world.observe, self.world.read_frame
+        previous = self.clock.t
+
+        def hold(max_s, confirmed):
+            self.world.balance = 520
+            self.assertFalse(confirmed())
+            return None
+
+        self.world.observe = lambda: replace(observe(), score_t=previous)
+        self.world.read_frame = lambda: replace(read(), score_t=previous)
+        record = self.run_trip(TripOwner(self.world, hold_script=hold))
+        self.assertEqual(record["outcome"], "repair_unresolved")
+        self.assertIsNone(record["score_delta"])
+        self.assertIsNone(self.pilot.repair.pending)
+        self.assertIn(record["window"], self.pilot.repair.attempted)
 
     def test_the_held_use_is_bounded_by_the_port_hold_limit(self):
         self.world.prompt = repair.REPAIR_PROMPT
@@ -573,16 +607,30 @@ class RepairPortTests(unittest.TestCase):
 
 
 class PromptReaderTests(unittest.TestCase):
-    """The OCR prompt reader never invents a repair prompt (#289 2026-12-10).
+    """A HUD balance alone or a frame near a window cannot authorize a repair."""
 
-    No board:repair text has been verified from a labelled frame yet, so no template maps to it. The repair
-    window's real frames read ``none`` and the trip stays fail-closed until a repair prompt is captured and read.
-    """
+    def test_nacht_repair_prompt_and_balance_are_legible_together(self):
+        from waw_harness.capture import read_png
+        # The two unscaled bands from the same 720p Nacht frame. The
+        # remainder is black to keep the fixture small and the test local.
+        image = read_png(ROOT / "tests" / "fixtures" / "playerbot_panel" / "nacht_repair_hud.png")
+        frame = ocr.Picture(image.width, image.height, image.channels, b"".join(image.rows))
+        self.assertEqual(hud.read_prompt(frame), repair.REPAIR_PROMPT)
+        self.assertEqual(ocr.read_repair_balance(frame), 2480)
+
+    def test_repair_reading_carries_the_actual_capture_time_even_when_ocr_takes_a_while(self):
+        frame = SimpleNamespace(t_mono=94.25)
+        for amount in (None, True, -1):
+            self.assertIsNone(trip.observe_board(frame, amount, None, recognized=False).prompt)
+        reading = trip.observe_board(frame, 0, None, recognized=True)
+        self.assertEqual((reading.t, reading.prompt, reading.balance), (94.25, repair.REPAIR_PROMPT, 0))
+        self.assertFalse(reading.sampled)
 
     def test_a_kar98k_prompt_frame_never_reads_as_the_repair_prompt(self):
         frame = take13_frame()
         self.assertEqual(hud.read_prompt(frame), "kar98k:gun")
         self.assertNotEqual(hud.read_prompt(frame), repair.REPAIR_PROMPT)
+        self.assertIsNone(ocr.read_repair_balance(frame))
 
     def test_the_repair_window_frames_read_no_prompt_not_the_repair(self):
         entry = next(e for e in corpus_labels() if e["id"] == "png-repair-capture-03-round1-pf587-auto1-png008")

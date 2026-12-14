@@ -14,7 +14,7 @@ import unittest
 from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch as mock_patch
+from unittest.mock import Mock, patch as mock_patch
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MOD_ROOT = REPO_ROOT / "mod"
@@ -1245,6 +1245,35 @@ class TestLiveScenarioPlans(unittest.TestCase):
             nxt = rt.call(STATE, "advance_run_state", state, 1, 16)
             self.assertEqual((nxt.cycle, nxt.stage), (2, 5))
             self.assertEqual(nxt.current_map, spec.map_name)
+
+    def test_revisit_defers_only_the_new_prep_offer_before_sending_commands(self) -> None:
+        from waw_harness.logtail import LogTail
+
+        ctx = Mock()
+        ctx.tail = LogTail(None)
+        offer = "GAUNTLET_EVENT|BOON|event=offer;cycle=1;pending=1;owned=0;offer=0SHA\n"
+        ctx.tail.feed(offer)
+        prep = ctx.tail.cursor()
+        ctx.tail.feed("GAUNTLET_EVENT|PREP_PHASE_START|cycle=2;stage=5\n")
+
+        def wait(family, name, *, since, timeout_s, **fields):
+            result = ctx.tail.first_since(since, family, name, **fields)
+            self.assertIsNotNone(result, name)
+            return result
+
+        ctx.wait_event.side_effect = wait
+        ctx.require.side_effect = lambda label, ok, detail="": self.assertTrue(ok, label)
+        with mock_patch.object(self.ws.time, "sleep"):
+            with self.assertRaisesRegex(AssertionError, "BOON"):
+                self.ws.defer_revisit_boon(ctx, prep)
+            ctx.input.press.assert_not_called()
+            ctx.tail.feed(offer)
+            self.ws.defer_revisit_boon(ctx, prep)
+            ctx.input.press.assert_called_once_with("Escape")
+            ctx.capture.assert_called_once_with("visit_2_boon")
+            ctx.tail.feed("GAUNTLET_EVENT|BOON|event=picked;pending=0;owned=0H;offer=0\n")
+            with self.assertRaisesRegex(AssertionError, "boon_unspent"):
+                self.ws.defer_revisit_boon(ctx, prep)
 
     def test_seeded_wipe_ledger_is_valid_for_der_riese(self) -> None:
         dvars = dict(self.registry["world_state_wipe_clears"].spec.dvars)

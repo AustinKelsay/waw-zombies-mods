@@ -79,10 +79,11 @@
 	WAW_FRONTEND_RULE( bz_lobby_banner_bg, px (py - 5) pw 1 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, BZ_LOBBY_ENHANCED_VISIBLE ) \
 	WAW_FRONTEND_TEXT( bz_lobby_title, px py pw 18 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text "ENHANCED MODE", TEXTSIZE_DEFAULT, COLOR_TITLE, BZ_LOBBY_ENHANCED_VISIBLE ) \
 	WAW_FRONTEND_TEXT( bz_lobby_status_text, px (py + 19) pw 18 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text "Perks, classes, gear and Companions.", TEXTSIZE_SMALL, COLOR_TEXT, BZ_LOBBY_ENHANCED_VISIBLE ) \
-	WAW_FRONTEND_TEXT( bz_lobby_build_text, -66 -22 155 16 HORIZONTAL_ALIGN_CENTER VERTICAL_ALIGN_BOTTOM, text "BUILD: 0.22.0-dev", TEXTSIZE_SMALL, COLOR_TEXT, 1 )
+	WAW_FRONTEND_TEXT( bz_lobby_build_text, -66 -22 155 16 HORIZONTAL_ALIGN_CENTER VERTICAL_ALIGN_BOTTOM, text "BUILD: 0.23.0-dev", TEXTSIZE_SMALL, COLOR_TEXT, 1 )
 
+// Leave space for GAUNTLET ROGUELITE and its shadow on the 640-wide menu canvas.
 #define WAW_SOLO_SUMMARY( itemIndex, summary ) \
-	WAW_FRONTEND_TEXT( solo_mode_summary, 224 (CHOICE_Y( itemIndex ) + 3) 365 18 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text summary, TEXTSIZE_SMALL, COLOR_TEXT, when( !localvarBool( ui_hideBack ) ); )
+	WAW_FRONTEND_TEXT( solo_mode_summary, 252 (CHOICE_Y( itemIndex ) + 3) 365 18 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text summary, TEXTSIZE_SMALL, COLOR_TEXT, when( !localvarBool( ui_hideBack ) ); )
 
 // Solo Nazi Zombies level entry with a unique preview group key (p_id) separate from
 // the stock loadscreen shader (p_shader_map), preventing preview title/description

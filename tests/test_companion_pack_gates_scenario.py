@@ -48,6 +48,15 @@ class FakeCtx:
 
 
 @mock.patch.object(gates.time, "sleep", lambda _s: None)
+class TestPackStage(unittest.TestCase):
+    def test_sumpf_hires_at_the_full_price_during_extended_prep(self):
+        dvars = dict(gates.scenario("sumpf").dvars)
+        self.assertEqual(dvars["gauntlet_test_directive"], "none")
+        self.assertEqual(dvars["gauntlet_test_prep_duration"], "420")
+        for name in ("prototype", "asylum", "factory"):
+            self.assertNotIn("gauntlet_test_directive", dict(gates.scenario(name).dvars))
+
+
 class TestFaceSquad(unittest.TestCase):
     def test_returns_once_every_listed_slot_faces_away(self) -> None:
         facing_camera = {"c0": _row(90), "c1": _row(270), "c2": _row(270)}
@@ -73,6 +82,40 @@ class TestSettledCapture(unittest.TestCase):
     def test_still_captures_when_the_frame_never_settles(self) -> None:
         ctx = FakeCtx([{}], settles=False)
         self.assertEqual(gates.settled_capture(ctx, "fog"), "fog")
+
+
+class TestAnimatedPlate(unittest.TestCase):
+    def test_an_off_center_lean_still_fails_the_original_plate_window(self):
+        self.assertFalse(gates.plate_at_center(None, 800, 600))
+        self.assertFalse(gates.plate_at_center([414, 306, 455, 355], 800, 600))
+        self.assertFalse(gates.plate_at_center([422, 265, 455, 317], 800, 600))
+        self.assertTrue(gates.plate_at_center([421, 295, 455, 320], 800, 600))
+        self.assertTrue(gates.plate_at_center([397, 250, 455, 342], 800, 600))
+
+    def test_staging_retains_the_lean_and_returns_the_first_centered_capture(self):
+        ctx = mock.Mock()
+        first, second = mock.Mock(), mock.Mock()
+        ctx.capture.side_effect = [first, second]
+        boxes = [[414, 306, 455, 355], [397, 250, 455, 342]]
+        with (mock.patch.object(gates, "read_png", return_value=mock.Mock(width=800, height=600)),
+              mock.patch.object(gates, "measure_iff", side_effect=[{"bbox": box} for box in boxes]),
+              mock.patch.object(gates.time, "sleep"),
+              mock.patch.object(gates.common, "record") as record):
+            self.assertIs(gates.capture_plate(ctx, "pose", object()), second)
+        record.assert_called_once_with(ctx, "plate_poses", [
+            {"frame": "pose", "bbox": boxes[0]}, {"frame": "pose_pose1", "bbox": boxes[1]},
+        ])
+
+    def test_staging_stops_if_the_pack_is_absent(self):
+        ctx = mock.Mock()
+        ctx.fail.side_effect = ScenarioFailure("no plate")
+        with (mock.patch.object(gates, "read_png", return_value=mock.Mock(width=800, height=600)),
+              mock.patch.object(gates, "measure_iff", return_value={"bbox": None}),
+              mock.patch.object(gates.time, "monotonic", side_effect=[10, 15]),
+              mock.patch.object(gates.common, "record") as record):
+            with self.assertRaisesRegex(ScenarioFailure, "no plate"):
+                gates.capture_plate(ctx, "pose", object())
+        record.assert_called_once_with(ctx, "plate_poses", [{"frame": "pose", "bbox": None}])
 
 
 class TestIffBar(unittest.TestCase):

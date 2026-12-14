@@ -86,6 +86,21 @@ class TestGauntletSpawnUiSync(unittest.TestCase):
         _gsc, player = self.arrive(gauntlet="0")
         self.assertIn("ui_bz_score", player.client_dvars)
 
+    def test_balance_watcher_sends_no_idle_traffic_or_restore_burst(self) -> None:
+        gsc, player = self.arrive()
+        player.set_field("score", 41000)
+        gsc.call(BZ_STATIONS_MOD, "bz_stations_refresh_open_balance", player)
+        self.assertEqual(player.client_dvars.station_rows(), {"ui_bz_companions_enabled": 1})
+        gsc.call(BZ_STATIONS_MOD, "bz_stations_open_for_player", player, "perks", "ui")
+        player.client_dvars.sends.clear()
+        for _ in range(20):
+            gsc.call(BZ_STATIONS_MOD, "bz_stations_refresh_open_balance", player)
+        self.assertEqual(player.client_dvars.sends, {})
+        player.set_field("score", 41500)
+        for _ in range(20):
+            gsc.call(BZ_STATIONS_MOD, "bz_stations_refresh_open_balance", player)
+        self.assertEqual(player.client_dvars.sends, {"ui_bz_score": 1})
+
 
 if __name__ == "__main__":
     unittest.main()

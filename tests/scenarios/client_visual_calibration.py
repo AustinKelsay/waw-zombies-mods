@@ -9,10 +9,12 @@ on any rig that its oracles tell good from bad against real engine frames:
   drew nothing, fails the paired check.
 """
 
+import math
 import time
 
 import _common as common
 import _visuals as visuals
+from waw_harness import oracles
 from waw_harness.capture import read_png
 from waw_harness.scenarios import Scenario
 
@@ -28,11 +30,36 @@ SCENARIO = Scenario(
 )
 
 BURSTS = 2
+# The first spawn can spend over a second outside the lane on a software
+# renderer. Keep recording past its entrance for both controls. The grader
+# still needs three consecutive, fully visible silhouettes at the same spacing.
+CALIBRATION_FRAMES = visuals.GAIT_FRAMES + 4
+
+
+def finish_run(ctx, label, goal):
+    """Let the live dog finish its path before teleporting it for another take.
+
+    The frame burst ends as it leaves the picture. A second command can
+    reuse the same goal while the actor is still running there. The end
+    of the lane climbs a ramp, so check horizontal distance only.
+    """
+    track = []
+    common.record(ctx, label + "_arrival", track)
+    for _ in range(20):
+        dog = ctx.probe("ai").get("dog")
+        pos = oracles.parse_vec(dog.split("/")[0])[:2] if dog else None
+        previous = track[-1] if track else None
+        track.append(pos)
+        if (pos is not None and previous is not None
+                and math.dist(pos, goal[:2]) <= 32 and math.dist(previous, pos) <= 2):
+            return
+        time.sleep(0.1)
+    ctx.fail(f"{label} did not settle at the end of the lane: {track}")
 
 
 def burst(ctx, label: str, command: str, background):
     ctx.send(command)
-    frames = ctx.capture_burst(label, visuals.GAIT_FRAMES, visuals.GAIT_INTERVAL_S)
+    frames = ctx.capture_burst(label, CALIBRATION_FRAMES, visuals.GAIT_INTERVAL_S)
     check = visuals.grade_gait([(f.t_mono_start, read_png(f.path)) for f in frames], background)
     common.record(ctx, label, check.as_dict())
     return check
@@ -72,7 +99,10 @@ def run(ctx) -> None:
             ctx.send("teleport {} {} {} {} {}".format(*spot))
             time.sleep(1.5)
             view = read_png(ctx.capture(f"lane_background_{camera}").path)
-            checks += [burst(ctx, f"running_{camera}_{i}", lane.spawn_command(), view) for i in range(BURSTS)]
+            for i in range(BURSTS):
+                label = f"running_{camera}_{i}"
+                checks.append(burst(ctx, label, lane.spawn_command(), view))
+                finish_run(ctx, label, lane.goal)
         ctx.require("running_dog_animates", all(c.ok for c in checks), "; ".join(f"{c.score:.3f} {c.reason}" for c in checks))
 
     with ctx.step("gait_bind_pose_glide_is_red"):

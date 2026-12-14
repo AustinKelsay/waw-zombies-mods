@@ -39,6 +39,8 @@ bz_elem_new_ensure_level_tables()
 	if ( !IsDefined( level.bz_acid_puddles ) )
 	{
 		level.bz_acid_puddles = [];
+		level.bz_acid_flashes = [];
+		level.bz_acid_flash_next = 0;
 	}
 	if ( !IsDefined( level.bz_elem_new_entities ) )
 	{
@@ -659,6 +661,42 @@ bz_elem_new_find_oldest_player_puddle( player )
 	return undefined;
 }
 
+// #282: a burst can evict the first puddle before its 600 ms flash window
+// ends. Keep just the position and time of actual flashes, newest first
+// when reading. Four players at one flash per 50 ms frame need 48 slots.
+bz_elem_new_take_acid_flash( pos, now )
+{
+	slot = level.bz_acid_flash_next;
+	for ( i = 0; i < level.bz_acid_flashes.size; i++ )
+	{
+		slot--;
+		if ( slot < 0 )
+		{
+			slot = level.bz_acid_flashes.size - 1;
+		}
+		previous = level.bz_acid_flashes[slot];
+		if ( now - previous.spawn_time >= 600 )
+		{
+			break;
+		}
+		if ( Distance( previous.origin, pos ) < 48 )
+		{
+			return false;
+		}
+	}
+	// A shared flash never moves or restarts the original timer.
+	slot = level.bz_acid_flash_next;
+	if ( slot == level.bz_acid_flashes.size )
+	{
+		level.bz_acid_flashes[slot] = SpawnStruct();
+	}
+	previous = level.bz_acid_flashes[slot];
+	previous.origin = pos;
+	previous.spawn_time = now;
+	level.bz_acid_flash_next = ( slot + 1 ) % 48;
+	return true;
+}
+
 bz_elem_new_fire_acid_sprayer_at( player, weapon_name, impact_pos, hit_ent )
 {
 	if ( !bz_elements_enabled() || !IsDefined( player ) )
@@ -711,7 +749,9 @@ bz_elem_new_fire_acid_sprayer_at( player, weapon_name, impact_pos, hit_ent )
 			bz_elem_new_track_entity( fx_ent );
 		}
 	}
-	if ( IsDefined( acid_fx.impact_fx ) )
+	now = GetTime();
+	flash = IsDefined( acid_fx.impact_fx ) && bz_elem_new_take_acid_flash( pos, now );
+	if ( flash )
 	{
 		PlayFX( acid_fx.impact_fx, pos );
 	}
@@ -730,7 +770,8 @@ bz_elem_new_fire_acid_sprayer_at( player, weapon_name, impact_pos, hit_ent )
 	puddle.anchor = anchor;
 	puddle.fx_ent = fx_ent;
 	puddle.active = true;
-	puddle.spawn_time = GetTime();
+	puddle.spawn_time = now;
+	puddle.impact_flash = flash;
 
 	level.bz_acid_puddles[level.bz_acid_puddles.size] = puddle;
 
@@ -754,6 +795,10 @@ bz_elem_new_fire_acid_sprayer_at( player, weapon_name, impact_pos, hit_ent )
 	fields[7] = bz_log_kv( "hits", initial_hits );
 	fields[8] = bz_log_kv( "active", level.bz_acid_puddles.size );
 	fields[9] = bz_log_kv( "fx", acid_fx.puddle_fx_path );
+	// Requests made by the script. Only each client's console can tell
+	// us whether the renderer had room for them.
+	fields[10] = bz_log_kv( "floor_flash", bz_bool_int( flash ) );
+	fields[11] = bz_log_kv( "glow", bz_bool_int( IsDefined( fx_ent ) ) );
 	bz_log_emit( "ELEM_ACID_PUDDLE", bz_log_join( fields ) );
 
 	return puddle;
@@ -884,8 +929,8 @@ bz_elem_new_freeze_zombie( zombie, player, duration_sec, freeze_fx )
 
 	if ( IsDefined( freeze_fx ) && IsDefined( zombie.origin ) )
 	{
-		fx_pos = ( zombie.origin[0], zombie.origin[1], zombie.origin[2] + 36 );
-		PlayFX( freeze_fx, fx_pos );
+		// The tag follows the body. A second copy at the same height was
+		// doubling the first frame of every group freeze (#282).
 		PlayFXOnTag( freeze_fx, zombie, bz_elem_new_get_zombie_torso_tag( zombie ) );
 	}
 
@@ -1124,25 +1169,20 @@ bz_elem_new_build_cryo_chain( zombies, seed, max_chain, start_radius, radius_dec
 
 bz_elem_new_play_cryo_arc_segment( p_from, p_to, cryo_fx )
 {
-	if ( !IsDefined( p_from ) || !IsDefined( p_to ) || !IsDefined( cryo_fx ) )
+	if ( !IsDefined( p_from ) || !IsDefined( p_to ) || !IsDefined( cryo_fx ) || !IsDefined( cryo_fx.freeze_fx ) )
 	{
 		return;
 	}
-	mid1 = (
-		p_from[0] + ( ( p_to[0] - p_from[0] ) * 0.35 ),
-		p_from[1] + ( ( p_to[1] - p_from[1] ) * 0.35 ),
-		p_from[2] + ( ( p_to[2] - p_from[2] ) * 0.35 )
-	);
-	mid2 = (
-		p_from[0] + ( ( p_to[0] - p_from[0] ) * 0.70 ),
-		p_from[1] + ( ( p_to[1] - p_from[1] ) * 0.70 ),
-		p_from[2] + ( ( p_to[2] - p_from[2] ) * 0.70 )
-	);
-	if ( IsDefined( cryo_fx.freeze_fx ) )
+	// Each endpoint already has its own cue. On short links the two
+	// intermediate arcs would land within 24 units of each other.
+	span = p_to - p_from;
+	if ( Distance( p_from, p_to ) < 68 )
 	{
-		PlayFX( cryo_fx.freeze_fx, mid1 );
-		PlayFX( cryo_fx.freeze_fx, mid2 );
+		PlayFX( cryo_fx.freeze_fx, p_from + span * 0.5 );
+		return;
 	}
+	PlayFX( cryo_fx.freeze_fx, p_from + span * 0.35 );
+	PlayFX( cryo_fx.freeze_fx, p_from + span * 0.70 );
 }
 
 // Shooter's beam: frost arcs from 96u out (never in the shooter's face) to the impact.
@@ -1926,6 +1966,8 @@ bz_elem_new_on_end_game()
 	}
 
 	level.bz_acid_puddles = [];
+	level.bz_acid_flashes = [];
+	level.bz_acid_flash_next = 0;
 	level.bz_elem_new_entities = [];
 }
 

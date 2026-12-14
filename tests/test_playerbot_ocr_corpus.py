@@ -87,10 +87,12 @@ class OcrCorpusGateTests(unittest.TestCase):
         informational_false = {"clip": [], "reserve": []}
         for entry in self.labels:
             name = ocr.read_name_band(self._band(entry, "name"))
+            score = ocr.read_score_band(self._band(entry, "score"))
             if entry["score"] is not None:
-                self._score("score", ocr.read_score_band(self._band(entry, "score")) == entry["score"],
-                            entry["score"], None, entry["id"])
+                self._score("score", score == entry["score"], entry["score"], score, entry["id"])
                 self._score("weapon", name == entry["weapon"], entry["weapon"], name, entry["id"])
+            else:
+                self.assertIsNone(score, f"points hidden under a panel in {entry['id']}")
             # The informational rule of the production reader: no clip or reserve without a legible HUD.
             legible = ocr.ammo_legible(name, panel_open=entry["panel_open"])
             ammo = self._band(entry, "ammo")

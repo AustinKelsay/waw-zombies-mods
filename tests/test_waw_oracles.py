@@ -75,6 +75,39 @@ class TestHudRegionOracle(unittest.TestCase):
         self.assertFalse(oracles.hud_region_check(negative, speck).drawn)
 
 
+class TestSaveLabelExpiry(unittest.TestCase):
+    @staticmethod
+    def status(size, shift, suffix, color=(154, 218, 239)):
+        """A right-aligned line of uneven strokes at the STATUS position."""
+        width, height = size
+        scale = height / 480
+        rows = [bytearray(width * 3) for _ in range(height)]
+        bars = [(x + shift, 1 + (x % 3)) for x in (13, 18, 25, 29, 33, 41, 44, 47, 51, 55, 63, 77, 83, 95)]
+        if suffix:
+            bars.extend((x, 2) for x in (13, 17, 20, 25, 32, 37, 44, 48, 57))
+        for right, stroke in bars:
+            for x in range(width - round((right + stroke) * scale), width - round(right * scale)):
+                for y in range(round(52 * scale), round(60 * scale)):
+                    rows[y][3 * x:3 * x + 3] = bytes(color)
+        return Image(width, height, 3, list(map(bytes, rows)))
+
+    def test_visible_status_prefix_moves_right_when_protection_ends(self):
+        for size in ((800, 600), (1280, 720), (2560, 1440)):
+            with self.subTest(size=size):
+                result = oracles.save_label_expiry(self.status(size, 49, True), self.status(size, 0, False))
+                self.assertTrue(result.passed, result)
+                self.assertAlmostEqual(result.shift, 49, delta=1)
+
+    def test_stuck_missing_recolored_or_merely_shifted_labels_fail(self):
+        active = self.status(CLIENT_SIZE, 49, True)
+        gone = solid(*CLIENT_SIZE, (24, 30, 34))
+        wrong_color = self.status(CLIENT_SIZE, 0, False, (232, 200, 147))
+        short = self.status(CLIENT_SIZE, 0, False)
+        for before, after in ((active, active), (active, gone), (gone, short), (active, wrong_color),
+                              (self.status(CLIENT_SIZE, 49, False), short), (short, active)):
+            self.assertFalse(oracles.save_label_expiry(before, after).passed)
+
+
 class TestBurstOracle(unittest.TestCase):
     def test_dust_over_the_center_is_detail_loss_but_shake_is_not(self) -> None:
         baseline = checker(64, 64, 4)
@@ -239,6 +272,36 @@ def gallop(count: int = 4, *, animate: bool, scale_step: float = 0.0, spacing: f
         legs = STRIDE[i % len(STRIDE)] if animate else STRIDE[0]
         frames.append((10.0 + i * spacing, draw_dog(scene, (90 + 45 * i, 70 + i), legs, 1.0 + scale_step * i)))
     return frames
+
+
+class TestGaitCalibration(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        with mock.patch.object(sys, "path", [str(REPO_ROOT / "tests/scenarios"), *sys.path]):
+            import client_visual_calibration
+        cls.calibration = client_visual_calibration
+
+    def test_wait_for_the_previous_crossing_before_reusing_the_actor(self) -> None:
+        ctx = mock.Mock()
+        ctx.evidence.steps = []
+        ctx.probe.side_effect = [
+            {"dog": "140,-420,0/268"}, {"dog": "140,-619,24/269"},
+            {"dog": "140,-639,26/269"}, {"dog": "140,-640,26/270"},
+        ]
+        with mock.patch.object(self.calibration.time, "sleep"):
+            self.calibration.finish_run(ctx, "observer", (140, -640, 1))
+        self.assertEqual(ctx.probe.call_count, 4)
+        ctx.fail.assert_not_called()
+
+    def test_a_missing_or_stranded_actor_does_not_count_as_arrival(self) -> None:
+        for data in ({}, {"dog": "140,-190,0/270"}):
+            ctx = mock.Mock()
+            ctx.evidence.steps = []
+            ctx.probe.return_value = data
+            ctx.fail.side_effect = AssertionError
+            with mock.patch.object(self.calibration.time, "sleep"), self.assertRaises(AssertionError):
+                self.calibration.finish_run(ctx, "host", (140, -640, 1))
+            self.assertLessEqual(ctx.probe.call_count, 25)
 
 
 class TestHellhoundGaitOracle(unittest.TestCase):
@@ -496,6 +559,26 @@ class TestScenarioRegistryTh4(unittest.TestCase):
             src = loaded.path.read_text()
             for issue in set(__import__("re").findall(r'known_issue\([^)]*?"(#\d+)"', src, __import__("re").S)):
                 self.assertIn(issue, loaded.spec.known_issues, f"{loaded.spec.id} uses undeclared {issue}")
+
+
+class TestCompanionOrdersScenario(unittest.TestCase):
+    def test_spare_crawlers_distinguishes_a_logged_miss_from_a_hit(self) -> None:
+        scenarios.discover()
+        import _companion_orders as orders
+
+        # Der Riese recorded two harmless misses with both zombies still at the same health.
+        misses = [{"shot": str(shot), "miss": "1", "dmg": "0"} for shot in (6, 7)]
+        check = orders._only_logged_misses
+        self.assertTrue(check((5, 5), (5, 5), []))
+        self.assertTrue(check((5, 5), (7, 5), misses))
+        self.assertFalse(check((5, 5), (7, 6), misses))  # a hit even if the event claims otherwise
+        self.assertFalse(check((5, 5), (7, 5), misses[:1]))  # lost event
+        self.assertFalse(check((5, 5), (7, 5), misses[::-1]))
+        self.assertFalse(check((5, 5), (4, 5), []))
+        self.assertFalse(check((5, 5), (5, 5), misses))
+        for bad in ({"miss": "0"}, {"dmg": "1"}, {"miss": ""}, {"shot": "7"}):
+            with self.subTest(bad=bad):
+                self.assertFalse(check((5, 5), (7, 5), [misses[0] | bad, misses[1]]))
 
 
 class TestCompanionTiersScenario(unittest.TestCase):

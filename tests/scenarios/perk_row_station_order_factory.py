@@ -7,8 +7,6 @@ checked in the frame, slot by slot against an empty-row control. The test build'
 the host's live HUD elements and its peak through the buys (WaW sends a client at most 31).
 """
 
-import time
-
 import _common as common
 import _perk_row as pr
 from waw_harness.scenarios import Scenario
@@ -31,18 +29,17 @@ BUY_ORDER = (
     *(("btn_perk_" + p, p) for p in reversed(pr.STANDARD)),
     *(("btn_perk_" + p, p) for p, _ in reversed(pr.STOCK)),
 )
-# Looking up from the open courtyard: the dark sky behind the bottom-left lane.
-LOOK_UP = (*common.FACTORY_OPEN_FLOOR, 90, -75)
-INTRO_TEXT_S = 12.0  # the location title overlaps the first slots after spawn
+# Keep the pulsing light above the courtyard outside the row at both 4:3 and 16:9.
+LOOK_UP = (*common.FACTORY_OPEN_FLOOR, 225, -75)
 
 
 def run(ctx) -> None:
     with ctx.step("arrange"):
         common.arrange_solo(ctx, points=FUNDS)
         pr.require_row(ctx, "fresh_spawn", ())
-        time.sleep(INTRO_TEXT_S)
-        empty = pr.slot_images(ctx, "empty", pr.FULL_ROW, LOOK_UP)
-        control = pr.slot_images(ctx, "empty_again", pr.FULL_ROW, LOOK_UP)
+        pr.wait_for_location_title(ctx, 12000)
+        empty = pr.row_image(ctx, "empty", LOOK_UP)
+        control = pr.row_image(ctx, "empty_again", LOOK_UP)
         pr.require_slots_stable(ctx, empty, control)
 
     owned: list[str] = []
@@ -59,8 +56,9 @@ def run(ctx) -> None:
     with ctx.step("assert_full_row"):
         probe = pr.require_row(ctx, "full", owned)
         ctx.require("fifteen_icons", probe.get("icons") == str(pr.FULL_ROW), str(probe))
-        images = pr.slot_images(ctx, "full", pr.FULL_ROW, LOOK_UP)
-        pr.require_slots_drawn(ctx, "full", empty, images)
+        full = pr.row_image(ctx, "full", LOOK_UP)
+        pr.require_slots_drawn(ctx, "full", empty, full)
+        pr.require_slots_drawn(ctx, "full_vs_control", control, full)
         ctx.capture("full_row_frame")
         census = pr.census(ctx, "full_row")
         peak = int(census.get("peak", "-1"))

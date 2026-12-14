@@ -1,6 +1,6 @@
-# Playtest Guide: v0.22.0 (Industrial Detail)
+# Playtest Guide: v0.23.0 (Living World III)
 
-What changed in recent builds, up to v0.22.0, and what to try. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
+Start on Nacht to try the new Station controls, then check the sounds and moving parts on all four maps. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
 
 ## Before you start
 
@@ -12,11 +12,25 @@ What changed in recent builds, up to v0.22.0, and what to try. For a plain-langu
 
 ### Station and equipment visuals
 
-New in v0.22.0
+New in v0.23.0
+
+- For a quick Solo check, open Mission Select, then Nazi Zombies and choose **ENHANCED: NACHT**. The Perk Station is free to reach in the first room, just left of the barred window. The Enhanced Mode shortcut on the Solo menu starts Der Riese.
+- On Nacht, buy a perk and close the menu. Watch the tap turn and the green stream reach the grate. On maps where you drink from a bottle, the pour waits for the drink to finish. A refused purchase should leave the tap shut.
+- Check the brass ring at the Class Altar, the centre drawer under the Squad Station's guard and the wheel below the Pack-a-Punch rollers. The ring should stay on the ruler. The drawer should slide shut. The wheel's white mark should return to its starting point. Listen for a single click when the moving parts settle.
+- At the Specialty Perk Station, read the exact balance at the top. Try a perk you cannot afford. The message at the bottom should tell you the shortfall and you should keep every point. If the team gets Bonus Points while the menu is open, check that the new total and the Buy buttons agree. Close the menu with Use held down. It should stay closed until you release the key and press it again.
+- Wait by the Perk Station for 20 seconds. Look left on Nacht and right on the other three maps. The flap below the Nacht fan should close while the blades are still turning. On Verrückt, compare the red windows above the ward lamp with the white ones after power. Watch the wires light up in sequence in Gauntlet. On Shi No Numa, look for a small splash under each drip. On Der Riese, watch the striped band and the red cap rise as the gauge drops. Listen for the hiss and look for a short puff in solo.
+- In Gauntlet Roguelite, look for the same wall fitting, even when all three Perk Machines appear elsewhere. The fitting should move and make a sound without offering a purchase. Check the nearby Perk Machine for a clear view and a working prompt if one appears there.
+- In Roguelite, check the round sign against the machine’s name. On Verrückt and Der Riese, look for three yellow bolts in the right window before power. After the switch, all three machines should show bottles. Buy both tiers at a Standard Perk machine. Only that rack should advance. Listen for one glass clink when each tray lands. The bottles should settle without jumping back up. On Nacht it moves immediately. On the other maps it waits for the drink to finish. A refused or refunded purchase should leave it still.
+- Hire three Companions. Count the amber marks under the chevrons and look for a loop aerial, two spare cells and a reel. Let them rest for ten seconds. Look for a tilt, a double take and a glance down. Step about a metre and a half to one side. Check that they glance your way at slightly different times, then face forward. Give an order midway through a glance. Watch for three nods in quick succession. Start walking again and check that nobody waits to finish the nod.
+- After a Second Chance save, stand still. Check that INVULN disappears after two seconds and the remaining status text moves into the gap. Try opening a Station again.
+- At the start of a Gauntlet Stage, check that the short build notice leaves the Stage and Next Map badge readable.
+- In co-op, compare both players’ views when one player goes down near an idle squad. The reaction should never delay movement or interrupt an order.
+
+From v0.22.0
 
 - Hire a Companion at the Squad Station and close the menu. Watch the brass gear turn with the vise handle, ease back one tooth and return to rest.
 - Look for the brass pipes along the Perk Station, the cables behind the Class Altar and the raised pipe on the Pack-a-Punch press. Watch for a short puff at the Perk Station and a spark at the Altar after a purchase.
-- Change orders while standing beside an idle Companion. Watch them glance toward you and turn back. Lead them around a corner and down stairs, then stop and check their last step.
+- Walk past an idle Companion. Watch them glance toward you and turn back. Lead them around a corner and down stairs, then stop and check their last step.
 
 Also worth checking from v0.21.0
 
@@ -25,10 +39,10 @@ Also worth checking from v0.21.0
 - Wait near a quiet Station for 20 seconds. Listen for a draft on Nacht, a relay on Verrückt, dripping water on Shi No Numa or a turbine on Der Riese. The sound should fade as you walk away.
 - Stand still at each Station for eight seconds. A small strip of colored glass should brighten and dim silently. Listen for a hiss at the Perk Station, ticking rails at the Class Altar, a creak at the vise and a motor winding down at the press. Each paid cycle ends with one latch click. Declined purchases should make no mechanical sound.
 - With a Companion behind you, double back past them. Watch for a backward step, a sidestep into the turn and a forward run. Check that they settle smoothly when you stop.
-- Watch the two pressure gauges for a few seconds. Each hand should tick occasionally. Buy a perk to see the three brass slides drop when the menu closes. Buy a Class and close the menu to see the ruler cross the blue map and return.
+- Watch the two pressure gauges for a few seconds. Each hand should tick occasionally. On Nacht, buy a perk and close the menu to see the three brass slides drop. On the other maps, the lamp lights while you drink. The striped covers and brass slides should move once the bottle is down. Buy a Class and close the menu to see the ruler cross the blue map and return.
 - Hire a Companion. The vise handle should turn, pause and unwind when the menu closes. Opening the menu or being short on points should leave the vise still.
 - On Nacht, Verrückt or Shi No Numa, buy a Pack-a-Punch upgrade. Leave the menu open for a few seconds, then close it. The two rollers should turn in opposite directions for three seconds while the band rises and falls on the violet tube. A declined purchase should leave them still. Der Riese keeps its original machine.
-- In Roguelite, check that the name on each Perk Machine matches its round sign. In a dark room, compare the one-bar and two-bar markings on the three custom primaries after each upgrade.
+- In a dark room, compare the one-bar and two-bar markings on the three custom primaries after each upgrade.
 - Watch the portal crystal rise, hover, then spin faster and sink before the portal closes. Check a Companion’s side lights from an angle in Verrückt’s courtyard, especially when dust blows through.
 
 ### Boons
@@ -436,7 +450,7 @@ The north-upstairs bay was removed because the wall projection obstructed the ma
 ## Known issues
 
 - **Acid Sprayer stream flares orange (#288):** on a wall hit or a near-vertical hit, the stream can show the stock orange flamethrower fire for 2–3 s. The game engine starts its own fire effect on every flame hit and nothing in the weapon controls it, so it is parked for now.
-- **Acid Sprayer puddles in co-op (#282):** a playtest saw Der Riese hit the game's effect limit with many Acid puddles in co-op. Solo holds the full puddle cap for a whole round on all four maps with no error; the co-op case still needs a capture from a second player.
+- **Effects in co-op (#282).** Compare the same crowded round from the host and guest on Der Riese and Shi No Numa. Check that each Acid puddle retains its ground glow even where the initial splash overlaps, and that each frozen zombie has a visible cue. Keep both console logs from the same match and note the map and round of any missing effects. The [FX report](fx-pressure.md) groups warnings from both logs.
 
 - **War Club landing smash (new, not yet playtested):** swing the War Club as you land a jump (or press it in the air and land) and it hits in a full circle at 1.25x radius (140 units, 210 with Brawler II) instead of only in front. A swing within 250 ms after landing counts. A normal swing on the ground is unchanged. Please check that the timing feels right: in the air the swing waits up to 2 s for touchdown.
 - **War Club swing (#122):** the impact effect is fixed. The swing still swaps guns, hidden from view, and takes about 400 ms to recover (the aim is 200 ms).

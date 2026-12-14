@@ -45,6 +45,23 @@ def parse_companions(fields: dict[str, str]) -> list[Companion]:
     return out
 
 
+def head_direction(probe: dict[str, str], slot: int) -> tuple[int, int]:
+    """Signed look (left, down), in degrees relative to the standing model.
+
+    j_head has an oblique bind pose. Project the neutral facing vector measured over
+    the stock alert loop through its actual pitch/yaw/roll. A subtraction of Euler
+    yaws alone sees a sideways tilt as a glance near vertical pitch.
+    """
+    pitch, yaw, roll = (math.radians(float(a)) for a in probe[f"head{slot}"].split(","))
+    yaw -= math.radians(float(probe[f"c{slot}"].split("/")[2]))
+    front, left, up = 0.38, 0.88, 0.21
+    y = left * math.cos(roll) - up * math.sin(roll)
+    z = left * math.sin(roll) + up * math.cos(roll)
+    x, z = front * math.cos(pitch) + z * math.sin(pitch), z * math.cos(pitch) - front * math.sin(pitch)
+    angle = math.degrees(yaw + math.atan2(y, x))
+    return round((angle + 180) % 360 - 180), round(math.degrees(math.atan2(-z, math.hypot(x, y))))
+
+
 def in_view(camera: tuple[int, int, int], yaw: float, target: tuple[int, int, int]) -> bool:
     dx, dy = target[0] - camera[0], target[1] - camera[1]
     off = (math.degrees(math.atan2(dy, dx)) - yaw + 180) % 360 - 180

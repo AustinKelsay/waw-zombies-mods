@@ -37,22 +37,29 @@ SCENARIO = Scenario(
 )
 
 FUNDS = 20000
-CLAW_TIMEOUT_S = 120.0  # natural round 1 zombies must reach the courtyard
+CLAW_GAME_MS = 120_000  # natural round 1 zombies must reach the courtyard
+CLAW_WALL_S = 300.0  # hard limit even if the game clock stops
 APPROACH_EVERY_S = 6.0
 
 
 def claw_until(ctx, predicate, label: str):
     """Expose the player at 1 health to natural zombies until ``predicate()`` is truthy."""
     ctx.send("health 1")
-    ctx.send("invuln 0")
-    deadline = time.monotonic() + CLAW_TIMEOUT_S
+    start_ms = int(ctx.send("invuln 0").ack.fields["t"])
+    start = time.monotonic()
     next_approach = 0.0
-    while time.monotonic() < deadline:
+    elapsed_ms = 0
+    while time.monotonic() - start < CLAW_WALL_S:
         value = predicate()
         if value:
             return value
         if time.monotonic() >= next_approach:
             next_approach = time.monotonic() + APPROACH_EVERY_S
+            # A software client can advance less than half a second per real
+            # second. Sample the game clock only at the slow approach cadence.
+            elapsed_ms = int(ctx.send("ping").ack.fields["t"]) - start_ms
+            if elapsed_ms >= CLAW_GAME_MS:
+                break
             # Step into reach of a zombie already on the courtyard floor; the claw stays its own.
             inside = [z for z in common.oracles.parse_ai(ctx.probe("ai")) if abs(z.z) <= 8 and abs(z.x) < 300 and abs(z.y) < 320]
             if inside:
@@ -60,7 +67,8 @@ def claw_until(ctx, predicate, label: str):
                 dx = 40 if z.x < 0 else -40
                 ctx.send(f"teleport {z.x + dx} {z.y} 1 {180 if dx > 0 else 0} 0")
         time.sleep(0.1)
-    ctx.fail(f"{label}: no lethal claw within {CLAW_TIMEOUT_S}s; ai={ctx.probe('ai')} players={ctx.probe('players')}")
+    ctx.fail(f"{label}: no lethal claw after {elapsed_ms} game ms, {time.monotonic() - start:.1f}s wall time; "
+             f"ai={ctx.probe('ai')} players={ctx.probe('players')}")
 
 
 def run(ctx) -> None:
