@@ -455,6 +455,32 @@ class TestVisualScenarioGeometry(unittest.TestCase):
         self.assertEqual((spec.tiers, spec.requires_peer), (("nightly",), True))
         self.assertFalse(registry["client_visual_calibration"].spec.requires_peer)
 
+    def test_sumpf_records_both_views_and_shooters_without_using_factory_thresholds(self) -> None:
+        sys.path.insert(0, str(REPO_ROOT / "tests" / "scenarios"))
+        import coop_client_visuals as client
+
+        pair = mock.Mock(config={"host_name": "host", "guest_name": "guest"})
+        pair.endpoints = {role: mock.Mock() for role in client.ROLES}
+        pair.cursors.return_value = {"host": 0}
+        results, failures = {}, []
+        with (mock.patch.object(client, "arrange"), mock.patch.object(client.time, "sleep"),
+              mock.patch.object(client, "image", return_value=DARK) as image,
+              mock.patch.object(client.visuals, "grade_fx", wraps=client.visuals.grade_fx) as grade):
+            client.check_fx(pair, results, failures, sumpf=True)
+            grade.assert_not_called()
+            self.assertEqual(failures, [])
+            count = (client.visuals.FX_SHOTS + 1) * (client.visuals.FX_FRAMES_PER_SHOT - 1)
+            for shooter in client.ROLES:
+                for element, event in client.visuals.ELEMENT_EVENT.items():
+                    label = f"sumpf_review_{element}_{shooter}_shoots"
+                    self.assertEqual(results[label], {"host": count, "guest": count})
+                    pair.wait_host.assert_any_call(0, "BZ_EVENT", event, timeout=5, player=shooter)
+                    for role in client.ROLES:
+                        image.assert_any_call(pair, role, label + "_baseline")
+                        image.assert_any_call(pair, role, label + "_0_0")
+            client.check_fx(pair, results, failures)
+            self.assertEqual(len(failures), 4, "each failed Factory colour check still fails the scenario")
+
     def test_nightly_matrix_covers_every_map_in_every_mode(self) -> None:
         registry = scenarios.discover()
         maps = {"prototype", "asylum", "sumpf", "factory"}
