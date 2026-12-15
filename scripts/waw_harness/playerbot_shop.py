@@ -11,12 +11,13 @@ from dataclasses import asdict, dataclass, replace
 import math
 
 from waw_harness.playerbot_hud import shop_labels
-from waw_harness.playerbot_wallbuy import DEBIT_SETTLE_MAX_S
+from waw_harness.playerbot_ocr import COMBINED_WALL
+from waw_harness.playerbot_wallbuy import AMMO_REFILL, DEBIT_SETTLE_MAX_S, REBUY_DEBIT, REFILL_PRICE, ammo_verdict
 
 
 HELP_COST = 1000
 SHOP_PRICES = {
-    "kar98k:gun": 200, "kar98k:ammo": 100,
+    "kar98k:gun": REBUY_DEBIT, AMMO_REFILL: REFILL_PRICE,
     "carbine:gun": 600, "carbine:ammo": 300, "box:spin": 950,
 }
 WALL_GUNS = {"kar98k", "carbine"}
@@ -90,6 +91,26 @@ class ShopDecision:
         return Chord((KEY_ACTIONS[self.action][0],), hold_s=self.hold_ms / 1000) if self.hold_ms else None
 
 
+def resolve_combined(label, *, owned: bool, weapon, engine_clip, engine_stock, balance):
+    """The purchase a rendered label means once the shop has its state, or None to abstain.
+
+    Only the combined wall offer is resolved. It is ``kar98k:ammo`` when the Kar98k is owned (a HUD-confirmed buy
+    earlier in the take), the engine sample shows the gun low (clip + reserve <= LOW_AMMO, #353) and the certified
+    balance covers the refill. Every other case abstains: a gun not owned, an unknown or high ammo count, or too few
+    points. Other labels pass through unchanged.
+    """
+    if label != COMBINED_WALL:
+        return label
+    if not owned or weapon != "kar98k":
+        return None
+    if (type(engine_clip) is not int or type(engine_stock) is not int
+            or min(engine_clip, engine_stock) < 0 or engine_clip + engine_stock > LOW_AMMO):
+        return None
+    if type(balance) is not int or balance < REFILL_PRICE:
+        return None
+    return AMMO_REFILL
+
+
 class ShopPolicy:
     """Single bounded Use per transaction; fresh post-action HUD before advancing.
 
@@ -116,6 +137,8 @@ class ShopPolicy:
         # and the HUD's weapon list can lag a purchase (take 15 kept primaries == ["colt"] after the debit), so it cannot
         # be the only evidence that the gun is owned.
         self.purchased = set()
+        # Prompts whose purchase came back as a weapon rebuy: never pressed again in this take (weapon_rebought).
+        self.never_repress = set()
 
     def _decision(self, view, action, reason, *, hold_ms=None, **fields):
         self.journal.append({"view": asdict(view), "action": action, "reason": reason, **fields})
@@ -132,7 +155,7 @@ class ShopPolicy:
         return self._decision(view, "use", phase, hold_ms=hold_ms, price=SHOP_PRICES.get(view.prompt),
                               selected_slot=view.weapon)
 
-    def press_started(self, t, balance=None):
+    def press_started(self, t, balance=None, *, refill=None):
         """The monotonic time the Use press began; the wall confirmation window runs from here.
 
         ``balance`` is the score certified on the frame read just before the press. The purchase is judged against it:
@@ -141,7 +164,12 @@ class ShopPolicy:
         self.press_t = t
         if self.pending is not None and self.pending[0] == "wall" and type(balance) is int:
             phase, view = self.pending
-            self.pending = (phase, replace(view, balance=balance))
+            # Compare the ammo rise with the same pre-press observation as the debit.
+            self.pending = (phase, refill if refill is not None else replace(view, balance=balance))
+
+    def can_resupply(self, weapon):
+        """The trip planner has a separate policy. Do not send it back for a blocked refill."""
+        return self.pending is None and self.doubt is None and f"{weapon}:ammo" not in self.never_repress
 
     def _wall_elapsed(self, view):
         since = self.press_t if self.press_t is not None else self.pending[1].t
@@ -172,19 +200,46 @@ class ShopPolicy:
         progress, or none) keeps the shop waiting, never buying.
         """
         before, price, prompt = self.doubt["before"], self.doubt["price"], self.doubt["prompt"]
+        if prompt == AMMO_REFILL and view.balance == before - REBUY_DEBIT:
+            return self.record_weapon_rebought(view, debit={"before": before, "settled": view.balance, "late": True})
         if type(view.balance) is int and view.balance == before - price:
             self.doubt = None
-            self.purchased.add(prompt)
+            if prompt == AMMO_REFILL:
+                # A late debit alone cannot prove that ammo rose.
+                self.blocked_prompt = prompt
+            else:
+                self.purchased.add(prompt)
             return self._decision(view, "skip", "wall_debit_late", before=before, price=price)
         if view.balance == before:
             self.doubt = None
             return None
         return self._decision(view, "skip", "debit_in_doubt", before=before, price=price)
 
+    def record_weapon_rebought(self, view, *, debit):
+        """A known rebuy ends the transaction and blocks this refill for the rest of the take."""
+        before = asdict(self.pending[1]) if self.pending else self.doubt
+        self.pending = self.press_t = self.doubt = None
+        self.never_repress.add(AMMO_REFILL)
+        self.blocked_prompt = AMMO_REFILL
+        return self._decision(view, "skip", "weapon_rebought", before=before, debit=debit)
+
+    def wall_result(self, view, outcome, settle):
+        """Close a wall attempt, or keep a confirmed debit pending for the post-press HUD."""
+        before = self.pending[1]
+        verdict = ammo_verdict(settle, before.prompt, before.balance)
+        if verdict == "weapon_rebought":
+            return self.record_weapon_rebought(view, debit=settle.summary())
+        if outcome.outcome == "pressed" and verdict in ("confirmed", "refill_confirmed"):
+            return None
+        return self.abandon(view, outcome.outcome, in_doubt=any(e.get("pressed") for e in outcome.trace),
+                            debit=settle.summary() if settle is not None else None)
+
     def _pending(self, view):
         phase, before = self.pending
         elapsed = view.t - before.t
         if phase == "wall":
+            if self._wall_elapsed(view) <= 0:
+                return ShopDecision("wait", "await_fresh_result")
             gun, kind = before.prompt.split(":")
             # A gun is confirmed by the exact rendered debit alone on a fresh post-press frame
             # (#253). The weapon band is not used: it is unreliable on the wall scenery.
@@ -275,6 +330,8 @@ class ShopPolicy:
             self.blocked_prompt = None
         if view.room == "spawn" and view.balance - self.spawn_balance >= HELP_COST:
             return self._decision(view, "help", "net_funded")
+        if view.prompt in self.never_repress:
+            return self._decision(view, "skip", "weapon_rebought_no_retry")
         if self.blocked_prompt is not None and view.prompt == self.blocked_prompt:
             # Only a readable prompt can be blocked: an unreadable one is unknown, never already attempted (#289 take 1).
             return ShopDecision("skip", "already_attempted")
@@ -346,7 +403,7 @@ def wall_press_may_have_debited(journal) -> bool:
     made is in doubt until its settle verdict is ``no_debit`` (take 16: prompt_lost while the count was still moving).
     """
     for entry in journal:
-        if entry.get("reason") == "wall_debit_late":
+        if entry.get("reason") in ("wall_debit_late", "weapon_rebought"):
             return True
         # A tap that was made and not confirmed may still be debited until its settle verdict says no debit (take 16:
         # prompt_lost with the count still in progress, and the spawn retry re-approached the wall).
@@ -382,6 +439,8 @@ def view_from_frame(t, frame, *, room, crossed=False, weapon_exemplars=(), promp
     """
     labels = shop_labels(frame, weapon_exemplars=weapon_exemplars, prompt_exemplars=prompt_exemplars,
                          room=room, crossed=crossed)
+    if labels.get("shop_prompt") == COMBINED_WALL:
+        labels.pop("shop_prompt")  # Only the stopped resupply check can resolve this offer.
     return ShopView.from_labels(t, labels or {"clip": None}, room=room, crossed=crossed)
 
 

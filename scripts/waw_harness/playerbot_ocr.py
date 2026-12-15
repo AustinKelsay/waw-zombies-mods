@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 from .capture import Image, encode_png
@@ -67,7 +68,7 @@ STATIONS = {
     "station:arsenal": ("squad station", "bz_station_arsenal"),
     "station:pap": ("pack a punch station", "bz_station_pap"),
 }
-ABSTAIN = ("wall:combined", "other:door")  # real UI text that is never a purchase or a press
+COMBINED_WALL = "wall:combined"
 
 
 @dataclass(frozen=True)
@@ -237,9 +238,12 @@ def _buy_kar(tokens: list[str]) -> bool:
         if difflib.SequenceMatcher(None, token, "buy").ratio() < 0.75:
             continue
         nxt = tokens[i + 1]
+        # A fuzzy "cost 200" also matches the Carbine's "cost 600".
+        if any(n.isdigit() and n != "200" for n in tokens[i + 1:]):
+            return False
         if nxt.startswith(("ka", "kr")):
             return True
-        if _has(tokens[i + 1:], "cost 200", 0.8):
+        if "200" in tokens[i + 1:] and _has(tokens[i + 1:], "cost 200", 0.8):
             return True
     return False
 
@@ -266,14 +270,30 @@ def _rebuild_prompt(tokens):
     return " ".join(tokens) in ("press hold f to rebuild barrier", "press hold f or o to rebuild barrier")
 
 
+def _kar_refill(tokens):
+    # Require both prices in order. Glare can split Weapon into several
+    # tokens or damage a Cost label, but the amounts must never be fuzzy.
+    if not tokens or tokens[-1] != "100" or "200" not in tokens:
+        return False
+    split = tokens.index("200")
+    weapon, ammo = tokens[:split], tokens[split + 1:-1]
+    if not (3 <= len(weapon) <= 5 and len(ammo) == 3 and all(t.isalpha() for t in weapon + ammo)):
+        return False
+    heading = "".join(weapon)
+    return ("forw" in heading and difflib.SequenceMatcher(None, heading, "forweaponcost").ratio() >= .75
+            and difflib.SequenceMatcher(None, "".join(ammo), "forammocost").ratio() >= .8)
+
+
 def classify_prompt(words) -> str:
     """One interaction-prompt band's OCR words to a label, ``none``, or ``unknown``.
 
-    ``wall:combined`` and ``other:door`` read as ``unknown``: real text, but never a press.
+    Only the shop may resolve the combined 200/100 offer to a refill.
     """
     tokens = _tokens(words)
+    if _kar_refill(tokens):
+        return COMBINED_WALL
     if _has(tokens, "for weapon") or _has(tokens, "for ammo"):
-        return "unknown"  # wall:combined: the weapon and ammo options together (abstain)
+        return "unknown"
     if _has(tokens, "open door"):
         return "unknown"  # other:door (abstain)
     stations = _station_labels(tokens, FUZZY)
@@ -323,11 +343,34 @@ def is_flat(picture: Picture) -> bool:
     return max(picture.pixels) - min(picture.pixels) < 6
 
 
+def _ammo_price(picture):
+    # Take 21: the white window behind the last price hides the digits in
+    # luma. Isolate the white strokes by their one-pixel lower-right shadow.
+    # The price occupies this box in the centred 720p combined offer.
+    digits = sub(picture, (504, 3, 541, 25))
+    rows = [list(map(min, zip(row[0::digits.channels], row[1::digits.channels], row[2::digits.channels])))
+            for row in digits.rows()]
+    ink = bytes(255 - max(0, a - b) for row, below in zip(rows, rows[1:])
+                for a, b in zip(row, below[1:]) for _ in range(3))
+    return _tokens(read_words(Picture(digits.width - 1, digits.height - 1, 3, ink), luma, scale=4, whitelist="0123456789"))
+
+
 def read_prompt_band(picture: Picture) -> str:
     """Interaction label, ``none``, or ``unknown`` for one prompt band."""
     if is_flat(picture):
         return "unknown"
-    return classify_prompt(read_words(picture, luma))
+    words = read_words(picture, luma)
+    label = classify_prompt(words)
+    if label == "unknown" and (picture.width, picture.height) == (680, 32):
+        tokens = _tokens(words)
+        # Re-read only a damaged second price on this same frame. Never
+        # override a competing price or infer the second price from the first.
+        if (tokens[:5] == ["for", "weapon", "cost", "200", "for"] and len(tokens) >= 8
+                and not _station_labels(tokens, FUZZY) and not _has(tokens, "open door")
+                and not any(re.search(r"[0-9]{2,}", t) for t in tokens[5:])
+                and _ammo_price(picture) == ["100"]):
+            return COMBINED_WALL
+    return label
 
 
 def read_title_band(picture: Picture) -> bool:
@@ -408,13 +451,29 @@ def _read(frame, key, band, fn):
 def read_prompt(frame) -> str | None:
     """A purchase, Station, repair or ``none`` from the rendered prompt. ``None`` when unknown.
 
-    ``None`` covers real text that is not a purchase we make (the combined wall string, a door), a band
-    tesseract cannot read, and a frame without the HUD client size. Only ``none`` means "no prompt".
+    ``None`` covers real text that is not a purchase we make (a door), a band tesseract cannot read, and a frame
+    without the HUD client size. Only ``none`` means "no prompt".
     """
     if station_panel_open(frame) is not False:
         return None  # an open panel covers the prompt band: the prompt is hidden, never "none"
+    return _prompt_label(frame)
+
+
+def _prompt_label(frame):
     label = _read(frame, "prompt", "prompt", read_prompt_band)
     return None if label in (None, "unknown") else label
+
+
+def read_refill(frame):
+    """Certify one stopped frame. Overlap the two reads to stay inside the shop's half-second window."""
+    # Check the panel while the prompt is being read. Discard both values
+    # unless the frame proves the HUD is visible, exactly as in read_prompt.
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        prompt = worker.submit(_prompt_label, frame)
+        if station_panel_open(frame) is not False:
+            return None, None
+        points = read_score(frame)
+        return prompt.result(), points
 
 
 def _stack_words(strips):
@@ -446,7 +505,7 @@ def read_repair_balance(frame) -> int | None:
 
 
 def _panel_words(frame, boxes):
-    """Stack both rows for one Tesseract call. A prompt certificate still costs at most three reads."""
+    """Stack both rows for one Tesseract call."""
     strips = []
     for box in boxes:
         picture = crop(frame, box)

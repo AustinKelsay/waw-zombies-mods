@@ -23,7 +23,7 @@ import math
 from collections import Counter
 from dataclasses import dataclass, field
 
-from .playerbot_shop import VISUAL_PROMPTS, WALL_PROMPTS, ShopPolicy
+from .playerbot_shop import COMBINED_WALL, VISUAL_PROMPTS, WALL_PROMPTS, ShopPolicy
 from .playerbot_wallbuy import FRAME_LAG_S, POST_STOP_MAX_FRAMES, last_movement_edge
 
 # The handoff's time bound on buy effort (fights do not count; no wall prompt read inside it ends the handoff).
@@ -78,7 +78,8 @@ def open_spawn_policy(balance, *, purchases=0):
 
 def classify_read(label) -> str:
     """The kind of one certified prompt read: ``wall`` (a Kar98k/Carbine prompt), ``none``, ``unread`` or ``other``."""
-    if label is None or label == "unknown":
+    if label is None or label in ("unknown", COMBINED_WALL):
+        # The combined offer is not terminal here: only the shop resolves it, to kar98k:ammo, and then it is a wall.
         return "unread"
     if label == "none":
         return "none"

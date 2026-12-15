@@ -1,7 +1,7 @@
 """CI gate: every OCR reader over the golden corpus of real #289 frames (offline).
 
-``tests/fixtures/playerbot_ocr`` holds 96 frames cut from the recorded takes (65 from integration.mp4
-frames at 10 s, 31 from full-frame captures), each with the labels read by eye. The gate asserts:
+``tests/fixtures/playerbot_ocr`` holds 97 frames cut from the recorded takes (65 from integration.mp4
+frames at 10 s, 32 from full-frame captures), each with the labels read by eye. The gate asserts:
 
 * zero false positives: no canonical prompt where the frame has none, and no panel where it is closed;
 * at least 95% exact on prompts and on the panel;
@@ -23,7 +23,7 @@ from waw_harness import playerbot_ocr as ocr  # noqa: E402
 from waw_harness.capture import read_png  # noqa: E402
 
 FIXTURE = ROOT / "tests" / "fixtures" / "playerbot_ocr"
-CANONICAL = ("kar98k:gun", "station:perk")
+CANONICAL = ("kar98k:gun", "wall:combined", "board:repair", *ocr.STATIONS)
 PROMPT_EXACT = 0.95
 DIGIT_EXACT = 0.90
 
@@ -39,7 +39,7 @@ def _expected_prompt_ok(gold, read):
         return read == gold
     if gold == "menu":
         return read in ("none", "unknown")
-    return read == "unknown"  # wall:combined, other:door: real text that must abstain
+    return read == "unknown"  # other:door: real text that must abstain
 
 
 class OcrCorpusGateTests(unittest.TestCase):
@@ -70,7 +70,9 @@ class OcrCorpusGateTests(unittest.TestCase):
             gold = entry["prompt"]
             ok = _expected_prompt_ok(gold, read)
             self._score("prompt", ok, gold, read, entry["id"])
-            if read in CANONICAL and gold not in CANONICAL:
+            if gold == "wall:combined":
+                self.assertEqual(read, gold, entry["id"])
+            if read in CANONICAL and read != gold:
                 false_prompt.append((entry["id"], gold, read))
             title = ocr.read_title_band(self._band(entry, "title"))
             opened = title or ocr.read_close_band(self._band(entry, "close"))

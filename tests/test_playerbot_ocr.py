@@ -119,9 +119,20 @@ class PromptClassificationTests(unittest.TestCase):
         self.assertEqual(ocr.classify_prompt(words("Hold F or O to open the", "Cl_a.ss'AILar:")), "station:class")
         self.assertEqual(ocr.classify_prompt(words("Class:", "NONE")), "unknown")
 
-    def test_the_combined_wall_string_is_real_text_and_abstains(self):
+    def test_the_combined_wall_string_reads_wall_combined_for_the_shop_to_resolve(self):
         text = words("For", "Weapon", "[Cost:", "200],", "For", "Ammo", "[Cost:", "100]")
-        self.assertEqual(ocr.classify_prompt(text), "unknown")
+        self.assertEqual(ocr.classify_prompt(text), "wall:combined")
+
+    def test_only_the_complete_kar98k_price_pair_can_offer_a_refill(self):
+        for text in ("For Ammo [Cost: 100]", "For Weapon [Cost: 200]",
+                     "For Weapon 200 For Ammo 100", "For Weapon Cost 200 For Ammo Cost",
+                     "For Weapon Cost 600 For Ammo Cost 300", "For Weapon Cost 600 For Ammo Cost 100",
+                     "For Weapon Cost 200 For Ammo Cost 300", "For Weapon Cost 100 For Ammo Cost 200",
+                     "For Weapon Cost 200 For Ammo Cost 1000", "For Weapon Cost 200 For Ammo Cost 100 300",
+                     "For Weapon Cost 200 For Ammo Cost 10O", "For Weapon Cost 200 For Ammo Cost 100 Open Door",
+                     "Press F to buy M1 Carbine [Cost: 600]"):
+            with self.subTest(text=text):
+                self.assertEqual(ocr.classify_prompt(words(text)), "unknown")
 
     def test_a_door_prompt_is_real_text_and_abstains(self):
         text = words("Press", "&", "hold", "F", "or", "O", "to", "Open", "Door", "[Cost:", "1000]")
