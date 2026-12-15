@@ -1216,6 +1216,8 @@ bz_on_player_downed( player )
 
 	fields = [];
 	fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
+	// A later probe can miss the blade returning during Last Stand.
+	fields[1] = bz_log_kv( "boomerang_out", bz_bool_int( player.bz_boomerang_in_flight ) );
 	bz_log_emit( "PLAYER_DOWNED", bz_log_join( fields ) );
 
 	entries = get_hook_entries( "player_downed" );

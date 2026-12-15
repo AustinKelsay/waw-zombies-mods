@@ -17,6 +17,7 @@ import unittest
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MOD_ROOT = REPO_ROOT / "mod"
 
+from tests.waw_sim import BuiltinRegistry
 from tests.waw_sim.domains.new_elements import ElemNewGscRuntime, ElemNewFakeEntity
 from tests.gsc_runtime import (  # noqa: E402
     FakeDvarStore,
@@ -67,7 +68,7 @@ def _setup_elem_new_env(
     pap_enabled: bool = True,
     perks_enabled: bool = False,
     classes_enabled: bool = False,
-    populate_der_riese_effects: bool = True,
+    populate_stock_effects: bool = True,
 ) -> tuple[FakeDvarStore, ElemNewGscRuntime, ElemNewFakeEntity]:
     dvars = FakeDvarStore()
     dvars.set("bz_enabled", "1" if bz_enabled else "0")
@@ -82,16 +83,20 @@ def _setup_elem_new_env(
     gsc.level.set_field("round_number", 5)
 
     effects = GscArray()
-    if map_name == "nazi_zombie_factory" and populate_der_riese_effects:
+    if map_name == "nazi_zombie_factory" and populate_stock_effects:
         effects.set_item("zapper_light_ready", "dr_fx:zapper_light_ready")
         effects.set_item("powerup_on", "dr_fx:powerup_on")
         effects.set_item("powerup_grabbed_wave", "dr_fx:powerup_grabbed_wave")
         effects.set_item("zombie_mainframe_steam", "dr_fx:zombie_mainframe_steam")
         effects.set_item("tesla_shock_secondary", "dr_fx:tesla_shock_secondary")
-    elif map_name == "nazi_zombie_sumpf":
-        effects.set_item("powerup_on", "sumpf_fx:powerup_on")
-        effects.set_item("powerup_grabbed_wave", "sumpf_fx:powerup_grabbed_wave")
-        effects.set_item("tesla_shock_secondary", "sumpf_fx:tesla_shock_secondary")
+    elif populate_stock_effects:
+        # All four stock _zombiemode_powerups scripts load the wave. Only
+        # Shi No Numa and Der Riese also have the stock Tesla freeze handle.
+        prefix = map_name.removeprefix("nazi_zombie_")
+        effects.set_item("powerup_on", f"{prefix}_fx:powerup_on")
+        effects.set_item("powerup_grabbed_wave", f"{prefix}_fx:powerup_grabbed_wave")
+        if map_name == "nazi_zombie_sumpf":
+            effects.set_item("tesla_shock_secondary", "sumpf_fx:tesla_shock_secondary")
     gsc.level.set_field("_effect", effects)
 
     player = ElemNewFakeEntity(
@@ -197,7 +202,7 @@ class TestBzElemNewRegistrationAndZeroFxResolver(unittest.TestCase):
     ) -> None:
         # 1. Der Riese with stock level._effect populated
         _, gsc_dr, _ = _setup_elem_new_env(
-            map_name="nazi_zombie_factory", populate_der_riese_effects=True
+            map_name="nazi_zombie_factory", populate_stock_effects=True
         )
         acid_dr = gsc_dr.call(BZ_ELEM_NEW_MOD, "bz_elem_new_resolve_acid_fx")
         cryo_dr = gsc_dr.call(BZ_ELEM_NEW_MOD, "bz_elem_new_resolve_cryo_fx")
@@ -223,7 +228,7 @@ class TestBzElemNewRegistrationAndZeroFxResolver(unittest.TestCase):
 
         # 3. Nacht der Untoten (empty level._effect) -> strictly verified all-4-map fallbacks
         _, gsc_nacht, _ = _setup_elem_new_env(
-            map_name="nazi_zombie_prototype", populate_der_riese_effects=False
+            map_name="nazi_zombie_prototype", populate_stock_effects=False
         )
         acid_nacht = gsc_nacht.call(BZ_ELEM_NEW_MOD, "bz_elem_new_resolve_acid_fx")
         cryo_nacht = gsc_nacht.call(BZ_ELEM_NEW_MOD, "bz_elem_new_resolve_cryo_fx")
@@ -468,6 +473,7 @@ class TestAcidSprayerWeapon(unittest.TestCase):
 
         # Single PaP (scripted Tier 1 PaP) expands radius to 168 and scales tick damage to 42 (Round 5 zhp=550)
         gsc.call(BZ_PAP_MOD, "bz_pap_apply_single_pap", player, "bz_acid_sprayer")
+        gsc.sim_time_ms += 450
         gsc.call(BZ_HOOKS_MOD, "bz_on_weapon_fired", player, "bz_acid_sprayer")
         self.assertEqual(len(z_ring.damage_events), 1)
         self.assertEqual(z_ring.damage_events[0]["damage"], 42)
@@ -476,6 +482,7 @@ class TestAcidSprayerWeapon(unittest.TestCase):
         # Double PaP keeps 168 radius and scales tick damage to 69, setting bz_in_damage_dispatch
         # so global actor_damage / _bz_pap NEVER double-multiplies acid puddle ticks!
         gsc.call(BZ_PAP_MOD, "bz_pap_apply_double_pap", player, "bz_acid_sprayer")
+        gsc.sim_time_ms += 450
         gsc.call(BZ_HOOKS_MOD, "bz_on_weapon_fired", player, "bz_acid_sprayer")
         self.assertEqual(len(z_ring.damage_events), 2)
         self.assertEqual(z_ring.damage_events[1]["damage"], 69)
@@ -584,6 +591,67 @@ class TestAcidSprayerWeapon(unittest.TestCase):
         self.assertEqual(len(gsc.played_fx), 3)
         self.assertEqual(sum(alias == "smoke_hiss" for alias, _ in gsc.played_sounds_at_pos), 5)
 
+    def test_acid_watcher_skips_live_spectators_and_resumes_play(self) -> None:
+        _, gsc, player = _setup_elem_new_env()
+        player.weapon_clips = {"bz_acid_sprayer": 10}
+        gsc.bullet_trace_fn = lambda start, end: {"fraction": 1.0}
+        states = iter([("spectator", False), ("playing", True), (UNDEFINED, False), ("playing", False)])
+
+        def tick(receiver, name, args):
+            if name == "wait":
+                state, zombie = next(states)
+                player.set_field("sessionstate", state)
+                player.set_field("is_zombie", zombie)
+                gsc.sim_time_ms += 450
+
+        def held(runtime, receiver, method, args, line):
+            return (True, True) if method == "attackbuttonpressed" else (False, None)
+
+        gsc.registries = (BuiltinRegistry(methods=held), *gsc.registries)
+        gsc.async_driver = tick
+        with self.assertRaises(StopIteration):
+            gsc.call_on(player, BZ_ELEM_NEW_MOD, "bz_elem_new_watch_acid_stream")
+        self.assertEqual(len(gsc.triggered_fx_entities), 2)
+
+    def test_late_fire_and_contact_cannot_plant_puddles_during_last_stand_or_spectating(self) -> None:
+        _, gsc, player = _setup_elem_new_env()
+        gsc.bullet_trace_fn = lambda start, end: {"fraction": 1.0}
+        for field, value in (("sessionstate", "spectator"), ("is_zombie", True), ("revivetrigger", GscStruct()),
+                             ("is_in_laststand", True), ("in_last_stand", True)):
+            player.set_field(field, value)
+            gsc.call(BZ_HOOKS_MOD, "bz_on_weapon_fired", player, "bz_acid_sprayer")
+            gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_maybe_spawn_acid_stream_puddle",
+                     player, "bz_acid_sprayer", GscArray([50, 0, 0]), UNDEFINED, 500)
+            self.assertIs(player.get_field("bz_acid_last_puddle_ms"), UNDEFINED)
+            player.set_field(field, UNDEFINED)
+        gsc.call(BZ_HOOKS_MOD, "bz_on_weapon_fired", player, "bz_acid_sprayer")
+        self.assertEqual(len(gsc.triggered_fx_entities), 1)
+
+    def test_acid_fire_events_share_the_watcher_cooldown_per_player(self) -> None:
+        _, gsc, player = _setup_elem_new_env()
+        guest = ElemNewFakeEntity("Guest", ent_num=1)
+        gsc.players.append(guest)
+        gsc.bullet_trace_fn = lambda start, end: {"fraction": 1.0}
+        for ms, owner, count in ((0, player, 1), (0, player, 1), (100, guest, 2),
+                                 (449, player, 2), (450, player, 3)):
+            gsc.sim_time_ms = ms
+            gsc.call(BZ_HOOKS_MOD, "bz_on_weapon_fired", owner, "bz_acid_sprayer")
+            self.assertEqual(len(gsc.triggered_fx_entities), count)
+        gsc.sim_time_ms = 900
+        gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_maybe_spawn_acid_stream_puddle",
+                 player, "bz_acid_sprayer", UNDEFINED, UNDEFINED, 450)
+        gsc.call(BZ_HOOKS_MOD, "bz_on_weapon_fired", player, "bz_acid_sprayer_pap1")
+        self.assertEqual(len(gsc.triggered_fx_entities), 4)
+
+        # A delayed gas contact uses the same clock, with a 500 ms threshold.
+        for ms, count in ((1399, 4), (1400, 5)):
+            gsc.sim_time_ms = ms
+            gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_maybe_spawn_acid_stream_puddle",
+                     player, "bz_acid_sprayer", GscArray([80, 0, 0]), UNDEFINED, 500)
+            self.assertEqual(len(gsc.triggered_fx_entities), count)
+        gsc.call(BZ_HOOKS_MOD, "bz_on_weapon_fired", player, "bz_acid_sprayer")
+        self.assertEqual(len(gsc.triggered_fx_entities), 5)
+
     def test_watcher_fallback_alternates_flashes_without_engine_fire_events(self) -> None:
         _, gsc, player = _setup_elem_new_env()
         gsc.bullet_trace_fn = lambda start, end: {"fraction": 1.0}
@@ -607,7 +675,7 @@ class TestAcidSprayerWeapon(unittest.TestCase):
         _, gsc, _ = _setup_elem_new_env()
         gsc.players.extend(ElemNewFakeEntity(f"Guest{i}", ent_num=i, is_player=True) for i in range(1, 4))
         gsc.bullet_trace_fn = lambda start, end: {"fraction": 1.0}
-        # A fire event can arrive before the fallback's next 450 ms tick.
+        # Stress the flash pool directly, bypassing the stream cooldown.
         # The fifth wave evicts the original sixteen-puddle pool's first entry.
         for ms in (0, 100, 250, 400, 550, 600):
             gsc.sim_time_ms = 5000 + ms
@@ -689,6 +757,7 @@ class TestAcidSprayerWeapon(unittest.TestCase):
         self.assertLessEqual(max_cap, 12)
 
         for _ in range(max_cap + 4):
+            gsc.sim_time_ms += 450
             gsc.call(BZ_HOOKS_MOD, "bz_on_weapon_fired", player, "bz_acid_sprayer")
 
         puddles = gsc.level.get_field("bz_acid_puddles")
@@ -845,6 +914,113 @@ class TestElementEmptyClipSafetyNet(unittest.TestCase):
 
 class TestCryoCannonWeapon(unittest.TestCase):
     """Seam 3: Cryo Cannon beam/cone freeze, 5.0s thaw, 2.50x shatter & PaP cone scaling."""
+
+    def test_staggered_bursts_cannot_double_up_at_a_window_boundary(self) -> None:
+        _, gsc, _ = _setup_elem_new_env()
+        for ms, expected in ((0, True), (400, True), (400, True), (400, True), (450, True),
+                             (450, False), (849, False), (850, True)):
+            gsc.sim_time_ms = ms
+            self.assertIs(gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_take_cryo_fx", "shatter"), expected)
+        for kind in ("splash", "shimmer"):
+            self.assertTrue(gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_take_cryo_fx", kind))
+
+    def test_full_chain_keeps_direct_tags_on_all_maps_under_fx_pressure(self) -> None:
+        fallback = "fx_handle:env/electrical/fx_elec_short_oneshot"
+        for short, tag in (("prototype", fallback), ("asylum", fallback),
+                           ("sumpf", "sumpf_fx:tesla_shock_secondary"), ("factory", "dr_fx:tesla_shock_secondary")):
+            with self.subTest(map=short):
+                _, gsc, player = _setup_elem_new_env(map_name="nazi_zombie_" + short)
+                gsc.level.set_field("round_number", 10)
+                gsc.level.set_field("zombie_health", 1045)
+                fx = gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_resolve_cryo_fx")
+                self.assertEqual(fx.shatter_fx_path, "misc/fx_zombie_powerup_wave")
+                for kind in ("shatter", "splash", "shimmer"):
+                    for _ in range(4):
+                        gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_take_cryo_fx", kind)
+                for i in range(10):
+                    z = ElemNewFakeEntity("Line", ent_num=i + 10, is_player=False, origin=(150 + 20 * i, 0, 0))
+                    z.set_field("health", 10000)
+                    gsc.ai_enemies.append(z)
+                gsc.bullet_trace_fn = lambda s, e: {"position": GscArray([150, 0, 60]), "entity": gsc.ai_enemies[0]}
+                gsc.call(BZ_HOOKS_MOD, "bz_on_weapon_fired", player, "bz_cryo_cannon")
+                self.assertEqual([(fx, z) for fx, z, _ in gsc.played_fx_on_tag], [(tag, z) for z in gsc.ai_enemies[:9]])
+                self.assertEqual([z.health for z in gsc.ai_enemies], [9342] * 9 + [10000])
+                self.assertTrue(all(z.bz_cryo_frozen_until == gsc.sim_time_ms + 5000 for z in gsc.ai_enemies[:9]))
+                self.assertTrue(any("ELEM_CRYO_FREEZE|" in e and "chains=9;" in e and "frozen=9;" in e
+                                    for e in gsc.emitted_events))
+
+    def test_chain_only_plays_intermediate_arcs_and_endpoint_sounds(self) -> None:
+        _, gsc, _ = _setup_elem_new_env()
+        fx = gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_resolve_cryo_fx")
+        points = GscArray([GscArray([x, 0, 0]) for x in (0, 40, 140)])
+        gsc.async_driver = lambda *args: None
+        gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_cryo_chain_visuals", points, fx)
+        self.assertEqual([pos[0] for _, pos in gsc.played_fx], [20, 75, 110])
+        self.assertEqual([pos[0] for _, pos in gsc.played_sounds_at_pos], [40, 140])
+
+    def test_shatter_window_is_shared_but_every_hit_thaws_multiplies_and_logs(self) -> None:
+        _, gsc, player = _setup_elem_new_env()
+        guest = ElemNewFakeEntity("Guest", ent_num=1)
+        gsc.players.append(guest)
+        for i, ms in enumerate([5000] * 16 + [5449] + [5450] * 4):
+            gsc.sim_time_ms = ms
+            owner = (player, guest)[i % 2]
+            z = ElemNewFakeEntity("Frozen", ent_num=i + 10, is_player=False)
+            gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_freeze_zombie", z, owner, 5, UNDEFINED)
+            damage = gsc.call(BZ_HOOKS_MOD, "bz_actor_damage_dispatch", z, owner, owner, 100, 0,
+                              "MOD_RIFLE_BULLET", "stg44", UNDEFINED, UNDEFINED, "torso_upper", 0)
+            self.assertEqual(damage, 250)
+            self.assertFalse(z.bz_is_frozen)
+            if ms == 5449:
+                self.assertEqual(len(gsc.played_fx), 8)
+        self.assertEqual(len(gsc.played_fx), 16)
+        self.assertEqual(sum("ELEM_CRYO_SHATTER|" in e for e in gsc.emitted_events), 21)
+        self.assertEqual(len(gsc.played_sounds_at_pos), 21)
+        gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_on_end_game")
+        gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_execute_cryo_shatter", z, player, "stg44", "MOD_RIFLE_BULLET", UNDEFINED)
+        self.assertEqual(len(gsc.played_fx), 18)
+
+    def test_lethal_cryo_blast_caps_bursts_and_plays_the_fallback_spray_once(self) -> None:
+        _, gsc, player = _setup_elem_new_env(map_name="nazi_zombie_prototype", populate_stock_effects=False)
+        gsc.bullet_trace_fn = lambda s, e: {"fraction": 0.2, "position": GscArray([200, 0, 60])}
+        for i in range(8):
+            z = ElemNewFakeEntity("Weak", ent_num=i + 10, is_player=False, origin=(200, i, 0))
+            z.set_field("health", 1)
+            gsc.ai_enemies.append(z)
+        gsc.call(BZ_HOOKS_MOD, "bz_on_weapon_fired", player, "bz_cryo_cannon")
+        self.assertTrue(all(z.get_field("health") == 0 for z in gsc.ai_enemies))
+        sprays = [pos for fx, pos in gsc.played_fx if fx == "fx_handle:bio/player/fx_footstep_water"]
+        self.assertEqual(len(sprays), 5)  # One beam impact and four glass bursts.
+
+    def test_splash_and_shimmer_limit_only_fx_across_a_frozen_group(self) -> None:
+        _, gsc, player = _setup_elem_new_env()
+        fx = gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_resolve_cryo_fx")
+        gsc.sim_time_ms = 5000
+        for i in range(16):
+            z = ElemNewFakeEntity("Nearby", ent_num=i + 10, is_player=False)
+            z.set_field("health", 1000)
+            gsc.ai_enemies.append(z)
+        hits = gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_cryo_shatter_splash", player, UNDEFINED,
+                        GscArray([0, 0, 0]), 100, fx, 5000, 96)
+        self.assertEqual(hits, 16)
+        self.assertEqual(len(gsc.played_fx_on_tag), 4)
+        gsc.played_fx_on_tag.clear()
+
+        def tick(receiver, name, args):
+            if name == "wait":
+                gsc.sim_time_ms += 200
+
+        gsc.async_driver = tick
+        for z in gsc.ai_enemies:
+            self.assertEqual(z.get_field("health"), 900)
+            self.assertEqual(z.bz_cryo_frozen_until, 7500)
+            # Run each watcher through its first shimmer at the same game time.
+            gsc.sim_time_ms = 5000
+            z.set_field("bz_cryo_frozen_until", 6000)
+            gsc.call_on(z, BZ_ELEM_NEW_MOD, "bz_elem_new_watch_cryo_thaw")
+            self.assertFalse(z.bz_is_frozen)
+            self.assertEqual(z.get_field("moveplaybackrate"), 1.0)
+        self.assertEqual(len(gsc.played_fx_on_tag), 4)
 
     def test_cryo_glints_follow_each_body_and_use_distance_for_the_connecting_arc(self) -> None:
         _, gsc, player = _setup_elem_new_env()
@@ -1339,6 +1515,7 @@ class TestElemNewCompositionCleanupAndCompliance(unittest.TestCase):
         gsc.bullet_trace_fn = lambda s, e: {"fraction": 0.25, "position": GscArray([200.0, 0.0, 0.0])}
 
         for _ in range(3):
+            gsc.sim_time_ms += 450
             gsc.call(BZ_HOOKS_MOD, "bz_on_weapon_fired", player, "bz_acid_sprayer")
 
         tracked_before = gsc.level.get_field("bz_elem_new_entities")

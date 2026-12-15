@@ -827,17 +827,23 @@ bz_elem_new_get_acid_range()
 	return Int( bz_elem_new_get_flamethrower_reach() * 0.87 );
 }
 
+// Fire events and the held-trigger watcher share one clock. A late
+// MOD_BURNED contact can still deal damage, but cannot plant a spectator puddle.
 bz_elem_new_maybe_spawn_acid_stream_puddle( player, weapon_name, impact_pos, hit_ent, cooldown_ms )
 {
-	if ( !bz_elements_enabled() || !IsDefined( player ) )
+	if ( !bz_elements_enabled() || !IsDefined( player ) || !IsAlive( player ) ||
+		IsDefined( player.revivetrigger ) || ( IsDefined( player.is_in_laststand ) && player.is_in_laststand ) ||
+		( IsDefined( player.in_last_stand ) && player.in_last_stand ) ||
+		( IsDefined( player.sessionstate ) && player.sessionstate != "playing" ) ||
+		( IsDefined( player.is_zombie ) && player.is_zombie ) )
 	{
 		return undefined;
 	}
 	now = GetTime();
-	cd = cooldown_ms;
-	if ( !IsDefined( cd ) || Int( cd ) <= 0 )
+	cd = 450;
+	if ( IsDefined( cooldown_ms ) && cooldown_ms > cd )
 	{
-		cd = 450;
+		cd = cooldown_ms;
 	}
 	if ( IsDefined( player.bz_acid_last_puddle_ms ) && ( now - Int( player.bz_acid_last_puddle_ms ) ) < cd )
 	{
@@ -999,6 +1005,52 @@ bz_elem_new_can_shatter_hit( zombie, ctx )
 	return bz_elem_new_is_shatter_mod( ctx.mod );
 }
 
+// Four bursts per kind per 450 ms across all players. Direct freeze tags and
+// chain arcs stay visible even when a nearby shatter hits the whole train.
+bz_elem_new_take_cryo_fx( kind )
+{
+	if ( !IsDefined( level.bz_cryo_fx_windows ) )
+	{
+		level.bz_cryo_fx_windows = [];
+	}
+	window = level.bz_cryo_fx_windows[kind];
+	if ( !IsDefined( window ) )
+	{
+		window = SpawnStruct();
+		window.times = [];
+		window.next_slot = 0;
+		level.bz_cryo_fx_windows[kind] = window;
+	}
+	// Reuse the oldest of four timestamps. A fixed reset would allow
+	// three late bursts followed immediately by four more.
+	now = GetTime();
+	slot = window.next_slot;
+	if ( IsDefined( window.times[slot] ) && now - window.times[slot] < 450 )
+	{
+		return false;
+	}
+	window.times[slot] = now;
+	window.next_slot = ( slot + 1 ) % 4;
+	return true;
+}
+
+bz_elem_new_play_cryo_shatter( cryo_fx, pos )
+{
+	if ( bz_elem_new_take_cryo_fx( "shatter" ) )
+	{
+		if ( IsDefined( cryo_fx.shatter_fx ) )
+		{
+			PlayFX( cryo_fx.shatter_fx, pos );
+		}
+		// On maps without the shockwave the shatter already uses the spray.
+		if ( IsDefined( cryo_fx.spray_fx ) && ( !IsDefined( cryo_fx.shatter_fx ) || cryo_fx.shatter_fx != cryo_fx.spray_fx ) )
+		{
+			PlayFX( cryo_fx.spray_fx, pos );
+		}
+	}
+	PlaySoundAtPosition( "impact_hard_glass", pos );
+}
+
 bz_elem_new_cryo_shatter_splash( player, source_zombie, center, splash_dmg, cryo_fx, now, splash_radius )
 {
 	if ( !IsDefined( player ) || !IsDefined( center ) || Int( splash_dmg ) <= 0 )
@@ -1045,7 +1097,12 @@ bz_elem_new_cryo_shatter_splash( player, source_zombie, center, splash_dmg, cryo
 		z DoDamage( dmg, center, player );
 		if ( IsAlive( z ) && !bz_elem_new_is_cryo_frozen( z ) )
 		{
-			bz_elem_new_freeze_zombie( z, player, 2.5, cryo_fx.freeze_fx );
+			freeze_fx = undefined;
+			if ( IsDefined( cryo_fx.freeze_fx ) && bz_elem_new_take_cryo_fx( "splash" ) )
+			{
+				freeze_fx = cryo_fx.freeze_fx;
+			}
+			bz_elem_new_freeze_zombie( z, player, 2.5, freeze_fx );
 		}
 		splash_hits = splash_hits + 1;
 	}
@@ -1391,15 +1448,7 @@ bz_elem_new_fire_cryo_cannon( player, weapon_name )
 				}
 				else
 				{
-					if ( IsDefined( cryo_fx.shatter_fx ) )
-					{
-						PlayFX( cryo_fx.shatter_fx, z_mid );
-					}
-					if ( IsDefined( cryo_fx.spray_fx ) )
-					{
-						PlayFX( cryo_fx.spray_fx, z_mid );
-					}
-					PlaySoundAtPosition( "impact_hard_glass", z_mid );
+					bz_elem_new_play_cryo_shatter( cryo_fx, z_mid );
 					frozen_count = frozen_count + 1;
 				}
 			}
@@ -1501,10 +1550,6 @@ bz_elem_new_cryo_chain_visuals( chain_points, cryo_fx )
 			continue;
 		}
 		bz_elem_new_play_cryo_arc_segment( p_prev, p_cur, cryo_fx );
-		if ( IsDefined( cryo_fx.freeze_fx ) )
-		{
-			PlayFX( cryo_fx.freeze_fx, p_cur );
-		}
 		PlaySoundAtPosition( "bullet_small_glass", p_cur );
 	}
 }
@@ -1525,7 +1570,7 @@ bz_elem_new_watch_cryo_thaw()
 		if ( shimmer_ticks >= 4 && IsDefined( self ) && IsAlive( self ) && bz_elem_new_is_cryo_frozen( self ) )
 		{
 			shimmer_ticks = 0;
-			if ( IsDefined( cryo_fx ) && IsDefined( cryo_fx.spray_fx ) )
+			if ( IsDefined( cryo_fx ) && IsDefined( cryo_fx.spray_fx ) && bz_elem_new_take_cryo_fx( "shimmer" ) )
 			{
 				PlayFXOnTag( cryo_fx.spray_fx, self, torso_tag );
 			}
@@ -1590,10 +1635,6 @@ bz_elem_new_watch_acid_stream()
 		{
 			continue;
 		}
-		if ( IsDefined( self.revivetrigger ) || ( IsDefined( self.is_in_laststand ) && self.is_in_laststand ) )
-		{
-			continue;
-		}
 		cur_weap = bz_normalize_id( self GetCurrentWeapon() );
 		if ( bz_strip_pap_suffix( cur_weap ) != "bz_acid_sprayer" )
 		{
@@ -1607,7 +1648,7 @@ bz_elem_new_watch_acid_stream()
 		{
 			continue;
 		}
-		bz_elem_new_maybe_spawn_acid_stream_puddle( self, cur_weap, undefined, undefined, 450 );
+		bz_elem_new_maybe_spawn_acid_stream_puddle( self, cur_weap );
 	}
 }
 
@@ -1668,8 +1709,7 @@ bz_elem_new_on_weapon_fired( player, weapon_name )
 	}
 	if ( base_weap == "bz_acid_sprayer" )
 	{
-		player.bz_acid_last_puddle_ms = GetTime();
-		bz_elem_new_fire_acid_sprayer( player, weap );
+		bz_elem_new_maybe_spawn_acid_stream_puddle( player, weap );
 		return;
 	}
 	if ( base_weap == "bz_cryo_cannon" )
@@ -1774,15 +1814,7 @@ bz_elem_new_execute_cryo_shatter( zombie, attacker, weapon, mod, point )
 	}
 	if ( IsDefined( shatter_pos ) )
 	{
-		if ( IsDefined( cryo_fx.shatter_fx ) )
-		{
-			PlayFX( cryo_fx.shatter_fx, shatter_pos );
-		}
-		if ( IsDefined( cryo_fx.spray_fx ) && ( !IsDefined( cryo_fx.shatter_fx ) || cryo_fx.shatter_fx != cryo_fx.spray_fx ) )
-		{
-			PlayFX( cryo_fx.spray_fx, shatter_pos );
-		}
-		PlaySoundAtPosition( "impact_hard_glass", shatter_pos );
+		bz_elem_new_play_cryo_shatter( cryo_fx, shatter_pos );
 	}
 
 	weap_lbl = bz_normalize_id( weapon );
@@ -1918,7 +1950,7 @@ bz_elem_new_on_actor_damage( zombie, ctx )
 
 		if ( IsDefined( zombie.origin ) )
 		{
-			bz_elem_new_maybe_spawn_acid_stream_puddle( attacker, "bz_acid_sprayer", zombie.origin, zombie, 500 );
+			bz_elem_new_maybe_spawn_acid_stream_puddle( attacker, ctx.weapon, zombie.origin, zombie, 500 );
 		}
 	}
 
@@ -1968,6 +2000,7 @@ bz_elem_new_on_end_game()
 	level.bz_acid_puddles = [];
 	level.bz_acid_flashes = [];
 	level.bz_acid_flash_next = 0;
+	level.bz_cryo_fx_windows = [];
 	level.bz_elem_new_entities = [];
 }
 

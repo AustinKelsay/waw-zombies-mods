@@ -77,6 +77,31 @@ class TestRoundPressure(unittest.TestCase):
     END = "BZ_EVENT|ROUND_START|round=13;t=81000\n"
     HIT = "BZ_EVENT|ELEM_ACID_PUDDLE|player=A;active=8;fx=green;floor_flash=1;glow=1\n"
 
+    def test_sustained_guest_stream_passes_the_real_round_gate(self):
+        from tests.test_bz_elem_new import BZ_ELEM_NEW_MOD, BZ_HOOKS_MOD, _setup_elem_new_env
+        from tests.waw_sim.domains.new_elements import ElemNewFakeEntity
+
+        _, gsc, _ = _setup_elem_new_env()
+        guest = ElemNewFakeEntity("Guest", ent_num=1)
+        gsc.players.append(guest)
+        gsc.level.set_field("round_number", 12)
+        gsc.bullet_trace_fn = lambda start, end: {"fraction": 1.0}
+        # Five six-second holds, with half a second between refills.
+        # A 150 ms watcher competes with 100 ms engine fire events.
+        for burst in range(5):
+            for ms in range(0, 6000, 50):
+                gsc.sim_time_ms = 12000 + burst * 6500 + ms
+                if ms % 150 == 0:
+                    gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_maybe_spawn_acid_stream_puddle", guest, acid.WEAPON)
+                if ms % 100 == 0:
+                    gsc.call(BZ_HOOKS_MOD, "bz_on_weapon_fired", guest, acid.WEAPON)
+        tail = LogTail(None)
+        tail.feed(self.START + "".join(e + "\n" for e in gsc.emitted_events) + self.END)
+        stats, checks = acid.round_pressure(tail, 0, shooter="Guest")
+        self.assertTrue(all(checks.values()), (checks, stats))
+        self.assertEqual(stats["puddles"], 70)
+        self.assertEqual(stats["puddles_at_cap"], 63)
+
     def test_batch_can_include_puddles_on_both_sides_of_each_round_marker(self):
         tail = LogTail(None)
         tail.feed(self.START + self.HIT + self.END)

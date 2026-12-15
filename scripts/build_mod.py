@@ -3626,6 +3626,17 @@ ACID_FLAMETABLE_OVERRIDES: dict[str, str] = {
     # spray matches the scripted 87% reach in _bz_elem_new.gsc.
     "flameVar_streamChunkSpeed": "870",
     "flameVar_streamFuelLength": "261",
+    # Match every visual difference between the two stock quinn_flame
+    # tables to the first-person view. Keep their distinct sound aliases.
+    "flameVar_streamFuelNumSegments": "60",
+    "flameVar_smokeMaxAlpha": "0.35",
+    "flameVar_streamChunkDistScalar": "0.62",
+    "flameVar_streamChunkSpawnFireMaxLifeFrac": "0.42",
+    "flameVar_dripsLife": "0.7",
+    "flameVar_dripsStartSizeScale": "1",
+    "flameVar_fireFriction": "4.7713",
+    "flameVar_fireLifeRand": "0.3",
+    "flameVar_fireVelocityAddSideways": "0.11",
     "flameVar_streamFlameLength": "215",
     "flameVar_streamPrimaryLightR": "0.10",
     "flameVar_streamPrimaryLightG": "0.95",
@@ -3638,7 +3649,9 @@ ACID_FLAMETABLE_OVERRIDES: dict[str, str] = {
 def build_acid_flametable_text(stock_text: str | None, table_name: str, is_third_person: bool = False) -> str:
     """Build a WaW FLAMETABLEFILE with toxic-green 2D effect materials & green dynamic light (0 FX)."""
     pairs: list[tuple[str, str]] = []
-    if stock_text and stock_text.startswith("FLAMETABLEFILE\\"):
+    stock_text = stock_text or ""
+    has_stock = stock_text.startswith("FLAMETABLEFILE\\")
+    if has_stock:
         tokens = stock_text.strip().split("\\")[1:]
         for i in range(0, len(tokens) - 1, 2):
             pairs.append((tokens[i], tokens[i + 1]))
@@ -3648,7 +3661,7 @@ def build_acid_flametable_text(stock_text: str | None, table_name: str, is_third
 
     overrides = dict(ACID_FLAMETABLE_OVERRIDES)
     overrides["name"] = table_name
-    if is_third_person and not stock_text:
+    if is_third_person and not has_stock:
         overrides["flameIgniteSound"] = "weap_flamethrower_start_3p"
         overrides["flameOnLoopSound"] = "weap_flamethrower_fireloop_3p"
         overrides["flameCooldownSound"] = "weap_flamethrower_cooldown_3p"

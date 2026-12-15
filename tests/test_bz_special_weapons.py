@@ -138,6 +138,7 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
             "init",
             "player_connect",
             "player_spawned",
+            "player_revive_settled",
             "round_start",
             "item_purchased",
             "weapon_fired",
@@ -1256,6 +1257,27 @@ class TestBladeBoomerangSpecialWeapon(unittest.TestCase):
 class TestPortalGrenadeSpecialWeapon(unittest.TestCase):
     """Seam 4: Portal Grenade +actionslot 2 binding, cooldown/charges, squad warp & zombie exclusion."""
 
+    def test_portal_returns_with_remaining_charge_at_teammate_and_solo_revive_settle(self) -> None:
+        for solo in (False, True):
+            with self.subTest(solo=solo):
+                _, gsc, player = _setup_special_env()
+                reviver = player if solo else SpecialFakeEntity("Teammate", ent_num=1, is_player=True)
+                self.assertTrue(_wall_buy(gsc, player, "portal_grenade"))
+                player.set_field("bz_portal_charges", 1)
+                player.weapons.remove("bz_portal_grenade")
+                player.action_slots.clear()
+                player.weapon_clips.clear()
+                player.bz_special_hud.set_field("alpha", 0)
+                gsc.call(BZ_HOOKS_MOD, "bz_laststand_event", "revive_completed", reviver, player)
+                if not solo:
+                    self.assertNotIn(2, player.action_slots)
+                    gsc.call(BZ_HOOKS_MOD, "bz_laststand_event", "revived", player, reviver)
+                self.assertIn("bz_portal_grenade", player.weapons)
+                self.assertEqual(player.action_slots[2], ("weapon", "bz_portal_grenade"))
+                self.assertEqual(player.weapon_clips["bz_portal_grenade"], 1)
+                self.assertGreater(player.bz_special_hud.get_field("alpha"), 0)
+                self.assertEqual(player.bz_special_hud.current_text, "PORTAL: 1")
+
     def test_max_ammo_notification_refills_portal_charges_and_refreshes_owner_hud(self) -> None:
         _dvars, gsc, player = _setup_special_env()
         gsc.call(BZ_HOOKS_MOD, "bz_on_player_connect", player)
@@ -1763,6 +1785,7 @@ class TestSpecialWeaponsHudAndWaw17Compliance(unittest.TestCase):
             "bz_special_on_init",
             "bz_special_on_player_connect",
             "bz_special_on_player_spawned",
+            "bz_special_on_player_revive_settled",
             "bz_special_on_round_start",
             "bz_special_on_max_ammo",
             "bz_special_on_item_purchased",

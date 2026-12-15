@@ -6,7 +6,7 @@ Two licensed clients on a real System Link match (Enhanced Mode), both with ``de
    both must show an animating dog (``oracles.hellhound_gait_check``).
 2. Acid / Cryo FX: host shoots while the client watches, then the roles swap. Both screens must
    show the element's own colours and agree (``oracles.elemental_fx_check``).
-3. Shi No Numa: paired Hellhound frames for review (its dark spawn hut is not calibrated for an
+3. Shi No Numa: paired Hellhound and Acid / Cryo frames for review (its dark spawn hut is not calibrated for an
    automatic verdict) plus the same log scan.
 4. The client's log may not miss an xanim, FX, material, model, script, or weapon the host loaded.
 
@@ -36,6 +36,7 @@ SCENARIO = Scenario(
 )
 DEVELOPER = (("developer", "1"),)
 SUMPF_CAMERAS = {"host": (10500, 600, -520, 270, 6), "guest": (10560, 620, -520, 270, 6)}
+SUMPF_TARGET = (10530, 430, -527)  # floor in the dog lane, roughly 180 units from both cameras
 SUMPF_DOG = "spawn_dog_at 10605 430 -527 180 10300 430 -527"
 OBSERVER_OFFSET = (-80, 0, 0)
 SHOOTER_IDLE_WEAPON = "zombie_colt"
@@ -85,17 +86,22 @@ def check_gait(pair, results: dict, failures: list[str]) -> None:
     pair.send("spawn_dog_at -200 -900 1 0")
 
 
-def shoot_and_watch(pair, element: str, shooter: str) -> tuple[dict, dict]:
-    """Per role: baseline before the shot and the peak frame during a few real clicks."""
+def shoot_and_watch(pair, element: str, shooter: str, *, sumpf: bool = False) -> tuple[dict, dict]:
+    """Capture the baseline and the full burst of real clicks on both screens."""
     observer = "guest" if shooter == "host" else "host"
-    stand = visuals.FX_STAND
-    watch = tuple(a + b for a, b in zip(stand, OBSERVER_OFFSET))
-    place(pair, shooter, (*stand, visuals.yaw_to(stand, visuals.FX_TARGET), 0))
-    place(pair, observer, (*watch, visuals.yaw_to(watch, visuals.FX_TARGET), 0))
+    if sumpf:
+        for role in ROLES:
+            spot = SUMPF_CAMERAS[role][:3]
+            place(pair, role, (*spot, visuals.yaw_to(spot, SUMPF_TARGET), 20))
+    else:
+        stand = visuals.FX_STAND
+        watch = tuple(a + b for a, b in zip(stand, OBSERVER_OFFSET))
+        place(pair, shooter, (*stand, visuals.yaw_to(stand, visuals.FX_TARGET), 0))
+        place(pair, observer, (*watch, visuals.yaw_to(watch, visuals.FX_TARGET), 0))
     arrange(pair, name_of(pair, shooter), f"give_weapon {visuals.ELEMENTS[element]}")
     arrange(pair, name_of(pair, observer), f"give_weapon {SHOOTER_IDLE_WEAPON}")
     time.sleep(2.5)
-    label = f"{element}_{shooter}_shoots"
+    label = ("sumpf_review_" if sumpf else "") + f"{element}_{shooter}_shoots"
     baseline = {role: image(pair, role, f"{label}_baseline") for role in ROLES}
     frames: dict = {role: [] for role in ROLES}
     since = pair.cursors()["host"]
@@ -106,13 +112,19 @@ def shoot_and_watch(pair, element: str, shooter: str) -> tuple[dict, dict]:
                 frames[role].append(image(pair, role, f"{label}_{shot}_{i}"))
     pair.wait_host(since, "BZ_EVENT", visuals.ELEMENT_EVENT[element], timeout=5, player=name_of(pair, shooter))
     time.sleep(visuals.FX_CLEAR_S)
-    return baseline, {role: visuals.peak_fx_frame(element, baseline[role], frames[role]) for role in ROLES}
+    return baseline, frames
 
 
-def check_fx(pair, results: dict, failures: list[str]) -> None:
+def check_fx(pair, results: dict, failures: list[str], *, sumpf: bool = False) -> None:
     for shooter in ROLES:
         for element in visuals.ELEMENTS:
-            baseline, best = shoot_and_watch(pair, element, shooter)
+            baseline, frames = shoot_and_watch(pair, element, shooter, sumpf=sumpf)
+            if sumpf:
+                # Preserve both complete bursts. The Factory crop and thresholds are lane-specific.
+                results[f"sumpf_review_{element}_{shooter}_shoots"] = {role: len(frames[role]) for role in ROLES}
+                continue
+            best = {role: visuals.peak_fx_frame(element, baseline[role], frames[role]) for role in ROLES}
+
             check = visuals.grade_fx(element, (baseline["host"], best["host"]), (baseline["guest"], best["guest"]))
             results[f"fx_{element}_{shooter}_shoots"] = check.as_dict()
             if not check.ok:
@@ -156,6 +168,8 @@ def run(pair) -> None:
                 time.sleep(45)  # its intro fade starts late and variably; black frames are possible here
                 for role in ROLES:
                     film(pair, role, "sumpf_gait_review", SUMPF_DOG)
+                pair.send("freeze_ai 1")
+                check_fx(pair, results, failures, sumpf=True)
                 check_logs(pair, SUMPF, results, failures)
         else:
             results["sumpf"] = "skipped: no enhanced/nazi_zombie_sumpf setup path in WAW_COOP_CONFIG"

@@ -50,6 +50,8 @@ class TestFullRound(unittest.TestCase):
             elif tick == 12000:
                 if fault == "reset":
                     guest.tail.reset()
+                if fault == "reload":
+                    guest.tail.feed("------ Server Initialization ------\n")
                 tail.feed((line.format(0) + line.format(1)) * 29)
             elif tick == 18000:
                 tail.feed(line.format(0) + "BZ_EVENT|ROUND_START|round=13\n" + line.format(1))
@@ -81,6 +83,6 @@ class TestFullRound(unittest.TestCase):
                 self.play(side)
 
     def test_absent_or_rotated_log_and_runaway_clock_never_pass(self):
-        for fault in ("reset", "no_log", "overdue"):
+        for fault in ("reset", "reload", "no_log", "overdue"):
             with self.subTest(fault=fault), self.assertRaises(ScenarioFailure):
                 self.play(fault)

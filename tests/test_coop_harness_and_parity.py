@@ -167,6 +167,27 @@ class LobbyOracleTests(unittest.TestCase):
 
 
 class PairedSessionTests(unittest.TestCase):
+    def test_melee_bleed_out_uses_a_real_prep_phase_before_autoclear(self):
+        from unittest.mock import Mock, call, patch
+        from tests.scenarios import coop_melee_slot_revive as melee
+
+        dvars = dict(melee.GAUNTLET_DVARS)
+        self.assertEqual(dvars["gauntlet_test_cycle_order"].split(",")[:2], [melee.NACHT, melee.FACTORY])
+        self.assertEqual(dvars["gauntlet_test_stage_span"], "2")
+        self.assertNotIn("gauntlet_test_target_round", dvars)
+        pair = Mock()
+        first, second = {"host": 10}, {"host": 100}
+        with (patch.object(melee, "start_map", side_effect=[first, second]) as start,
+              patch.object(melee, "wait_parity") as parity):
+            self.assertIs(melee.start_bleed_out_stage(pair), second)
+        self.assertEqual(start.call_args_list, [call(pair, melee.NACHT), call(pair, melee.FACTORY)])
+        self.assertEqual(parity.call_args_list, [call(pair, 10), call(pair, 100)])
+        pair.handoff.assert_called_once_with(first, melee.FACTORY, "NEXT STAGE: C1 S2 - Der Riese (Starting R3)")
+        pair.wait_host.assert_called_with(100, "GAUNTLET_EVENT", "PREP_PHASE_START", stage=2, map=melee.FACTORY)
+        self.assertFalse(melee.back_in_play(dict(playing="0", alive="1", downed="0")))
+        self.assertTrue(melee.back_in_play(dict(playing="1", alive="1", downed="0")))
+
+
     def test_bounty_at_handoff_requires_one_payment_each_or_unpaid_expiry(self):
         from waw_harness.coop import assert_bounty_settled
         from waw_harness.scenarios import ScenarioFailure

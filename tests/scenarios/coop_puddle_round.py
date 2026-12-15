@@ -38,7 +38,7 @@ def _pressure(pair, report: dict) -> None:
     time.sleep(2.5)
 
     cursors = pair.cursors()
-    generations = {r: e.tail.generation for r, e in pair.endpoints.items()}
+    epochs = {r: (e.tail.generation, e.tail.epoch) for r, e in pair.endpoints.items()}
     tail = pair.host.tail
     start_ms = game_ms(pair)
     next_photo = 0
@@ -47,8 +47,8 @@ def _pressure(pair, report: dict) -> None:
         # mouse hold on the guest's single request channel.
         now = pair.cursors()
         for role, endpoint in pair.endpoints.items():
-            if endpoint.tail.generation != generations[role] or endpoint.tail.fatal:
-                raise ScenarioFailure(f"{role} console reset or reported a fatal error")
+            if (endpoint.tail.generation, endpoint.tail.epoch) != epochs[role] or endpoint.tail.fatal:
+                raise ScenarioFailure(f"{role} console reset, map reload or fatal error")
         begin = tail.first_since(cursors["host"], "BZ_EVENT", "ROUND_START", round=str(acid.ROUND))
         if tail.first_since(cursors["host"], "BZ_EVENT", "ROUND_START", round=str(acid.ROUND + 1)):
             break

@@ -1881,6 +1881,25 @@ class TestBzBuildPatchersAndMenus(unittest.TestCase):
         self.assertIn("VERTICAL_ALIGN_BOTTOM", build_item)
         self.assertTrue(build_item.endswith(", COLOR_TEXT, 1 )"))
 
+    def test_acid_flametables_share_first_person_stream_budget_and_keep_view_sounds(self) -> None:
+        for third, segments, alpha, sound in ((False, "60", "0.35", "loop"), (True, "120", "0.85", "loop_3p")):
+            stock = (f"FLAMETABLEFILE\\flameVar_streamFuelNumSegments\\{segments}"
+                     f"\\flameVar_smokeMaxAlpha\\{alpha}"
+                     r"\flameVar_dripsLife\0.85\flameVar_fireFriction\5.5"
+                     f"\\flameOnLoopSound\\{sound}")
+            text = self.bm.build_acid_flametable_text(stock, "acid", is_third_person=third)
+            tokens = text.split("\\")[1:]
+            fields = dict(zip(tokens[::2], tokens[1::2]))
+            self.assertEqual(fields["flameVar_streamFuelNumSegments"], "60")
+            self.assertEqual(fields["flameVar_smokeMaxAlpha"], "0.35")
+            self.assertEqual(fields["flameVar_dripsLife"], "0.7")
+            self.assertEqual(fields["flameVar_fireFriction"], "4.7713")
+            self.assertEqual(fields["flameOnLoopSound"], sound)
+
+        for missing in (None, "invalid"):
+            text = self.bm.build_acid_flametable_text(missing, "acid", is_third_person=True)
+            self.assertIn(r"\flameOnLoopSound\weap_flamethrower_fireloop_3p", text)
+
     def test_bz_hooks_cross_file_ref_budget_prevents_max_precache_entries(self) -> None:
         # The engine's real limit is a per-root load stack of 1,024 (MAX_PRECACHE_ENTRIES), audited on every
         # build and in tests/test_precache_stack.py (#426). The 499 _bz_* total below was a stand-in picked

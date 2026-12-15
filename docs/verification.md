@@ -709,9 +709,13 @@ Two pure oracles in `scripts/waw_harness/oracles.py`, with synthetic red/green f
 
 `client_visual_calibration` (nightly, no peer) proves both oracles against real engine frames on the host: a running dog is green and the same dog xmodel gliding without animation is red, from both camera spots; Acid and Cryo classify correctly and swapped or missing views fail. Measured on that lane: running dog 0.13-0.17, bind-pose glide 0.04-0.05, threshold 0.095. The threshold belongs to the lane: cluttered or same-coloured backgrounds raise the bind-pose score, so recalibrate with this scenario before moving the cameras.
 
-`coop_client_visuals` (nightly, needs a peer) runs them on host and client frames of the same match, swaps Acid/Cryo shooter and observer, and pairs both `developer 1` logs. Shi No Numa contributes paired frames for review and the log scan; its dark spawn hut is not calibrated for an automatic gait verdict. Without a peer it reports `BLOCKED`.
+`coop_client_visuals` (nightly, needs a peer) runs them on host and client frames of the same match, swaps Acid/Cryo shooter and observer, and pairs both `developer 1` logs. When the Shi No Numa setup is configured, review the paired `sumpf_gait_review` and `sumpf_review_{acid,cryo}_{host,guest}_shoots` frames manually. Check both shooting directions for matching green Acid and white-blue Cryo. The dark spawn hut has no calibrated gait or colour verdict. Inspect the `sumpf` skip reason if this evidence is absent. Without a peer it reports `BLOCKED`.
 
 `waw_harness/client_log.py` scrapes missing xanim / FX / material / model / script / weapon lines. Stock WaW prints hundreds of benign ones, so only what the **client** misses and the host loaded is graded; zone, menu, and raw-file differences are listed without failing.
+
+### Melee Slot recovery (`#386`)
+
+`coop_melee_slot_revive` checks both players after a teammate revive on Enhanced Der Riese. Each bleed-out case starts a fresh Gauntlet on Nacht and clears two rounds to reach Der Riese's Prep Phase. The opening Stage skips prep even with a test override. Check `down_states` for the released melee lock and `out_at_down=1` for the Blade Boomerang. A claw that misses the flight window fails the case. The test waits for spectator state and a return to play before checking the slot and real melee input after respawn.
 
 ### Native Windows client kit (`scripts/run_coop_peer_win.py`)
 

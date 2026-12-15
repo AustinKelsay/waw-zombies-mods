@@ -4,7 +4,7 @@ Arrange: round 10 (zombie health 1,045, the stock round-10 value that the Base Z
 ``level.zombie_health``), an invulnerable host, every zombie pinned, and one 10,000-health target ``target0``
 60u ahead on the open floor. Act: a real 0.3 s left-click burst of the Acid Sprayer, aimed at the floor 60 degrees down. Each puddle (radius
 128) has a direct splash (radius 84) at its impact, then ticks every 0.25 s for its 6 s life, which is 24 ticks.
-The burst lays one or more puddles (one per shot, and one per 450 ms of stream).
+Fire events and the stream watcher share a 450 ms minimum interval per player.
 
 Assert: every puddle's telemetry (``ELEM_ACID_PUDDLE``) carries ``direct_dmg`` 128 and ``tick_dmg`` 40, the
 formulas for the base Sprayer at 1,045 HP (``bz_calc_acid_direct_damage``, ``bz_calc_acid_tick_damage``), and
@@ -42,7 +42,7 @@ TARGET_HP = 10000  # far above the puddles' total, so the target never dies mid-
 PUDDLE_TICK_INTERVAL_S = 0.25  # bz_elem_new_acid_puddle_think
 PUDDLE_DURATION_S = 6.0  # bz_get_acid_puddle_duration
 TICKS = int(PUDDLE_DURATION_S / PUDDLE_TICK_INTERVAL_S)  # 24
-BURST_S = 0.3  # a short click: the shot's puddle, plus any the stream's 450 ms cooldown admits
+BURST_S = 0.3  # Shorter than the 450 ms puddle interval at normal game speed.
 TICK_WINDOW_MS = 2000  # a window of game time after the burst: eight ticks per puddle
 # Expected at round 10 (zhp 1045), base Sprayer: direct 12.25% = 128, floor 69; tick 3.92% = 40, floor 22.
 EXPECTED_DIRECT = 128
@@ -91,8 +91,8 @@ def run(ctx) -> None:
 
         ctx.tail.poll()
         puddles = [e.fields for e in ctx.tail.events_since(cursor, "BZ_EVENT", "ELEM_ACID_PUDDLE")]
-        # The Sprayer lays a puddle on every shot as well as on the stream's cooldown, so one burst can lay
-        # several; each has its own direct splash and its own 24 ticks.
+        # A short click normally lays one puddle. Count actual requests in case
+        # a delayed release or a later stream contact adds another.
         ctx.require("puddle_laid", len(puddles) >= 1, "no ELEM_ACID_PUDDLE in the burst")
         for event in puddles:
             ctx.require("puddle_base_sprayer", event.get("pap") == "0" and event.get("dpap") == "0", str(event))
