@@ -2,7 +2,7 @@
  "version": 1,
  "about": "Golden corpus of REAL rendered frames from the #289 playerbot takes (Enhanced Nacht). Each frame is stored as cropped OCR bands (see playerbot_ocr.BANDS); the labels were read by eye from the rendered crops and are the ground truth for the OCR gate.",
  "labels": {
-  "prompt": "kar98k:gun = 'Press & hold F or O to buy Kar98k [Cost: 200]'; station:perk = 'Hold F or O to open the Specialty Perk Station'; wall:combined = 'For Weapon [Cost: 200], For Ammo [Cost: 100]' (abstain: never a purchase prompt); other:door = 'Press & hold F or O to Open Door [Cost: 1000]' (abstain); menu = a Station panel covers the prompt band; none = no prompt text.",
+  "prompt": "kar98k:gun = 'Press & hold F or O to buy Kar98k [Cost: 200]'; station:perk = 'Hold F or O to open the Specialty Perk Station'; wall:combined = 'For Weapon [Cost: 200], For Ammo [Cost: 100]' (both prices required, only eligible for kar98k:ammo with confirmed ownership, a fresh equipped low-ammo Kar98k sample and at least 100 points on this frame); other:door = 'Press & hold F or O to Open Door [Cost: 1000]' (abstain); menu = a Station panel covers the prompt band; none = no prompt text.",
   "panel_open": "true when the SPECIALTY PERK STATION header is visible",
   "score / clip / reserve": "null where the HUD is covered by a panel or blurred into the scene"
  },
@@ -1319,6 +1319,19 @@
    "weapon": "Kar98k",
    "clip": 2,
    "reserve": 45
+  },
+  {
+   "id": "take21-wall-cue-4",
+   "source": {
+    "kind": "png",
+    "path": "289-day-d15/take21/playerbot_guided_integration/20261211T162330Z-473308-8f5acc45c6ab/wall-cue-4.png"
+   },
+   "prompt": "wall:combined",
+   "panel_open": false,
+   "score": 1250,
+   "weapon": "Kar98k",
+   "clip": 2,
+   "reserve": 0
   }
  ]
 }

@@ -91,7 +91,7 @@ class WallBuy:
 
 
 def buy_wall(expected, *, next_frame, log, read_prompt, press, back_up, retries=WALL_RETRIES, veto=None,
-             presses=WALL_PRESSES, debit_absent=None):
+             presses=WALL_PRESSES, debit_absent=None, max_frames=POST_STOP_MAX_FRAMES):
     """Stop, certify, then tap Use only on a certified frame whose OCR prompt reads ``expected``.
 
     ``press(frame)`` taps Use, polls the HUD debit, and returns whether the purchase was confirmed. A re-press
@@ -105,7 +105,7 @@ def buy_wall(expected, *, next_frame, log, read_prompt, press, back_up, retries=
     trace = []
     pressed = 0
     for round_number in range(1, retries + 1):
-        frame, label = certify_post_stop_frame(next_frame, log, read_prompt)
+        frame, label = certify_post_stop_frame(next_frame, log, read_prompt, max_frames=max_frames)
         if frame is None:
             trace.append({"round": round_number, "outcome": "no_post_stop_frame"})
             return WallBuy("no_post_stop_frame", trace)
@@ -237,6 +237,7 @@ class DebitSettle:
         self.state = None
         self.settled = None
         self._valid = []
+        self._last_t = since
 
     @property
     def confirmed(self) -> bool:
@@ -251,14 +252,15 @@ class DebitSettle:
 
     def offer(self, t, value) -> bool:
         """Judge one certified read taken at monotonic time ``t``. True when it settles the debit as confirmed."""
-        if self.confirmed or t <= self.since:
+        if self.state is not None or not t > self._last_t:
             return self.confirmed
+        self._last_t = t
         if type(value) is not int:
             self.reads.append({"t": round(t, 3), "score": None, "accepted": False, "why": "unreadable"})
             return False
         if value > self.before:
             why = "above_pre_press"
-        elif value < self.low:
+        elif value < max(0, self.low):
             why = "implausibly_low"
         else:
             why = None
@@ -291,12 +293,37 @@ class DebitSettle:
 
 
 WALL_WEAPON_NAMES = {"kar98k:gun": "Kar98k", "carbine:gun": "M1 Carbine"}
+AMMO_REFILL = "kar98k:ammo"
+REFILL_PRICE = 100
+REBUY_DEBIT = 200
+
+
+def ammo_verdict(settle, prompt, before) -> str | None:
+    """The verdict of a wall debit for ``prompt``: the DebitSettle state, except for the Kar98k refill.
+
+    A refill settled at exactly -100 is ``refill_confirmed``. A refill settled at -200 (the gun's price) is
+    ``weapon_rebought``: the wall sold the weapon again. Anything else keeps the DebitSettle state.
+    """
+    if settle is None:
+        return None
+    if prompt != AMMO_REFILL:
+        return settle.state
+    if type(before) is not int or settle.before != before:
+        return "unsettled"
+    if settle.state in ("confirmed", "wrong_amount") and settle.settled == before - REBUY_DEBIT:
+        return "weapon_rebought"
+    if settle.price != REFILL_PRICE:
+        return "unsettled"
+    if settle.state == "confirmed":
+        return "refill_confirmed" if settle.settled == before - REFILL_PRICE else "unsettled"
+    return settle.state
 
 
 def repress_allowed(settle, frame_score, before) -> bool:
     """A press may be repeated only after the window closed with no debit (``no_debit``) and the certified frame still
     reads the pre-press balance. A count in progress, a wrong amount, an unread score or a confirmed debit never allows it."""
-    return settle is not None and settle.state == "no_debit" and type(frame_score) is int and frame_score == before
+    return (settle is not None and settle.state == "no_debit" and type(frame_score) is int
+            and frame_score == before == settle.before == settle.settled)
 
 
 def weapon_corroboration(prompt, band) -> str:

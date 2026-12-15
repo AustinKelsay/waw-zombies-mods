@@ -20,7 +20,8 @@ from __future__ import annotations
 
 import dataclasses
 
-from .playerbot_shop import FRESH_S, LOW_AMMO, SHOP_PRICES, ShopDecision, ShopPolicy, ShopView
+from .playerbot_shop import (COMBINED_WALL, FRESH_S, LOW_AMMO, SHOP_PRICES, ShopDecision, ShopPolicy, ShopView,
+                             resolve_combined)
 
 # Bounded Kar98k gun presses (spawn and trips together) before the Carbine is considered.
 KAR98K_BUY_TRIES = 3
@@ -39,12 +40,26 @@ def engine_loadout(sample, t: float):
     if not isinstance(sample, dict):
         return None, None, None
     ended = sample.get("ended")
-    if type(ended) not in (int, float) or abs(t - ended) > SAMPLE_FRESH_S:
+    if type(ended) not in (int, float) or not abs(t - ended) <= SAMPLE_FRESH_S:
         return None, None, None
     clip, stock = sample.get("clip"), sample.get("stock")
     clip = clip if type(clip) is int and clip >= 0 else None
     stock = stock if type(stock) is int and stock >= 0 else None
     return ENGINE_GUN_NAMES.get(sample.get("weapon")), clip, stock
+
+
+def refill_view(t, label, balance, sample, *, owned):
+    """A stopped refill check uses the exact frame and one sample of the gun in hand.
+
+    Keep the new ammo count even when it is too high for another purchase.
+    The pending shop needs it to confirm that the previous refill worked.
+    """
+    weapon, clip, stock = engine_loadout(sample, t)
+    prompt = None
+    if label == COMBINED_WALL:
+        prompt = resolve_combined(label, owned=owned, weapon=weapon, engine_clip=clip,
+                                  engine_stock=stock, balance=balance)
+    return ShopView(t, "spawn", balance, prompt, weapon, clip, stock, ammo_full=False if prompt else None)
 
 
 def loadout_view(hud: ShopView, sample, *, guns_owned=()) -> ShopView:

@@ -77,7 +77,7 @@ class _Certificate:
 def default_readers():
     # Named panels are requested for an exact frame only. No extra work on the control tick.
     return {"prompt": ocr.read_prompt, "panel": ocr.station_panel_open, "station_panel": ocr.read_station_panel,
-            "score": ocr.read_score, "repair_balance": ocr.read_repair_balance,
+            "score": ocr.read_score, "repair_balance": ocr.read_repair_balance, "refill": ocr.read_refill,
             "name": ocr.read_weapon, "clip": ocr.read_clip, "reserve": ocr.read_reserve}
 
 

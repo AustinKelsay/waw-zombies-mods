@@ -27,7 +27,7 @@ WALL_OCR_WAIT_S = CERTIFY_WAIT_S
 from waw_harness.playerbot_integration_evidence import purchase_corroborated
 from waw_harness.playerbot_navigation import recovery_reposition, station_approach_cue
 from waw_harness.playerbot_scene import SceneReader, SceneTimeline, analyze_frame
-from waw_harness.playerbot_shop import (FRESH_S, SHOP_PRICES, ShopView, spawn_room_for_prompt,
+from waw_harness.playerbot_shop import (AMMO_REFILL, FRESH_S, SHOP_PRICES, ShopView, spawn_room_for_prompt,
                                         wall_press_may_have_debited)
 from waw_harness import playerbot_survival_mode as survival_mode
 from waw_harness import playerbot_resupply as resupply_mod
@@ -37,7 +37,8 @@ from waw_harness import playerbot_repair_trip as repair_trip
 from waw_harness import playerbot_navigate as navigate
 from waw_harness import playerbot_handoff as handoff_mod
 from waw_harness.playerbot_wallbuy import (BACK_PIECE_S, BACK_PIECES, DEBIT_SETTLE_MAX_S, FORWARD_PIECE_S, TAP_HOLD_S,
-                                           WallHoldScene, await_debit, buy_wall, repress_allowed, weapon_corroboration)
+                                           POST_STOP_MAX_FRAMES, WallHoldScene, ammo_verdict, await_debit, buy_wall,
+                                           repress_allowed, weapon_corroboration)
 from waw_harness.playerbot_approach import (COMBAT, END, OUTLINE, READING_WAIT, SHOP_WAIT, SpawnApproach,
                                             departure_deadline, spawn_transaction)
 from waw_harness.scenarios import Scenario
@@ -303,7 +304,13 @@ def _run(ctx):
         if survival_pilot is not None:
             survival_pilot.set_spawn_balance(balance)
 
-    def shop_step(visible, certified_prompt=handoff_mod.NO_CERTIFICATE):
+    def certified_refill(frame, sample):
+        """Use the stopped frame's prompt and balance, even when the background score is still legible."""
+        label, balance = ocr.wait_for("refill", frame, timeout=FRESH_S, pump=pump_frames) or (None, None)
+        return resupply_mod.refill_view(frame.t_mono, label, balance, vars(sample) if sample else None,
+                                        owned="kar98k:gun" in shop.purchased)
+
+    def shop_step(visible, certified_prompt=handoff_mod.NO_CERTIFICATE, *, refill=None):
         """One rendered-frame shopping decision (#253); journaled, never invented.
 
         Only ``use`` is dispatched, and only when the policy has an exact,
@@ -326,27 +333,25 @@ def _run(ctx):
                     shop_log.append({"at": visible.t_mono, "event": "spawn_balance_unread"})
                 return last_decision
             open_shop(balance, visible.t_mono)
-        labels = handoff_mod.decision_labels(reading.labels, certified=certified_prompt)
         wall = reading.wall
         if wall.recognized and len(shop_wall_cues) < 6:
             shop_wall_cues.append({"at": visible.t_mono, "bounds": wall.bounds,
                                    "fill": round(wall.fill, 3), "aspect": round(wall.aspect, 2)})
             screenshot(visible, f"wall-cue-{len(shop_wall_cues)}.png")
 
-        def view_for(room):
-            return ShopView.from_labels(reading.t_mono, labels or {"clip": None}, room=room)
-
-        room = "spawn" if wall.recognized else None
-        view = view_for(room)
-        # The exact rendered spawn wall prompt is itself the room evidence (#253).
-        if spawn_room_for_prompt(view) != room:
-            room = spawn_room_for_prompt(view)
-            view = view_for(room)
+        if refill is not None:
+            view = refill
+        else:
+            labels = handoff_mod.decision_labels(reading.labels, certified=certified_prompt)
+            view = ShopView.from_labels(reading.t_mono, labels or {"clip": None},
+                                        room="spawn" if wall.recognized else None)
+            if spawn_room_for_prompt(view) != view.room:
+                view = ShopView.from_labels(reading.t_mono, labels, room="spawn")
+            if survival_pilot is not None:
+                view = resupply_mod.loadout_view(view, resupply_mod.latest_sample(combat.track),
+                                                 guns_owned=resupply_mod.confirmed_guns(shop.journal))
+        room = view.room
         if survival_pilot is not None:
-            # HUD-first loadout (#289 blocker 4): owned guns come from confirmed buys, and a field the HUD cannot
-            # read (a dry clip or reserve, the equipped name) is filled from the engine-guided combat sample.
-            view = resupply_mod.loadout_view(view, resupply_mod.latest_sample(combat.track),
-                                             guns_owned=resupply_mod.confirmed_guns(shop.journal))
             # Resupply has priority over a repair trip while the gun is dry (#289): the repair waits.
             gun_state["dry"] = view.depleted
         if certified_prompt is not handoff_mod.NO_CERTIFICATE:
@@ -354,7 +359,7 @@ def _run(ctx):
             shop.decision(view, "read", "certified_prompt", prompt=certified_prompt, frame_t=visible.t_mono)
         decision = shop.decide(view, time.monotonic())
         last_decision = decision
-        if survival_pilot is not None and room is None:
+        if survival_pilot is not None and room is None and shop.can_resupply(view.weapon):
             # Away from the spawn wall a low or dry gun asks for a trip: the Kar98k, its refill or the Carbine (#289).
             request = survival_mode.resupply_request(
                 survival_pilot, view, time.monotonic(),
@@ -395,12 +400,33 @@ def _run(ctx):
                 # The purchase is judged against the balance certified on the frame read just before the press, not the
                 # decision read, which can be seconds older (#289 take 16: decided at 500, pressed at 510, settled at 310).
                 debit_state = {}
+                refilling = view.prompt == AMMO_REFILL
+
+                def purchase_frame():
+                    if refilling:
+                        # The last combat tick predates the walk. Sample between dispatches, never during Use.
+                        debit_state["sample"] = sample_game(ctx, clock=time.monotonic)
+                    return wall_scene.frame(player.frame)
+
+                def purchase_prompt(frame):
+                    if not refilling:
+                        return ocr.wait_for("prompt", frame, timeout=WALL_OCR_WAIT_S, pump=pump_frames)
+                    offer = certified_refill(frame, debit_state["sample"])
+                    debit_state["offer"] = offer
+                    if offer.clip == 0 and offer.reserve:
+                        return None  # The shop would reload before buying.
+                    if 0 <= time.monotonic() - offer.t <= FRESH_S:
+                        return offer.prompt
+                    return None
+
+                def purchase_score(frame):
+                    return debit_state["offer"].balance if refilling else certified_score(frame)
 
                 def press(certified):
-                    pre = certified_score(certified)
+                    pre = purchase_score(certified)
                     before_press = pre if pre is not None else view.balance
                     since = time.monotonic()
-                    shop.press_started(since, balance=before_press)
+                    shop.press_started(since, balance=before_press, refill=debit_state.get("offer"))
                     # One tap: Use is held TAP_HOLD_S and released (a Station prompt or an open panel ends
                     # it at once, #289 take 10), then the rendered debit settles on frames captured after the press
                     # (#289 take 16: the count takes about 2.2 s; the debit is judged by DebitSettle, not one read).
@@ -417,6 +443,8 @@ def _run(ctx):
                     entry["pre_press_balance"] = {"balance": before_press,
                                                   "source": "certified_frame" if pre is not None else "decision"}
                     entry["debit"] = settle.summary()
+                    if refilling:
+                        entry["ammo_verdict"] = ammo_verdict(settle, view.prompt, before_press)
                     entry["debit_reads"] = list(wall_scene.reads)
                     if confirmed:
                         screenshot(wall_scene.confirmed, f"wall-bought-{wall_transactions}.png")
@@ -495,22 +523,20 @@ def _run(ctx):
                 ocr.set_phase("wall_buy")
                 ocr.set_fast_score(True)
                 try:
-                    outcome = buy_wall(view.prompt, next_frame=lambda: wall_scene.frame(player.frame), log=ctx.input.log,
-                                       read_prompt=lambda frame: ocr.wait_for("prompt", frame, timeout=WALL_OCR_WAIT_S, pump=pump_frames),
-                                       press=press, back_up=back_up, veto=veto_on,
+                    outcome = buy_wall(view.prompt, next_frame=purchase_frame, log=ctx.input.log,
+                                       read_prompt=purchase_prompt, press=press, back_up=back_up, veto=veto_on,
+                                       max_frames=1 if refilling else POST_STOP_MAX_FRAMES,
                                        debit_absent=lambda frame: repress_allowed(debit_state.get("settle"),
-                                                                                  certified_score(frame),
+                                                                                  purchase_score(frame),
                                                                                   debit_state.get("before")))
                 finally:
                     ocr.set_fast_score(False)
                     ocr.set_phase("shop")
                 entry["outcome"] = outcome.outcome
                 entry["certification"] = outcome.trace
-                if outcome.outcome != "pressed":
-                    # A tap that was made and not confirmed leaves its debit unsettled until a later balance reads it.
-                    shop.abandon(view, outcome.outcome, in_doubt=any(e.get("pressed") for e in outcome.trace),
-                                 debit=debit_state["settle"].summary() if "settle" in debit_state else None)
-                    entry.update(abandoned=True, reason=outcome.outcome)
+                result = shop.wall_result(view, outcome, debit_state.get("settle"))
+                if result is not None:
+                    entry.update(abandoned=True, reason=result.reason)
                 # The panel check runs after every wall transaction, whatever it resolved as.
                 entry["panel_after"] = close_open_panel()
             else:
@@ -667,21 +693,30 @@ def _run(ctx):
         """
         player.set_phase("navigation")
         plan = handoff_mod.WallHandoff(time.monotonic())
-        threat_next = [0.0]
+        refill_trip = (reason == "resupply" and wall_name == "kar98k_wall" and shop is not None
+                       and "kar98k:gun" in shop.purchased)
+        threat_next = 0.0
+        wall_sample = refill = None
 
         def threat():
-            if time.monotonic() < threat_next[0]:
+            nonlocal threat_next, wall_sample
+            if time.monotonic() < threat_next:
                 return False
-            threat_next[0] = time.monotonic() + APPROACH_THREAT_CHECK_S
-            distance, _ = survival_mode.nearest_aim(sample_game(ctx, clock=time.monotonic))
+            threat_next = time.monotonic() + APPROACH_THREAT_CHECK_S
+            wall_sample = sample_game(ctx, clock=time.monotonic)
+            distance, _ = survival_mode.nearest_aim(wall_sample)
             return distance is not None and distance <= navigate.THREAT_UNITS
 
         def read_certified(frame):
+            nonlocal refill
+            if refill_trip:
+                refill = certified_refill(frame, wall_sample)
+                return refill.prompt
             return ocr.wait_for("prompt", frame, timeout=WALL_OCR_WAIT_S, pump=pump_frames)
 
         def shop_on(frame, label):
             record_scene(frame, "handoff")
-            return shop_step(frame, certified_prompt=label)
+            return shop_step(frame, certified_prompt=label, refill=refill)
 
         def sweep(piece):
             if piece == "forward":
