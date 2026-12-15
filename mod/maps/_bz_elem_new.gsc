@@ -827,17 +827,23 @@ bz_elem_new_get_acid_range()
 	return Int( bz_elem_new_get_flamethrower_reach() * 0.87 );
 }
 
+// Fire events and the held-trigger watcher share one clock. A late
+// MOD_BURNED contact can still deal damage, but cannot plant a spectator puddle.
 bz_elem_new_maybe_spawn_acid_stream_puddle( player, weapon_name, impact_pos, hit_ent, cooldown_ms )
 {
-	if ( !bz_elements_enabled() || !IsDefined( player ) )
+	if ( !bz_elements_enabled() || !IsDefined( player ) || !IsAlive( player ) ||
+		IsDefined( player.revivetrigger ) || ( IsDefined( player.is_in_laststand ) && player.is_in_laststand ) ||
+		( IsDefined( player.in_last_stand ) && player.in_last_stand ) ||
+		( IsDefined( player.sessionstate ) && player.sessionstate != "playing" ) ||
+		( IsDefined( player.is_zombie ) && player.is_zombie ) )
 	{
 		return undefined;
 	}
 	now = GetTime();
-	cd = cooldown_ms;
-	if ( !IsDefined( cd ) || Int( cd ) <= 0 )
+	cd = 450;
+	if ( IsDefined( cooldown_ms ) && cooldown_ms > cd )
 	{
-		cd = 450;
+		cd = cooldown_ms;
 	}
 	if ( IsDefined( player.bz_acid_last_puddle_ms ) && ( now - Int( player.bz_acid_last_puddle_ms ) ) < cd )
 	{
@@ -1011,19 +1017,20 @@ bz_elem_new_take_cryo_fx( kind )
 	if ( !IsDefined( window ) )
 	{
 		window = SpawnStruct();
+		window.times = [];
+		window.next_slot = 0;
 		level.bz_cryo_fx_windows[kind] = window;
 	}
+	// Reuse the oldest of four timestamps. A fixed reset would allow
+	// three late bursts followed immediately by four more.
 	now = GetTime();
-	if ( !IsDefined( window.start_ms ) || now - window.start_ms >= 450 )
-	{
-		window.start_ms = now;
-		window.bursts = 0;
-	}
-	if ( window.bursts >= 4 )
+	slot = window.next_slot;
+	if ( IsDefined( window.times[slot] ) && now - window.times[slot] < 450 )
 	{
 		return false;
 	}
-	window.bursts++;
+	window.times[slot] = now;
+	window.next_slot = ( slot + 1 ) % 4;
 	return true;
 }
 
@@ -1628,12 +1635,6 @@ bz_elem_new_watch_acid_stream()
 		{
 			continue;
 		}
-		if ( IsDefined( self.revivetrigger ) || ( IsDefined( self.is_in_laststand ) && self.is_in_laststand ) ||
-			( IsDefined( self.sessionstate ) && self.sessionstate != "playing" ) ||
-			( IsDefined( self.is_zombie ) && self.is_zombie ) )
-		{
-			continue;
-		}
 		cur_weap = bz_normalize_id( self GetCurrentWeapon() );
 		if ( bz_strip_pap_suffix( cur_weap ) != "bz_acid_sprayer" )
 		{
@@ -1647,7 +1648,7 @@ bz_elem_new_watch_acid_stream()
 		{
 			continue;
 		}
-		bz_elem_new_maybe_spawn_acid_stream_puddle( self, cur_weap, undefined, undefined, 450 );
+		bz_elem_new_maybe_spawn_acid_stream_puddle( self, cur_weap );
 	}
 }
 
@@ -1708,7 +1709,7 @@ bz_elem_new_on_weapon_fired( player, weapon_name )
 	}
 	if ( base_weap == "bz_acid_sprayer" )
 	{
-		bz_elem_new_maybe_spawn_acid_stream_puddle( player, weap, undefined, undefined, 450 );
+		bz_elem_new_maybe_spawn_acid_stream_puddle( player, weap );
 		return;
 	}
 	if ( base_weap == "bz_cryo_cannon" )
@@ -1949,7 +1950,7 @@ bz_elem_new_on_actor_damage( zombie, ctx )
 
 		if ( IsDefined( zombie.origin ) )
 		{
-			bz_elem_new_maybe_spawn_acid_stream_puddle( attacker, "bz_acid_sprayer", zombie.origin, zombie, 500 );
+			bz_elem_new_maybe_spawn_acid_stream_puddle( attacker, ctx.weapon, zombie.origin, zombie, 500 );
 		}
 	}
 

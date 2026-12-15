@@ -1958,7 +1958,8 @@ bz_special_run_boomerang_flight( player, blade, start_pos, apex, dmg, max_pierce
 	prev_pos = start_pos;
 	for ( s = 1; s <= steps; s++ )
 	{
-		if ( !IsDefined( blade ) || ( IsDefined( blade.bz_special_deleted ) && blade.bz_special_deleted ) )
+		if ( !IsDefined( blade ) || ( IsDefined( blade.bz_special_deleted ) && blade.bz_special_deleted ) ||
+			bz_special_player_is_spectating( player ) )
 		{
 			break;
 		}
@@ -2022,7 +2023,8 @@ bz_special_run_boomerang_flight( player, blade, start_pos, apex, dmg, max_pierce
 	last_catch_pos = start_pos;
 	for ( s = 1; s <= steps; s++ )
 	{
-		if ( !IsDefined( blade ) || ( IsDefined( blade.bz_special_deleted ) && blade.bz_special_deleted ) )
+		if ( !IsDefined( blade ) || ( IsDefined( blade.bz_special_deleted ) && blade.bz_special_deleted ) ||
+			bz_special_player_is_spectating( player ) )
 		{
 			break;
 		}
@@ -2181,15 +2183,17 @@ bz_special_snap_to_floor( origin, ignore_ent )
 	return origin;
 }
 
+// spawnSpectator deletes the revive trigger but can leave IsAlive true.
+bz_special_player_is_spectating( player )
+{
+	return !IsDefined( player ) ||
+		( IsDefined( player.sessionstate ) && player.sessionstate != "playing" ) ||
+		( IsDefined( player.is_zombie ) && player.is_zombie );
+}
+
 bz_special_player_is_downed( player )
 {
-	if ( !IsDefined( player ) )
-	{
-		return true;
-	}
-	// spawnSpectator deletes the revive trigger but leaves IsAlive true.
-	if ( ( IsDefined( player.sessionstate ) && player.sessionstate != "playing" ) ||
-		( IsDefined( player.is_zombie ) && player.is_zombie ) )
+	if ( bz_special_player_is_spectating( player ) )
 	{
 		return true;
 	}
@@ -2379,7 +2383,7 @@ bz_special_resolve_spawn_destination( player, slot_index )
 
 bz_special_sync_portal_actionslot( player )
 {
-	if ( !bz_elements_enabled() || !IsDefined( player ) )
+	if ( !bz_elements_enabled() || !IsDefined( player ) || !IsAlive( player ) || bz_special_player_is_downed( player ) )
 	{
 		return false;
 	}
@@ -2869,6 +2873,7 @@ bz_special_update_hud( player )
 		hud.color = ( 0.72, 0.90, 1.0 );
 		hud.alpha = 0.9;
 		player.bz_special_hud = hud;
+		player.bz_special_hud_text = undefined;
 		bz_special_track_hud_elem( hud );
 	}
 
@@ -3192,44 +3197,38 @@ bz_special_watch_war_club_melee()
 	self endon( "disconnect" );
 	level endon( "end_game" );
 
+	// Sample every tick, including through Last Stand. A button held across
+	// a down or a catch must come up before it can start a new swing.
+	held = false;
 	for ( ;; )
 	{
 		bz_special_sync_war_club_melee_lock( self );
-		bz_special_track_player_air( self );
-		if ( bz_elements_enabled() &&
-			IsDefined( self ) &&
-			IsAlive( self ) &&
-			!bz_special_player_is_downed( self ) &&
-			( !IsDefined( self.bz_station_open ) || !self.bz_station_open ) &&
-			maps\_bz_state::bz_state_get_melee_slot( self ) == "war_club" &&
-			self MeleeButtonPressed() )
+		alive = IsAlive( self );
+		pressed = !alive || self MeleeButtonPressed();
+		if ( !alive || bz_special_player_is_downed( self ) )
 		{
-			bz_special_trigger_war_club_swing( self, true );
-			while ( IsDefined( self ) && IsAlive( self ) && self MeleeButtonPressed() )
+			// Spectator flight is not a jump into a landing smash.
+			self.bz_air_start_ms = -1;
+			self.bz_landed_ms = -1;
+		}
+		else
+		{
+			bz_special_track_player_air( self );
+			if ( pressed && !held && bz_elements_enabled() &&
+				( !IsDefined( self.bz_station_open ) || !self.bz_station_open ) )
 			{
-				// A down can happen before the button comes up.
-				bz_special_sync_war_club_melee_lock( self );
-				bz_special_track_player_air( self );
-				wait( 0.05 );
+				slot = maps\_bz_state::bz_state_get_melee_slot( self );
+				if ( slot == "war_club" )
+				{
+					bz_special_trigger_war_club_swing( self, true );
+				}
+				else if ( slot == "boomerang" )
+				{
+					bz_special_trigger_boomerang_throw( self );
+				}
 			}
 		}
-		else if ( bz_elements_enabled() &&
-			IsDefined( self ) &&
-			IsAlive( self ) &&
-			!bz_special_player_is_downed( self ) &&
-			( !IsDefined( self.bz_station_open ) || !self.bz_station_open ) &&
-			bz_special_owns_boomerang( self ) &&
-			self MeleeButtonPressed() )
-		{
-			// In flight the press is the stock knife's; one press throws at most one blade.
-			bz_special_trigger_boomerang_throw( self );
-			while ( IsDefined( self ) && IsAlive( self ) && self MeleeButtonPressed() )
-			{
-				bz_special_sync_war_club_melee_lock( self );
-				bz_special_track_player_air( self );
-				wait( 0.05 );
-			}
-		}
+		held = pressed;
 		wait( 0.05 );
 	}
 }
@@ -3312,12 +3311,7 @@ bz_special_on_player_spawned( player )
 			player.bz_initial_spawn_angles = player.angles;
 		}
 	}
-	maps\_bz_state::bz_state_ensure_init( player );
-	bz_special_sync_melee_slot_perk( player );
-	bz_special_sync_portal_actionslot( player );
-	bz_special_ensure_boomerang_recovered( player, true );
-	bz_special_ensure_player_watchers( player );
-	bz_special_update_hud( player );
+	bz_special_on_player_connect( player );
 }
 
 // Stock has restored the weapons. Keep the current charges and any blade still in flight.
@@ -3438,6 +3432,10 @@ bz_special_on_weapon_fired( player, weapon_name )
 	}
 	if ( weap == "bz_portal_grenade" )
 	{
+		if ( bz_special_player_is_downed( player ) )
+		{
+			return;
+		}
 		portal = bz_special_try_activate_portal( player );
 		if ( !IsDefined( portal ) )
 		{

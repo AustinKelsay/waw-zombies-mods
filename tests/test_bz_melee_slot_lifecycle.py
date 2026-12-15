@@ -172,6 +172,36 @@ class TestGuestMeleeSlotThroughDeathLikeEvents(GuestMeleeSlotCase):
                     self.assert_ready(self.guest, slot, f"{map_name}_{slot}_respawned")
                     self.melee_press(self.guest, slot)
 
+    def test_roster_distinguishes_a_live_spectator_from_a_return_to_play(self) -> None:
+        def roster():
+            return self.gsc.call("maps/_bzt_agent", "bzt_agent_probe_player", self.guest)
+
+        self.down(self.guest)
+        self.assertIn("downed=1;playing=1;spectator=0", roster())
+        self.bleed_out(self.guest)
+        self.assertIn("alive=1;downed=0;playing=0;spectator=1", roster())
+        self.guest.set_field("sessionstate", "playing")  # Before stock clears is_zombie.
+        self.assertIn("playing=0;spectator=0", roster())
+        self.respawn(self.guest)
+        self.assertIn("alive=1;downed=0;playing=1;spectator=0", roster())
+
+    def test_fresh_connection_reusing_the_guest_index_does_not_inherit_equipment(self) -> None:
+        self.buy(self.guest, "boomerang")
+        self.assertTrue(_wall_buy(self.gsc, self.guest, "portal_grenade"))
+        self.gsc.call(BZ_SPECIAL_MOD, "bz_special_fire_blade_boomerang", self.guest, "bz_blade_boomerang")
+        self.gsc.call(BZ_SPECIAL_MOD, "bz_special_destroy_player_entities", self.guest)
+        self.gsc.call(BZ_SPECIAL_MOD, "bz_special_destroy_player_hud", self.guest)
+        replacement = SpecialFakeEntity("Replacement", ent_num=1, is_player=True)
+        self.gsc.players[1] = replacement
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_player_connect", replacement)
+        self.respawn(replacement)
+        self.assertEqual(self.slot(replacement), "knife")
+        self.assertNotIn("bz_portal_grenade", replacement.weapons)
+        self.assertIs(replacement.action_slots, UNDEFINED)
+        self.assertEqual(self.hud(replacement), "")
+        self.assertEqual(sum(t[0] is replacement and t[1] == "bz_special_watch_war_club_melee"
+                             for t in self.gsc._threads), 1)
+
     def test_either_spectator_flag_blocks_the_lock_until_play_resumes(self) -> None:
         self.buy(self.guest, "war_club")
         for state, zombie, allowed in (("spectator", False, True), ("playing", True, True),
@@ -200,6 +230,67 @@ class TestGuestMeleeSlotThroughDeathLikeEvents(GuestMeleeSlotCase):
                     self.gsc.call_on(player, BZ_SPECIAL_MOD, "bz_special_watch_war_club_melee")
                 self.assertIs(player.get_field("allow_melee"), True)
 
+    def test_spectator_air_time_and_held_input_do_not_trigger_a_respawn_smash(self) -> None:
+        p = self.guest
+        self.buy(p, "war_club")
+        p.on_ground = False
+        p.set_field("sessionstate", "spectator")
+
+        def tick(receiver, name, args):
+            if name != "wait":
+                return
+            self.gsc.sim_time_ms += 50
+            if self.gsc.sim_time_ms == 11000:
+                p.on_ground = True
+                p.set_field("sessionstate", "playing")
+            if self.gsc.sim_time_ms == 11100:
+                raise StopIteration
+
+        def held(runtime, receiver, method, args, line):
+            return (True, True) if method == "meleebuttonpressed" else (False, None)
+
+        self.gsc.registries = (BuiltinRegistry(methods=held), *self.gsc.registries)
+        self.gsc.async_driver = tick
+        with self.assertRaises(StopIteration):
+            self.gsc.call_on(p, BZ_SPECIAL_MOD, "bz_special_watch_war_club_melee")
+        self.assertNotIn("bz_war_club", p.weapons)
+        self.assertEqual(self.gsc.call(BZ_SPECIAL_MOD, "bz_special_war_club_landing_mode", p), "none")
+        self.assert_ready(p, "war_club", "respawned")
+
+    def test_portal_rebinds_after_respawn_even_if_stock_deleted_the_hud(self) -> None:
+        p = self.guest
+        self.buy(p, "war_club")
+        self.assertTrue(_wall_buy(self.gsc, p, "portal_grenade"))
+        self.down(p)
+        self.bleed_out(p)
+        p.weapons.discard("bz_portal_grenade")
+        p.action_slots.clear()
+        p.weapon_clips.clear()
+        p.set_field("bz_special_hud", UNDEFINED)
+        self.assertFalse(self.gsc.call(BZ_SPECIAL_MOD, "bz_special_sync_portal_actionslot", p))
+        self.assertNotIn(2, p.action_slots)
+        self.respawn(p)
+        self.assertEqual(p.action_slots[2], ("weapon", "bz_portal_grenade"))
+        self.assertEqual(p.weapon_clips["bz_portal_grenade"], 2)
+        self.assertEqual(self.hud(p), "MELEE: WAR CLUB | PORTAL: 2")
+
+    def test_boomerang_return_while_spectating_cannot_catch_or_relock(self) -> None:
+        p = self.guest
+        self.buy(p, "boomerang")
+        throw = self.gsc.call(BZ_SPECIAL_MOD, "bz_special_fire_blade_boomerang", p, "bz_blade_boomerang")
+        self.down(p)
+        self.assertTrue(any("PLAYER_DOWNED|" in e and "boomerang_out=1" in e for e in self.gsc.emitted_events))
+        self.bleed_out(p)
+        result = self.gsc.call(BZ_SPECIAL_MOD, "bz_special_run_boomerang_flight", p,
+                               throw.blade, throw.start_pos, throw.apex, throw.damage, throw.max_pierce)
+        self.assertFalse(result.caught)
+        self.assertFalse(throw.blade.move_calls, "never home in on a spectator camera")
+        self.assertTrue(result.deleted)
+        self.assertFalse(p.bz_boomerang_in_flight)
+        self.assertTrue(p.get_field("allow_melee"))
+        self.respawn(p)
+        self.assert_ready(p, "boomerang", "returned")
+
     def test_boomerang_in_flight_at_the_down_comes_back_after_a_revive_and_after_a_respawn(self) -> None:
         self.buy(self.guest, "boomerang")
         for ending in ("revive", "respawn"):
@@ -210,6 +301,9 @@ class TestGuestMeleeSlotThroughDeathLikeEvents(GuestMeleeSlotCase):
                 self.down(self.guest)
                 if ending == "revive":
                     self.teammate_revive(self.guest, self.host)
+                    self.assertTrue(self.guest.bz_boomerang_in_flight)
+                    self.assertEqual(self.hud(self.guest), BOOMERANG_OUT)
+                    self.assertTrue(self.guest.get_field("allow_melee"))
                     # The flight thread died with the down: the 2.5 s failsafe hands the blade back.
                     self.gsc.sim_time_ms += 2600
                     self.tick(self.guest)

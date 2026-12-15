@@ -2985,6 +2985,8 @@ bzt_agent_probe_player( p )
 		";pose_t_ms=" + GetTime() + ";view_pitch_cdeg=" + Int( view[0] * 100 ) + ";view_yaw_cdeg=" + Int( view[1] * 100 ) +
 		";health=" + p.health + ";maxhealth=" + p.maxhealth + ";score=" + bzt_agent_int_field( p.score ) +
 		";alive=" + bzt_agent_bool( IsAlive( p ) ) + ";downed=" + bzt_agent_bool( downed ) +
+		";playing=" + bzt_agent_bool( IsDefined( p.sessionstate ) && p.sessionstate == "playing" && !( IsDefined( p.is_zombie ) && p.is_zombie ) ) +
+		";spectator=" + bzt_agent_bool( IsDefined( p.sessionstate ) && p.sessionstate == "spectator" ) +
 		";revivetrigger=" + bzt_agent_bool( IsDefined( p.revivetrigger ) ) +
 		";ghost=" + bzt_agent_bool( IsDefined( p.bz_assassin_ghosting ) && p.bz_assassin_ghosting );
 }

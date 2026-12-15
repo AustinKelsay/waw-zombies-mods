@@ -42,10 +42,25 @@ Check the game footage and both console logs for what actually appeared.
 In the current preview, puddles within 48 units of a floor flash share
 that flash for 600 ms across players. Skipping a flash leaves the original
 position and timer alone. The timer survives recycling of the first puddle.
-The stream watcher can place a puddle after 450 ms without a fire event.
-The engine can send fire events sooner, so the ratio depends on the
-encounter. The persistent glow, lifetime and damage of each puddle stay
-independent.
+
+Each player has one puddle timer. The first fire event or held-trigger
+check can place a puddle immediately. Both then wait at least 450 ms
+from the last puddle, even across taps and weapon switches. A stream
+hit can place one under a zombie after 500 ms on that same timer.
+Early requests leave the timer alone. Each accepted puddle gets its own
+glow, initial splash and damage ticks. Contact damage runs separately.
+
+The two Acid stream tables use the same visual settings, including 60
+fuel segments and 0.35 maximum smoke opacity. They keep separate sounds
+for the shooter and teammates. Matching tables cannot rule out an asset
+mismatch or a full effects pool on one client.
+
+Cryo allows four shatter bursts, four splash freeze effects and four
+shimmers in any 450 ms, shared across the squad. A shatter can include
+both a shockwave and spray. Where spray doubles as the shatter, it plays
+once. Direct freeze tags and the arcs between targets have no such limit.
+Freeze and shatter events count gameplay outcomes even if a burst was
+skipped.
 
 ## Checking the solo baseline
 
@@ -92,6 +107,8 @@ watches. The wave stays active. Both consoles must keep logging without
 a reset, and neither may report an FX limit during warmup or round 12.
 The host must record at least 60 puddles in round 12, all from the guest.
 At least half must show eight active puddles. No count may exceed eight.
+At the fastest cadence, eight puddles take 3.15 game seconds from the
+first and 60 take 26.55 seconds. Refills and input delays can add time.
 Check `puddle_round` in either player's evidence for the exact totals and
 separate warning counts. Both clients also save frames during the wave.
 
