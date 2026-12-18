@@ -1,6 +1,6 @@
-# Playtest Guide: v0.23.0 (Living World III)
+# Playtest Guide: v0.24.0 (Back on Your Feet)
 
-Start on Nacht to try the new Station controls, then check the sounds and moving parts on all four maps. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
+Bring a friend to check melee recovery and compare Acid and Cryo effects on both screens. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
 
 ## Before you start
 
@@ -10,9 +10,13 @@ Start on Nacht to try the new Station controls, then check the sounds and moving
 
 ## What to try
 
-### Station and equipment visuals
+### Co-op recovery and effects in v0.24.0
 
-New in v0.23.0
+- As the guest, buy a melee weapon and Portal Grenades. Use one throw, go down and have your partner revive you. Check the melee icon, swing once and try the remaining throw. You should keep your weapon and unused throws.
+- Repeat with a Boomerang in flight. This time, bleed out and spectate. On returning to play, check that you can throw and catch the blade again and the HUD shows the right weapon.
+- On Der Riese or Shi No Numa, fire two Acid Sprayers at the same patch. Check that both players see the glow after firing stops. Freeze a crowd with Cryo and look for a visible freeze on each zombie. Extra flashes are limited when many effects overlap. Save both logs if either view loses effects.
+
+### Station and equipment visuals
 
 - For a quick Solo check, open Mission Select, then Nazi Zombies and choose **ENHANCED: NACHT**. The Perk Station is free to reach in the first room, just left of the barred window. The Enhanced Mode shortcut on the Solo menu starts Der Riese.
 - On Nacht, buy a perk and close the menu. Watch the tap turn and the green stream reach the grate. On maps where you drink from a bottle, the pour waits for the drink to finish. A refused purchase should leave the tap shut.
