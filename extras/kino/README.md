@@ -4,11 +4,11 @@ The optional launcher adds A-Grand’s Kino der Toten to the four original maps 
 
 ## Play solo
 
-Open **WaW Zombies**. If WaW asks for an online profile, choose **Cancel**, then **No** to play offline. Choose **Solo → Enhanced Mode → Kino der Toten** for a single map, or choose a Gauntlet mode for a longer run.
+On Windows, follow the setup steps below, then open **Play WaW Zombies (Solo).cmd**. On Linux, open **WaW Zombies**. If WaW asks for an online profile, choose **Cancel**, then **No** to play offline. Choose **Solo → Enhanced Mode → Kino der Toten** for a single map, or choose a Gauntlet mode for a longer run.
 
-Kino starts with the mode you picked. The launcher handles the UGX vote automatically. On Wayland, a dedicated fullscreen Xwayland window stays open across map changes and shows the destination and Stage. WaW reloads in the background because the two sets of scripts and sounds conflict. An original map can still ask you to click to start the mission. WaW waits for input in its pregame screen before gameplay scripts take over. The launcher leaves this and the online profile choice to you. On Linux it restores your named offline profile between launches if WaW temporarily switches to `$$$`.
+Kino starts with the mode you picked. The launcher handles the UGX vote automatically. On Wayland, a dedicated fullscreen Xwayland window stays open across map changes and shows the destination and Stage. WaW reloads in the background because the two sets of scripts and sounds conflict. An original map can still ask you to click to start the mission. On Linux it restores your named offline profile between launches if WaW temporarily switches to `$$$`.
 
-Hold Use (F) at the counter for perks and classes. Look by the stairs for Squad and Pack-a-Punch. Roguelite replaces the perk shop with three machines drawn from the lobby, lower hall, dressing room, backstage and alley. Turn on power at the stage to use them. Return to a powered stock machine for Tier II once you own its perk. The teleporter takes you to UGX’s Pack-a-Punch in the projection room. Use the lobby Station for elemental weapons and Double Pack-a-Punch. Kino uses UGX weapons. When the next map lacks a gun, the mod selects a counterpart in the same weapon family.
+Hold Use (F) at the counter for perks and classes. Look by the stairs for Squad and Pack-a-Punch. Roguelite replaces the perk shop with three machines drawn from the lobby, lower hall, dressing room, backstage and alley. Turn on power at the stage to use them. Return to a powered stock machine for Tier II once you own its perk. The teleporter takes you to UGX’s Pack-a-Punch in the projection room. Use the lobby Station for elemental weapons and Double Pack-a-Punch. Kino uses UGX weapons. If the next map lacks your gun, you get a substitute until your gun is available again. Buy melee weapons on the original maps and bring them to Kino in the Gauntlet.
 
 At 2560×1440, use your desktop screenshot tool. WaW’s built-in `screenshotJPEG` command (F12 on the test profile) can exceed the engine’s memory limit and end the game.
 
@@ -16,7 +16,7 @@ At 2560×1440, use your desktop screenshot tool. WaW’s built-in `screenshotJPE
 
 1. Install English Steam World at War 1.7 and start it once. Exit the game. Each player needs their own copy and the same playtest build.
 2. Install A-Grand’s **kinodertoten_updated** (UGX 1.0.4) separately. Paste `%LOCALAPPDATA%\Activision\CoDWaW\mods\kinodertoten_updated` into Explorer. You should see `kinodertoten.ff` directly inside that folder.
-3. Extract **all** of the Windows kit to a writable folder. Keep the files together. The kit includes its own Python. If it lacks a `waw_gauntlet` folder, install the matching 0.25.0 release under `mods` first. The 0.24.0 add-on and earlier playtest builds are incompatible.
+3. Extract **all** of the Windows kit to a writable folder. Keep the files together. The **Windows Friend Kit** includes the mod, launcher and Python. If you downloaded the smaller helper instead, install the matching 0.25.0 release under `mods` first. The 0.24.0 add-on and earlier playtest builds are incompatible.
 4. Double-click **Setup Kino.cmd**. It finds Steam libraries, checks both builds and links the files. If Steam detection fails, drag `CoDWaW.exe` onto Setup and onto the launcher you use to play. If an older build blocks setup, move the old `waw_gauntlet` folder outside `mods` with WaW closed and rerun Setup with the release kit.
 5. Double-click **Play WaW Zombies (Solo).cmd** for the main menu, or use Host and Join below. If prompted to create an online profile, choose **Cancel**, then **No**. Repeat after a restart.
 

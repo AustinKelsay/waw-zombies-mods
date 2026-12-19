@@ -989,10 +989,6 @@ bz_special_weapon_handoff( player, cur )
 	{
 		player SwitchToWeapon( gun );
 	}
-	player.bz_borrowed_from_weapon = undefined;
-	player.bz_war_club_swinging = false;
-	player.bz_boomerang_throwing = false;
-	player.bz_war_club_landing_pending = false;
 
 	fields = [];
 	fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );
@@ -1000,8 +996,17 @@ bz_special_weapon_handoff( player, cur )
 	fields[2] = bz_log_kv( "current", cur );
 	fields[3] = bz_log_kv( "primary", gun );
 	bz_log_emit( "SPECIAL_BORROWED_HANDOFF", bz_log_join( fields ) );
-	player notify( "bz_borrowed_weapon_handoff" );
+	bz_special_end_loan( player );
 	return gun;
+}
+
+bz_special_end_loan( player )
+{
+	player.bz_borrowed_from_weapon = undefined;
+	player.bz_war_club_swinging = false;
+	player.bz_boomerang_throwing = false;
+	player.bz_war_club_landing_pending = false;
+	player notify( "bz_borrowed_weapon_handoff" );
 }
 
 // Brawler tier (0, 1, 2) and the damage it gives a melee hit (ADR-0011).

@@ -7,6 +7,7 @@ main()
 		return;
 	}
 	level.kino_adapter = true;
+	kino_register_laststand();
 	kino_prepare_entities();
 	maps\_gauntlet_bootstrap::pre_zombiemode_init();
 	maps\_bz_hooks::bz_pre_init();
@@ -126,4 +127,223 @@ kino_end()
 	{
 		maps\_gauntlet_mode::on_end_game();
 	}
+}
+
+kino_register_laststand()
+{
+	level.kino_hit_damage = ::kino_hit_damage;
+	maps\_bz_hooks::bz_register_hook( "player_downed", ::kino_clean_snapshot, "elements" );
+	maps\_bz_hooks::bz_register_hook( "player_downed", ::kino_watch_trigger, "core" );
+	maps\_bz_hooks::bz_register_hook( "player_revived", ::kino_revived, "core" );
+}
+
+kino_hit_damage( player, ctx, damage )
+{
+	if ( IsDefined( player.revivetrigger ) || ctx.weapon == "30cal_bipod_stand" ||
+		( IsDefined( level.ugxm_arab_grenade_attacker ) && ctx.attacker == level.ugxm_arab_grenade_attacker ) )
+	{
+		return 0;
+	}
+	if ( IsDefined( level.ugxm_powerup_settings ) && IsDefined( level.ugxm_powerup_settings["powerup_zombies_extra_damage"] ) &&
+		level.ugxm_powerup_settings["powerup_zombies_extra_damage"] &&
+		( kino_carries_drop( ctx.inflictor ) || kino_carries_drop( ctx.attacker ) ) )
+	{
+		damage *= 1.75;
+	}
+	if ( IsDefined( ctx.attacker ) && IsDefined( ctx.attacker.damage_mult ) )
+	{
+		damage *= ctx.attacker.damage_mult;
+	}
+	return damage;
+}
+
+kino_carries_drop( actor )
+{
+	return IsDefined( actor ) && IsDefined( actor.drop_powerup ) && actor.drop_powerup != "none";
+}
+
+// UGX has already taken the guns and equipped its pistol by player_downed.
+// Repair only the saved inventory. Never take the pistol or cancel a blade
+// already in flight. UGX selects the first primary when lastActiveWeapon is none.
+kino_clean_snapshot( player )
+{
+	if ( !IsDefined( player.weaponInventory ) )
+	{
+		return;
+	}
+	guns = [];
+	restore = "none";
+	for ( i = 0; i < player.weaponInventory.size; i++ )
+	{
+		gun = player.weaponInventory[i];
+		if ( gun == "bz_war_club" || gun == "bz_blade_boomerang" )
+		{
+			continue;
+		}
+		guns[guns.size] = gun;
+		if ( IsDefined( player.bz_borrowed_from_weapon ) && gun == player.bz_borrowed_from_weapon )
+		{
+			restore = gun;
+		}
+	}
+	if ( player.lastActiveWeapon == "bz_war_club" || player.lastActiveWeapon == "bz_blade_boomerang" )
+	{
+		player.lastActiveWeapon = restore;
+	}
+	else if ( guns.size == player.weaponInventory.size )
+	{
+		return;
+	}
+	player.weaponInventory = guns;
+	player ShowViewModel();
+	maps\_bz_special_weapons::bz_special_end_loan( player );
+}
+
+kino_revived( player, reviver )
+{
+	player thread kino_after_revive( reviver );
+}
+
+kino_after_revive( reviver )
+{
+	self endon( "disconnect" );
+	self endon( "player_downed" );
+	self endon( "spawned_player" );
+	self endon( "zombified" );
+	level endon( "end_game" );
+
+	// UGX notifies before reviveplayer, trigger removal and weapon giveback.
+	// The perk watcher already grants Quick Revive II protection on that notify.
+	wait( 0.05 );
+	if ( !IsAlive( self ) || maps\_bz_special_weapons::bz_special_player_is_downed( self ) )
+	{
+		return;
+	}
+	hp = maps\_bz_hooks::bz_recompute_player_max_health( self );
+	self.health = hp;
+	self.maxhealth = hp;
+	maps\_bz_hooks::bz_laststand_event( "revived", self, reviver );
+}
+
+// UGX keeps its timer local and assumes the trigger survives every wait.
+// Its trigger loop is the sole UGX listener for zombified. Retire that loop
+// before its first poll. Keep UGX's trigger, eligibility, bleed-out and success.
+kino_watch_trigger( player )
+{
+	if ( !IsDefined( player.revivetrigger ) )
+	{
+		return;
+	}
+	player notify( "zombified" );
+	level thread kino_poll_revive( player, player.revivetrigger );
+}
+
+kino_revive_seconds( helper, helmet )
+{
+	seconds = maps\_bz_hooks::bz_get_revive_time( helper, 3.0 );
+	if ( helmet )
+	{
+		if ( helper HasPerk( "specialty_quickrevive" ) && seconds > 1.0 )
+		{
+			return 1.0;
+		}
+		if ( seconds > 1.5 )
+		{
+			return 1.5;
+		}
+	}
+	return seconds;
+}
+
+kino_poll_revive( player, trigger )
+{
+	// Allow an active hold to release its HUD and controls on game end.
+	while ( !level.bz_end_game_notified && IsDefined( player ) && IsDefined( trigger ) && player.revivetrigger == trigger )
+	{
+		trigger SetHintString( "" );
+		players = GetPlayers();
+		for ( i = 0; i < players.size; i++ )
+		{
+			helper = players[i];
+			if ( helper == player || IsDefined( helper.reviveProgressBar ) ||
+				!helper maps\_laststand::can_revive( player ) )
+			{
+				continue;
+			}
+			trigger SetHintString( &"GAME_BUTTON_TO_REVIVE_PLAYER" );
+			if ( helper UseButtonPressed() )
+			{
+				if ( kino_hold_revive( player, trigger, helper ) )
+				{
+					player maps\_laststand::revive_force_revive( helper );
+					return;
+				}
+				break;
+			}
+		}
+		wait( 0.05 );
+	}
+	if ( !IsDefined( player ) && IsDefined( trigger ) )
+	{
+		trigger Delete();
+	}
+}
+
+// Run on level so a disconnect on either side still releases the other.
+// Stage Clear can remove the trigger during any frame of the hold.
+kino_hold_revive( player, trigger, helper )
+{
+	gun = maps\_bz_special_weapons::bz_special_weapon_handoff( helper, helper GetCurrentWeapon() );
+	seconds = kino_revive_seconds( helper, helper maps\ugxm_rewards::HasEffect( "MEDICHELM_EFFECT" ) );
+	trigger.beingRevived = 1;
+	trigger SetHintString( "" );
+	helper GiveWeapon( "syrette" );
+	helper SetWeaponAmmoStock( "syrette", 1 );
+	helper SwitchToWeapon( "syrette" );
+	helper DisableWeaponCycling();
+	helper DisableOffhandWeapons();
+	player StartRevive( helper );
+	if ( IsDefined( player.revive_hud ) )
+	{
+		player.revive_hud SetText( &"GAME_PLAYER_IS_REVIVING_YOU", helper );
+		player maps\_laststand::revive_hud_show_n_fade( seconds );
+	}
+	bar = helper maps\_hud_util::createPrimaryProgressBar();
+	helper.reviveProgressBar = bar;
+	bar maps\_hud_util::updateBar( 0.01, 1.0 / seconds );
+	finish = GetTime() + Int( seconds * 1000 + 0.5 );
+	success = false;
+	while ( !level.bz_end_game_notified && IsDefined( player ) && IsDefined( trigger ) && IsDefined( helper ) &&
+		!IsDefined( helper.revivetrigger ) &&
+		player.revivetrigger == trigger && helper maps\_laststand::is_reviving( player ) )
+	{
+		if ( GetTime() >= finish )
+		{
+			success = true;
+			break;
+		}
+		wait( 0.05 );
+	}
+	if ( IsDefined( bar ) )
+	{
+		bar maps\_hud_util::destroyElem();
+	}
+	if ( IsDefined( helper ) )
+	{
+		helper.reviveProgressBar = undefined;
+		if ( !success && IsDefined( player ) && IsDefined( trigger ) && player.revivetrigger == trigger )
+		{
+			player StopRevive( helper );
+		}
+		if ( !IsDefined( gun ) || gun == "none" || !helper HasWeapon( gun ) )
+		{
+			gun = "none";
+		}
+		helper maps\_laststand::revive_give_back_weapons( gun );
+	}
+	if ( IsDefined( trigger ) )
+	{
+		trigger.beingRevived = 0;
+	}
+	return success;
 }

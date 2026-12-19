@@ -25,8 +25,8 @@ KINO_HASHES = {
     "ugxm_guns.iwd": "5a7199de9f25e8bd8b1710423dfc9e2b4d7ea1663227da89bab8da2d9a84436a",
 }
 RELEASE_HASHES = {
-    "mod.ff": "578879beafa67ee7ce76fbf40c462a1c94ce07c5e8337c5a12d1ac683652f564",
-    "waw_gauntlet.iwd": "c2bd42b48efa6135521ff069ab34b68ff64cab07c3bc3e543c43969b567646e8"
+    "mod.ff": "9dfd420397929dc0c6d5ab2cc64ca77124583da47934afcf25dacfc9cf1f86d7",
+    "waw_gauntlet.iwd": "c4d9662d3882c6caeb6b1fc2d794cf31c0f568cae13977c8b9e47ff06585e771"
 }
 
 

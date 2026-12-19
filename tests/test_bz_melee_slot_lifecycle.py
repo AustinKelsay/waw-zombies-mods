@@ -24,7 +24,7 @@ import unittest
 
 from tests.test_bz_special_weapons import BZ_SPECIAL_MOD, BZ_STATE_MOD, _setup_special_env, _wall_buy
 from tests.test_bz_hooks_and_build import BZ_HOOKS_MOD
-from tests.gsc_runtime import UNDEFINED
+from tests.gsc_runtime import GscArray, UNDEFINED
 from tests.waw_sim import BuiltinRegistry
 from tests.waw_sim.domains.special_weapons import SpecialFakeEntity
 
@@ -39,8 +39,10 @@ WALL_ITEM = {"war_club": "war_club", "boomerang": "blade_boomerang", "bowie": "e
 
 
 class GuestMeleeSlotCase(unittest.TestCase):
+    map_name = "nazi_zombie_factory"
+
     def setUp(self) -> None:
-        self.dvars, self.gsc, self.host = _setup_special_env(map_name="nazi_zombie_factory")
+        self.dvars, self.gsc, self.host = _setup_special_env(map_name=self.map_name)
         self.guest = SpecialFakeEntity("PlayerTwo", ent_num=1, is_player=True)
         self.guest.set_field("score", 50000)
         self.guest.set_pos(120.0, 0.0, 0.0)
@@ -339,6 +341,241 @@ class TestGuestMeleeSlotThroughDeathLikeEvents(GuestMeleeSlotCase):
         self.respawn(self.guest)
         self.assert_ready(self.host, "war_club", "host_untouched")
         self.assert_ready(self.guest, "boomerang", "guest_respawned")
+
+
+KINO = "maps/createfx/kinodertoten_fx"
+
+
+class TestKinoLastStand(GuestMeleeSlotCase):
+    """UGX signals a down after TakeAllWeapons and a revive before the giveback."""
+
+    map_name = "kinodertoten"
+
+    def setUp(self):
+        super().setUp()
+        self.gsc.level.set_field("kino_adapter", True)
+        self.gsc.call(KINO, "kino_register_laststand")
+
+    def down(self, p):
+        p.set_field("weaponInventory", GscArray(sorted(p.weapons)))
+        p.set_field("lastActiveWeapon", p.current_weapon)
+        p.weapons.clear()
+        p.give_weapon("m9", make_current=True)
+        p.set_field("health", 1)
+        p.set_field("revivetrigger", SpecialFakeEntity("trigger", 90, False))
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_player_downed", p)
+        self.tick(p)
+
+    def revive(self, p, helper):
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_player_revived", p, helper)
+        self.assertTrue(any(t[0] is p and t[1] == "kino_after_revive" for t in self.gsc._threads))
+        p.clear_perks()
+        p.set_field("revivetrigger", UNDEFINED)
+        p.weapons.clear()
+        for gun in p.weaponInventory.to_list():
+            p.give_weapon(gun, make_current=gun == p.lastActiveWeapon)
+        self.gsc.call_on(p, KINO, "kino_after_revive", helper)
+        self.assertEqual(p.health, 100)
+
+    def test_down_during_viewmodel_loan_never_restores_the_loan_as_a_gun(self):
+        for p, helper, slot, item in ((self.host, self.guest, "war_club", "bz_war_club"),
+                                      (self.guest, self.host, "boomerang", "bz_blade_boomerang")):
+            self.buy(p, slot)
+            p.give_weapon("ak47", make_current=True)
+            p.set_field("bz_borrowed_from_weapon", "ak47")
+            p.give_weapon(item, make_current=True)
+            self.down(p)
+            self.assertNotIn(item, p.weaponInventory.to_list())
+            self.assertEqual(p.lastActiveWeapon, "ak47")
+            self.assertTrue(p.get_field("allow_melee"))
+            self.revive(p, helper)
+            self.assert_ready(p, slot, "UGX giveback")
+            self.melee_press(p, slot)
+
+    def test_bowie_and_pending_mule_strip_wait_for_giveback(self):
+        p = self.guest
+        self.buy(p, "bowie")
+        p.give_weapon("ak47", make_current=True)
+        p.give_weapon("m9")
+        p.set_field("bz_primary_weapon_order", GscArray(["zombie_colt", "ak47", "m9"]))
+        self.down(p)
+        self.assertIsNot(p.bz_pending_mule_strip_order, UNDEFINED)
+        self.revive(p, self.host)
+        self.assertNotIn("m9", p.weapons)
+        self.assert_ready(p, "bowie", "UGX revive")
+
+    def test_flight_and_bleedout_do_not_need_stock_events(self):
+        p = self.guest
+        self.buy(p, "boomerang")
+        for ending in ("revive", "bleedout"):
+            self.gsc.call(BZ_SPECIAL_MOD, "bz_special_fire_blade_boomerang", p, "bz_blade_boomerang")
+            self.down(p)
+            if ending == "revive":
+                self.revive(p, self.host)
+                self.assertEqual(self.hud(p), BOOMERANG_OUT)
+                self.gsc.sim_time_ms += 2600
+                self.tick(p)
+            else:
+                self.bleed_out(p)
+                self.assertTrue(p.get_field("allow_melee"))
+                self.respawn(p, "kinodertoten")
+            self.assert_ready(p, "boomerang", ending)
+            self.melee_press(p, "boomerang")
+
+    def test_each_slot_survives_ugx_bleedout_for_either_player(self):
+        for p in (self.host, self.guest):
+            for slot in ("war_club", "boomerang", "bowie"):
+                with self.subTest(player=p.name, slot=slot):
+                    self.buy(p, slot)
+                    self.down(p)
+                    self.bleed_out(p)
+                    self.assertIsNot(p.get_field("allow_melee"), False)
+                    self.respawn(p, self.map_name)
+                    self.assert_ready(p, slot, "round respawn")
+                    self.melee_press(p, slot)
+
+    def hit(self, p, mod="MOD_MELEE", damage=150, weapon="none"):
+        return self.gsc.call_on(p, BZ_HOOKS_MOD, "bz_player_damage_override", self.host, self.host,
+                                damage, 0, mod, weapon, GscArray([0, 0, 0]), GscArray([1, 0, 0]), "none", 0, 0)
+
+    def test_ugx_ignored_and_multiplied_hits_use_the_actual_lethal_threshold(self):
+        p = self.guest
+        self.gsc.call(BZ_STATE_MOD, "bz_try_buy_apex", p, "second_chance")
+        self.assertEqual(self.hit(p, weapon="30cal_bipod_stand"), 150)
+        self.host.set_field("damage_mult", 2)
+        self.assertEqual(self.hit(p, damage=49), 49)
+        self.assertTrue(p.bz_second_chance_ready)
+        self.assertEqual(self.hit(p, damage=50), 0)
+        self.assertFalse(p.bz_second_chance_ready)
+
+    def test_second_chance_precedes_down_and_does_not_spend_insurance(self):
+        p = self.guest
+        self.buy(p, "war_club")
+        self.gsc.call(BZ_STATE_MOD, "bz_try_buy_apex", p, "second_chance")
+        p.set_field("gauntlet_insured", True)
+        self.assertEqual(self.hit(p, "MOD_GRENADE_SPLASH"), 150)  # UGX caps this at 75.
+        self.assertTrue(p.bz_second_chance_ready)
+        self.assertEqual(self.hit(p), 0)
+        self.assertFalse(p.bz_second_chance_ready)
+        self.assertTrue(p.gauntlet_insured)
+        self.melee_press(p, "war_club")
+        self.down(p)
+        self.assertFalse(p.gauntlet_insured)
+        self.assertTrue(self.gsc.call(BZ_STATE_MOD, "bz_state_has_apex", p, "second_chance"))
+        self.revive(p, self.host)
+        self.assertFalse(p.bz_second_chance_ready)
+        self.assert_ready(p, "war_club", "insured")
+        self.gsc.call("maps/_bz_perks", "bz_perks_on_round_start", 2)
+        self.assertTrue(p.bz_second_chance_ready)
+        self.down(p)
+        self.assertFalse(self.gsc.call(BZ_STATE_MOD, "bz_state_has_apex", p, "second_chance"))
+
+    def test_kino_revive_time_keeps_the_faster_of_ugx_and_our_boosts(self):
+        p = self.host
+
+        def duration(helmet=False):
+            return self.gsc.call(KINO, "kino_revive_seconds", p, helmet)
+
+        self.assertEqual(duration(), 3)
+        self.assertEqual(duration(True), 1.5)
+        self.dvars.set("bz_classes_enabled", "1")
+        p.set_field("bz_class", "medic")
+        self.assertEqual(duration(), 1.5)
+        p.give_perk("specialty_quickrevive")
+        self.assertEqual(duration(), 0.05)
+        p.set_field("bz_class", "")
+        self.assertEqual(duration(True), 1)
+        self.assertEqual(duration(), 1.5)
+        self.gsc.call(BZ_STATE_MOD, "bz_try_buy_perk", p, "quick_revive")
+        self.gsc.call(BZ_STATE_MOD, "bz_try_buy_perk_t2", p, "quick_revive")
+        self.assertAlmostEqual(duration(), 0.9)
+        self.assertAlmostEqual(duration(True), 0.9)
+
+    def test_native_solo_quick_revive_has_one_save(self):
+        self.gsc.players.remove(self.host)
+        p = self.guest
+        p.give_perk("specialty_quickrevive")
+        self.assertEqual(self.hit(p), 0)
+        self.gsc.sim_time_ms += 3000
+        self.assertEqual(self.hit(p), 150)
+        self.assertFalse(p.has_perk("specialty_quickrevive"))
+
+    def test_helper_hands_back_club_before_syrette_and_releases_controls_on_cancel(self):
+        p, helper = self.guest, self.host
+        self.buy(helper, "war_club")
+        self.gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", helper, True)
+        self.down(p)
+        self.assertIn((p, "zombified"), self.gsc.notifies)
+        self.assertTrue(any(t[1] == "kino_poll_revive" for t in self.gsc._threads))
+        self.assertIn("bz_war_club", helper.weapons)
+        trigger = p.revivetrigger
+        calls = []
+
+        def methods(runtime, receiver, method, args, line):
+            name = method.split("::")[-1]
+            calls.append(name)
+            if name == "haseffect":
+                return True, False
+            if name == "createprimaryprogressbar":
+                return True, SpecialFakeEntity("bar", 91, False)
+            if name == "is_reviving":
+                return True, True
+            if name == "revive_give_back_weapons":
+                self.assertEqual(args, ["thompson"])
+                helper.weapons.discard("syrette")
+                helper.current_weapon = args[0]
+                return True, UNDEFINED
+            if name in ("sethintstring", "disableweaponcycling", "disableoffhandweapons",
+                        "startrevive", "stoprevive", "updatebar", "destroyelem"):
+                return True, UNDEFINED
+            return False, None
+
+        def step(receiver, name, args):
+            if name == "wait":
+                self.gsc.sim_time_ms += 50
+                self.assertEqual(trigger.beingRevived, 1)
+                self.assertNotIn("bz_war_club", helper.weapons)
+                self.assertIn("syrette", helper.weapons)
+                if cancel:
+                    p.set_field("revivetrigger", UNDEFINED)  # Stage clear mid-hold.
+
+        self.gsc.registries = (BuiltinRegistry(methods=methods), *self.gsc.registries)
+        self.gsc.async_driver = step
+        for cancel in (False, True):
+            start = self.gsc.sim_time_ms
+            calls.clear()
+            result = self.gsc.call(KINO, "kino_hold_revive", p, trigger, helper)
+            self.assertEqual(result, not cancel)
+            self.assertEqual(self.gsc.sim_time_ms - start, 50 if cancel else 3000)
+            self.assertEqual(calls.count("destroyelem"), 1)
+            self.assertEqual(calls.count("revive_give_back_weapons"), 1)
+            self.assertIs(helper.reviveProgressBar, UNDEFINED)
+            self.assertNotIn("syrette", helper.weapons)
+            self.assertEqual(trigger.beingRevived, 0)
+
+    def test_quick_revive_ii_watcher_protects_both_players_once(self):
+        for command in ("buy_perk:quick_revive", "buy_t2:quick_revive"):
+            self.assertTrue(self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.host, "bz_station_perks", command))
+        self.down(self.guest)
+        self.gsc.call("maps/_bz_perks", "bz_perks_apply_revive_completed", self.host, self.guest)
+        self.revive(self.guest, self.host)
+        for player in (self.host, self.guest):
+            self.assertEqual(player.bz_invuln_until, 12000)
+        self.assertEqual(sum("PERK_QR2_REVIVE|" in e for e in self.gsc.emitted_events), 1)
+
+    def test_ugx_cannot_award_a_third_solo_save_after_quick_revive_ii(self):
+        self.gsc.players.remove(self.host)
+        p = self.guest
+        self.buy(p, "boomerang")
+        for command in ("buy_perk:quick_revive", "buy_t2:quick_revive"):
+            self.assertTrue(self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", p, "bz_station_perks", command))
+        for left in (1, 0):
+            self.assertEqual(self.hit(p), 0)
+            self.assertEqual(p.bz_extra_solo_revives, left)
+            self.assert_ready(p, "boomerang", "solo")
+            self.gsc.sim_time_ms += 3000
+        self.assertEqual(self.hit(p), 150)
+        self.assertFalse(p.has_perk("specialty_quickrevive"))
 
 
 if __name__ == "__main__":

@@ -411,9 +411,9 @@ table.perks td.t2 { border-left: 1px solid var(--rule); padding-left: 16px; }
 .dv-list span { font-family: var(--din); font-weight: 700; font-size: 15px; letter-spacing: .06em; text-transform: uppercase; color: var(--paper); }
 .dv-list span i { font-style: normal; font-family: var(--sans); font-weight: 400; font-size: 13.5px; letter-spacing: 0; text-transform: none; color: var(--paper-2); margin-left: 8px; }
 /* A part opener with a long page list */
-.dv.tight .dv-num { font-size: 112px; }
+.dv.tight .dv-num { font-size: 88px; }
 .dv.tight .dv-part { margin-top: 26px; }
-.dv.tight .dv-list div { padding: 4px 0 3px; }
+.dv.tight .dv-list div { padding: 3px 0 2px; }
 .dv-cap { position: absolute; right: 48px; bottom: 50px; z-index: 5; text-align: right; color: rgba(233,226,207,.72); text-shadow: 0 1px 6px #000; }
 .dv.r .dv-cap { right: auto; left: 48px; text-align: left; }
 .dv-obj { position: absolute; right: 44px; top: 42px; width: 610px; height: 610px; z-index: 1; }
