@@ -119,3 +119,53 @@ class TestKinoMenus(MenuSession):
         menus.dvars.set("ui_mapname", START_MAPS[2])
         menus.accept_coop_setup()
         self.assertEqual(menus.dvars.get("ui_mapname"), START_MAPS[2])
+
+    def test_package_boundaries(self):
+        import re
+        for mounted, mode, name in product((0, 1), (CLASSIC, *MODES), (*START_MAPS, KINO)):
+            if mode == CLASSIC and name == KINO:
+                continue
+            for lobby in (False, True):
+                with self.subTest(mounted=mounted, mode=mode, name=name, lobby=lobby):
+                    menus = self.session(bz_kino_installed="1", bz_kino_mounted=str(mounted))
+                    if lobby:
+                        menus.open_coop_setup()
+                        menus.select_mode(mode)
+                        if mode == CLASSIC:
+                            menus.dvars.set("ui_mapname", name)
+                        else:
+                            menus.choose_coop_start_map(name)
+                        menus.accept_coop_setup()
+                    elif mode == CLASSIC:
+                        macro = re.search(r"#define LOCAL_MAP_ACTION_NODIFFICULTY[^\n]*\n((?:[^\n]*\\\n)*[^\n]*)",
+                                          menus.texts["levels.menu"])[1]
+                        menus.run(macro.replace("p_mapname", f'"{name}"'))
+                    else:
+                        menus.button("main.menu", MODES[mode])
+                        menus.choose_start_map(name)
+                    switch = bool(mounted) != (name == KINO)
+                    action = "coop" if lobby else "solo"
+                    expected = action if name == KINO else f"{action}:{name}"
+                    self.assertEqual(menus.dvars.get("bz_kino_request"), expected if switch else "")
+                    self.assertEqual(menus.maps, [] if switch or lobby else [name])
+                    self.assert_mode(menus, min(mode, GAUNTLET))
+
+    def test_direct_enhanced_entries_and_reopened_host_lobby(self):
+        from extras.kino import play
+        for name, label in zip((*START_MAPS, KINO), ("NACHT", "VERRUCKT", "SHI NO NUMA", "DER RIESE", "KINO")):
+            menus = self.session(bz_kino_installed="1", bz_kino_mounted="1")
+            menus.button("levels.menu", "ENHANCED: " + label)
+            self.assertEqual(menus.maps, [name] if name == KINO else [])
+            self.assertEqual(menus.dvars.get("bz_kino_request"), "" if name == KINO else "solo:" + name)
+            for mode in ("classic", "enhanced", "gauntlet", "roguelite"):
+                if mode == "classic" and name == KINO:
+                    continue
+                start = play.Start(name, mode, lobby=True)
+                args = play.arguments(start, "resume.cfg")
+                self.assertIn("host", args)
+                self.assertEqual(args[-2:], ["+exec", "resume.cfg"])
+                lobby = self.session(ui_mapname="mak")
+                lobby.console(play.lan_config(start, coordinated=False).replace("\n", ";"))
+                lobby.run("GAUNTLET_COOP_LOBBY_RESTORE_ACTION")
+                self.assertEqual(lobby.dvars.get("ui_mapname"), name)
+                self.assertEqual(lobby.dvars.get("bz_enabled"), str(int(mode != "classic")))

@@ -89,3 +89,28 @@ class KinoSwitch(unittest.TestCase):
         self.assertNotIn('"start_all"', source)
         self.assertLess(source.index('["gamemode_classic"] = undefined'), source.index('"ugxm_vote_host", "start"'))
         self.assertNotIn("setstat", source.lower())
+
+    def test_menu_directions_and_modes(self):
+        for mode in ("classic", "enhanced", "gauntlet", "roguelite"):
+            for name in play.MAPS:
+                for kind in ("solo", "coop"):
+                    if mode == "classic" and name == play.KINO:
+                        continue
+                    request = kind if name == play.KINO else f"{kind}:{name}"
+                    log = "".join(f"      dvar set {key} {value}\n" for key, value in
+                                  play.mode_settings(play.Start("", mode)).items())
+                    log += f"      dvar set bz_kino_request {request}\n"
+                    start = play.follow(log, name != play.KINO)
+                    self.assertEqual(start, play.Start(name, mode, lobby=kind == "coop"))
+                    self.assertIsNone(play.follow(log, name == play.KINO))
+                    args = play.arguments(start, "resume.cfg")
+                    self.assertIn("mods/waw_gauntlet" + ("/kino" if name == play.KINO else ""), args)
+                    self.assertEqual("+map" in args, kind == "solo")
+        for invalid in ("solo:mak", "coop:kinodertoten", "solo:nazi_zombie_factory;quit"):
+            with self.assertRaises(ValueError):
+                play.follow("      dvar set bz_kino_request " + invalid, True)
+
+    def test_display_shutdown_reports_a_cli_error(self):
+        with patch.object(play, "main", side_effect=RuntimeError("Display closed")):
+            with self.assertRaisesRegex(SystemExit, "Could not start or continue WaW: Display closed"):
+                play.cli()

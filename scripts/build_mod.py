@@ -4876,6 +4876,23 @@ def patch_levels_menu_bz(source: str) -> str:
             raise ValueError("Could not locate gauntlet_enabled reset in ui/levels.menu")
         text = new_text
 
+    # Route stock Classic choices through the same fixed launch actions as Enhanced.
+    if "bz_classic_map" not in text:
+        launches = [f'execOnDvarStringValue "bz_classic_map" nazi_zombie_{suffix} '
+                    f'"set bz_kino_request solo:nazi_zombie_{suffix}; quit";'
+                    for suffix in ("prototype", "asylum", "sumpf", "factory")]
+        classic = (" \\" + newline + "\t").join([
+            'setdvar bz_classic_map "idle";',
+            'setdvar bz_classic_choice p_mapname;',
+            'execNowOnDvarIntValue bz_kino_mounted 1 "setfromdvar bz_classic_map bz_classic_choice";',
+            *launches,
+            'execOnDvarIntValue bz_kino_mounted 0 "devmap "p_mapname;',
+        ])
+        original = 'exec "devmap "p_mapname;'
+        if original not in text:
+            raise ValueError("Could not locate Classic launch in ui/levels.menu")
+        text = text.replace(original, classic, 1)
+
     # 2. Inject Solo Enhanced Mode buttons for all 4 Stock Maps at slots 6..9 alongside unified ZOMBIE GAUNTLET
     if "BZ_SOLO_START_ACTION" not in text:
         gauntlet_lvl_re = re.compile(
@@ -5185,6 +5202,11 @@ def _copy_mod_sources(stage_dir: Path, profile: str) -> None:
             )
 
 
+def render_key_alphabet(source: bytes) -> bytes:
+    """WaW GSC has byte strings and no ord(). Keep the checked-in script ASCII."""
+    return source.replace(b"__HIGH_BYTES__", bytes(range(127, 256)))
+
+
 def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_TEST) -> Path:
     """Stage mod sources, hooked stock map entry scripts, and per-map _zombiemode wrappers.
 
@@ -5199,6 +5221,8 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
 
     # Copy all tracked mod files (mod.csv, maps/_gauntlet_*.gsc, etc.) for this profile.
     _copy_mod_sources(stage_dir, profile)
+    state = stage_dir / "maps/_gauntlet_state.gsc"
+    state.write_bytes(render_key_alphabet(state.read_bytes()))
     station_audio.stage(stage_dir)
 
     # Both the linker and IWD packager use this staged script.

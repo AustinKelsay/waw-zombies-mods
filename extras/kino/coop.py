@@ -14,7 +14,7 @@ import time
 
 KINO = "kinodertoten"
 MAPS = (KINO, "nazi_zombie_factory", "nazi_zombie_prototype", "nazi_zombie_asylum", "nazi_zombie_sumpf")
-MODES = ("gauntlet", "roguelite", "enhanced")
+MODES = ("gauntlet", "roguelite", "enhanced", "classic")
 
 
 def port(value):
@@ -66,29 +66,86 @@ def decode(raw):
         raise ValueError("Unexpected session fields") from exc
 
 
+class CoordinatorServer(ThreadingHTTPServer):
+    request_queue_size = 8
+    max_clients = 8
+
+    def __init__(self, *args):
+        self.slots = threading.BoundedSemaphore(self.max_clients)
+        super().__init__(*args)
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):
+            try:
+                request.settimeout(0.1)
+                request.sendall(b"HTTP/1.0 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n")
+            finally:
+                self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
+
+
+SOCKET = re.compile(r"Opening IP socket: [^:]+:(\d+)")
+LOBBY_FIELD = re.compile(r"      dvar set (systemlinkpartyandhost|party_iamhost|ui_mapname) (.*)")
+DEPARTURE = re.compile(
+    r"\s*(?:disconnect(?:ed)?\b|CL_Disconnect\b|Returning to (?:the )?main menu\b|"
+    r"Opening menu main\b|Calling Party_StopParty\(\) on lobby|"
+    r"dvar set (?:ui_mainmenu 1|ui_currentMenu main|ui_showOnlineOfflineButton 1)\b)", re.I)
+
+
 class Host:
     def __init__(self, start, game_port, token=None):
         self.token = code(secrets.token_hex(5) if token is None else token)
         self.state = State(start.map, start.mode, game_port, 1, False)
+        self.reset_log()
+
+    def reset_log(self):
+        self.offset = 0
+        self.bound_port = None
+        self.fields = {}
 
     def advance(self, start):
         self.state = State(start.map, start.mode, self.state.game_port, self.state.epoch + 1, False)
+        self.reset_log()
+
+    def observe_file(self, logfile):
+        # Long Runs can produce large logs. Consume complete lines only.
+        with logfile.open("rb") as stream:
+            if stream.seek(0, 2) < self.offset:
+                self.reset_log()
+            stream.seek(self.offset)
+            data = stream.read()
+        complete = data.rfind(b"\n") + 1
+        self.offset += complete
+        self.observe(data[:complete].decode("latin1"))
 
     def observe(self, log):
-        """Publish only the current boot, after the requested socket and lobby are live."""
+        """Track the last socket and lobby values, including departures and re-entry."""
         state = self.state
-        if state.ready:
-            return
-        ports = re.findall(r"^Opening IP socket: [^:\n]+:(\d+)\r?$", log, re.M)
-        if not ports or int(ports[-1]) != state.game_port:
-            return
-        # Creating a party briefly sets the flags, then resets the map
-        # to mak. Only trust the last values after the lobby has settled.
-        fields = dict(re.findall(r"^      dvar set (systemlinkpartyandhost|party_iamhost|ui_mapname) ([^\r\n]*)\r?$",
-                                 log, re.M))
-        if fields == dict(systemlinkpartyandhost="1", party_iamhost="1", ui_mapname=state.map):
-            self.state = replace(state, ready=True)
-            print("Host lobby ready. Wait for every player before starting.", flush=True)
+        for line in log.splitlines():
+            if match := SOCKET.fullmatch(line):
+                self.bound_port = int(match[1])
+                self.fields.clear()
+            elif match := LOBBY_FIELD.fullmatch(line):
+                self.fields[match[1]] = match[2]
+            elif DEPARTURE.match(line):
+                self.fields.clear()
+        ready = (self.bound_port == state.game_port and
+                 self.fields == dict(systemlinkpartyandhost="1", party_iamhost="1", ui_mapname=state.map))
+        if state.ready != ready:
+            self.state = replace(state, ready=ready)
+            if ready:
+                print("Host lobby ready. Wait for every player before starting.", flush=True)
 
     @contextmanager
     def serve(self, bind, coord_port):
@@ -114,7 +171,7 @@ class Host:
                 self.end_headers()
                 self.wfile.write(body)
 
-        with ThreadingHTTPServer((bind, coord_port), Handler) as server:
+        with CoordinatorServer((bind, coord_port), Handler) as server:
             thread = threading.Thread(target=server.serve_forever, args=(0.1,), daemon=True)
             thread.start()
             try:
@@ -138,6 +195,8 @@ class Guest:
         try:
             conn.request("GET", "/state", headers={"Authorization": "Bearer " + self.token})
             response = conn.getresponse()
+            if response.status == 503:
+                raise ConnectionError("Host coordinator busy")
             if response.status != 200:
                 raise ValueError("Host rejected the pairing code or session request")
             state = decode(response.read(513))
@@ -150,7 +209,7 @@ class Guest:
         old = self.state
         if old and state.epoch < old.epoch:
             raise ValueError("Host epoch moved backwards")
-        if old and state.epoch == old.epoch and state not in (old, replace(old, ready=True)):
+        if old and state.epoch == old.epoch and state != replace(old, ready=state.ready):
             raise ValueError("Host changed session without advancing epoch")
         self.last_seen = time.monotonic()
         self.state = state

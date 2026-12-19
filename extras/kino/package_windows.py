@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import io
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -17,7 +18,7 @@ FILES = ("README.md", "play.py", "build.py", "coop.py", "play.cmd", "Setup Kino.
          "Play WaW Zombies (Solo).cmd", "Host Kino Co-op.cmd", "Join Kino Co-op.cmd")
 
 
-def package(runtime, output, release=None):
+def package(runtime, output, release=None, *, allow_dirty=False):
     raw = runtime.read_bytes()
     if hashlib.sha256(raw).hexdigest() != DIGEST:
         raise ValueError("Expected the official Python 3.11.9 embeddable x64 ZIP")
@@ -39,7 +40,12 @@ def package(runtime, output, release=None):
                     data = b"python311.zip\r\n.\r\n..\r\n"
                 kit.writestr("runtime/" + name, data)
             if release:
-                for name, digest in build.RELEASE_HASHES.items():
+                identity = build.release_identity(json.loads((release.parent / "manifest.json").read_bytes()))
+                build.verify_release(release, identity)
+                if identity["build"].endswith("-dirty") and not allow_dirty:
+                    raise ValueError("Dirty release build. Use --allow-dirty for local testing only.")
+                kit.writestr(build.IDENTITY, json.dumps(identity, sort_keys=True))
+                for name, digest in identity["sha256"].items():
                     data = (release / name).read_bytes()
                     if hashlib.sha256(data).hexdigest() != digest:
                         raise ValueError(f"Unsupported build: {release / name}")
@@ -51,7 +57,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--python-zip", required=True, type=Path)
     parser.add_argument("--include-release", type=Path)
+    parser.add_argument("--allow-dirty", action="store_true")
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
-    package(args.python_zip, args.out, args.include_release)
+    package(args.python_zip, args.out, args.include_release, allow_dirty=args.allow_dirty)
     print(args.out)

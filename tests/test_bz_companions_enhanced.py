@@ -51,8 +51,8 @@ LEAKS = {
 _DEFINE = re.compile(r"^[ \t]*#define[ \t]+(\w+)(\([^)\n]*\))?((?:[^\n]*\\\n)*[^\n]*)", re.M)
 _ACTION = re.compile(
     r'setdvar\s+(?P<sd>\w+)\s+"(?P<sv>[^"]*)"'
-    r'|execOnDvarIntValue\s+(?P<iv>\w+)\s+(?P<in>\d+)\s+"(?P<ic>[^"]*)"'
-    r'|execOnDvarStringValue\s+"?(?P<tv>\w+)"?\s+(?P<tn>\w+)\s+"(?P<tc>[^"]*)"'
+    r'|exec(?:Now)?OnDvarIntValue\s+(?P<iv>\w+)\s+(?P<in>\d+)\s+"(?P<ic>[^"]*)"'
+    r'|exec(?:Now)?OnDvarStringValue\s+"?(?P<tv>\w+)"?\s+(?P<tn>\w+)\s+"(?P<tc>[^"]*)"'
     r'|exec\s+"(?P<ec>[^"]*)"'
 )
 
@@ -83,11 +83,14 @@ class Menus:
                 self.dvars.set(words[1], " ".join(words[2:]))
             elif words[0] == "setfromdvar":
                 self.dvars.set(words[1], self.dvars.get(words[2]))
-            elif words[0] == "map":
+            elif words[0] in ("map", "devmap"):
                 self.maps.append(words[1])
 
     def run(self, body: str) -> None:
-        text = re.sub(r"//[^\n]*", "", self.expand(body))
+        body = re.sub(r'BZ_KINO_COOP_REQUEST\( ("\w+") \)', lambda m: next(
+            d[3] for d in _DEFINE.finditer(self.texts["gauntlet_menus.inc"])
+            if d[1] == "BZ_KINO_COOP_REQUEST").replace("selected", m[1]), body)
+        text = re.sub(r"//[^\n]*", "", self.expand(body)).replace('"devmap ""', '"devmap ')
         opened = re.search(r"\bopen (gauntlet_start_map|roguelite_start_map|enhanced_start_map);", text)
         if opened:
             self.opened = opened.group(1)
@@ -138,13 +141,13 @@ class Menus:
         if not menu:
             raise AssertionError("Start Map picker is not open")
         inc = self.texts["gauntlet_menus.inc"]
-        launch = "set bz_kino_request solo; quit" if map_name == "kinodertoten" else f"map {map_name}"
-        match = re.search(rf'GAUNTLET_START_MAP_BUTTON\( \w+, \d+, "[^"]+", setup, "({launch})", (.+) \)', inc)
+        launch = "BZ_LAUNCH_" + map_name.upper()
+        match = re.search(rf'GAUNTLET_START_MAP_BUTTON\( \w+, \d+, "[^"]+", setup, ({launch}), (.+) \)', inc)
         if not match or not self.visible(match[2]):
             raise AssertionError(f"No visible launch button for {map_name}")
         macro = next(m for m in _DEFINE.finditer(inc) if m.group(1) == "GAUNTLET_START_MAP_BUTTON")
         action = re.search(r"action \{(.*?)\}", macro.group(3)).group(1)
-        self.run(action.replace("setup", menu.group(1)).replace("launch", f'"{match.group(1)}"'))
+        self.run(action.replace("setup", menu.group(1)).replace("launch", match.group(1)))
         self.opened = ""
 
     def choose_coop_start_map(self, map_name: str) -> None:
@@ -265,7 +268,7 @@ class TestSoloEntries(MenuSession):
                 body = menus.macros.get(entry)
                 if body is None:  # a macro with arguments
                     body = re.search(rf"#define[ \t]+{entry}\([^\n]*\\\n((?:[^\n]*\\\n)*[^\n]*)", menus.texts["levels.menu"]).group(1)
-                menus.run(body)
+                menus.run(body.replace("p_mapname", '"nazi_zombie_factory"'))
                 self.assert_mode(menus, CLASSIC)
 
 

@@ -946,7 +946,7 @@ roguelite_init_stock_machines()
 		stock.perk_id = perk_id;
 		stock.specialty = trig.script_noteworthy;
 		stock.trigger = trig;
-		stock.powered = false;
+		stock.powered = ( stock.specialty == "specialty_quickrevive" && IsDefined( level.kino_revive_powered ) );
 		level.gauntlet_rl_stock[level.gauntlet_rl_stock.size] = stock;
 		level thread roguelite_watch_stock_power( stock );
 	}

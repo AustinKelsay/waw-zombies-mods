@@ -214,7 +214,7 @@ def validate_ui_contracts(ui_dir: Path = DEFAULT_MOD_UI_DIR) -> list[str]:
             ('setdvar gauntlet_lobby_status ""', "Solo lobby status reset"),
             ('setdvar gauntlet_bz_companions ""', "Companion ledger reset"),
             ('setdvar gauntlet_world_state ""', "Map World State ledger reset"),
-            ("map nazi_zombie_prototype", "Solo launch Nacht der Untoten"),
+            ("BZ_LAUNCH_NAZI_ZOMBIE_PROTOTYPE", "Solo launch Nacht der Untoten"),
             ("GAUNTLET_CLASSIC_MODE_ACTION", "Classic Mode disable macro"),
             ("set gauntlet_enabled 0", "Classic Mode explicit disable"),
             ("GAUNTLET_COOP_SETUP_CHOICES", "Co-op Host Setup 3-mode selector macro"),

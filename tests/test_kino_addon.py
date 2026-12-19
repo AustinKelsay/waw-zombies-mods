@@ -1,5 +1,6 @@
 """Offline coverage for the optional add-on. No WaW installation required."""
 import hashlib
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -7,6 +8,19 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from extras.kino import build, play
+
+
+def write_release(folder, commit="abcdef1"):
+    (folder / "mod.ff").write_bytes(b"release")
+    with ZipFile(folder / "waw_gauntlet.iwd", "w") as package:
+        package.writestr(build.CALLBACK, "main() {}")
+        package.writestr("maps/_bz_version.gsc", f'return "0.25.0"; return "{commit}";')
+    artifacts = {name: {"sha256": hashlib.sha256((folder / name).read_bytes()).hexdigest()}
+                 for name in build.RELEASE_FILES}
+    manifest = dict(profile="release", mod="waw_gauntlet", version="0.25.0-" + commit,
+                    artifacts=artifacts, audits={"status": "pass"})
+    (folder.parent / "manifest.json").write_text(json.dumps(manifest))
+    return manifest
 
 
 class KinoAddon(unittest.TestCase):
@@ -20,18 +34,17 @@ class KinoAddon(unittest.TestCase):
         self.release.mkdir()
         for name in build.KINO_HASHES:
             (self.kino / name).write_text("map dependency " + name)
-        (self.release / "mod.ff").write_bytes(b"release")
-        with ZipFile(self.release / "waw_gauntlet.iwd", "w") as package:
-            package.writestr(build.CALLBACK, "main() {}")
-            package.writestr("maps/_bz_version.gsc", 'return "0.25.0";')
-        for hashes, root in ((build.KINO_HASHES, self.kino), (build.RELEASE_HASHES, self.release)):
-            pins = {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in hashes}
-            self.enterContext(patch.dict(hashes, pins))
+        write_release(self.release)
+        (self.root / "main").mkdir()
+        with ZipFile(self.root / "main/localized_english_iw00.iwd", "w") as archive:
+            archive.writestr(build.FONT, b"stock")
+        pins = {name: hashlib.sha256((self.kino / name).read_bytes()).hexdigest() for name in build.KINO_HASHES}
+        self.enterContext(patch.dict(build.KINO_HASHES, pins))
 
     def test_two_profiles_share_the_release_and_leave_map_in_place(self):
         base = build.install(self.kino, self.release, self.root)
         self.assertEqual(base, self.root / "waw_gauntlet")
-        for name in build.RELEASE_HASHES:
+        for name in build.RELEASE_FILES:
             self.assertTrue((base / name).samefile(self.release / name))
         target = base / "kino"
         for name in build.KINO_HASHES:
@@ -68,7 +81,7 @@ class KinoAddon(unittest.TestCase):
     def test_menu_handoff_starts_nested_profile_and_preserves_offline_player(self):
         mods = self.root / "mods"
         mods.mkdir()
-        base = build.install(self.kino, self.release, mods)
+        base = build.install(self.kino, self.release, mods, self.root)
         active = self.root / "players/profiles/active.txt"
         active.parent.mkdir(parents=True)
         active.write_bytes(b"Player")
@@ -104,8 +117,26 @@ class KinoAddon(unittest.TestCase):
     def test_incomplete_map_never_offers_the_fifth_option(self):
         mods = self.root / "mods"
         mods.mkdir()
-        base = build.install(self.kino, self.release, mods)
+        base = build.install(self.kino, self.release, mods, self.root)
         (base / "kino/ugxm_guns.iwd").unlink()
         with patch.object(play, "launch") as launch, self.assertRaises(FileNotFoundError):
             play.run(play.Start(), self.root, ["game"], self.root, self.root / "logs")
         launch.assert_not_called()
+
+    def test_solo_blocks_altered_release_map_or_font_before_launch(self):
+        mods = self.root / "mods"
+        mods.mkdir()
+        base = build.install(self.kino, self.release, mods, self.root)
+        for name in ("mod.ff", "kino/ugx_mod.iwd", "kino/" + build.LAN_FONT):
+            path = base / name
+            before = path.read_bytes()
+            with self.subTest(name=name), patch.object(play, "launch") as launch:
+                if path.name == build.LAN_FONT:
+                    with ZipFile(path, "w") as package:
+                        package.writestr(build.FONT, b"altered")
+                else:
+                    path.write_bytes(b"altered")
+                with self.assertRaises(ValueError):
+                    play.run(play.Start(), self.root, ["game"], self.root, self.root / "logs")
+                launch.assert_not_called()
+                path.write_bytes(before)

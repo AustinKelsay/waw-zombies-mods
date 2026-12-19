@@ -354,6 +354,12 @@ handle_team_wipe()
 	// Clients drop any queued-Stage readout too (the cleared lobby dvars are the handoff here).
 	maps\_gauntlet_transition::push_client_handoff();
 
+	// UGX already owns the end_game HUD, intermission and exit on Kino.
+	if ( IsDefined( level.kino_adapter ) )
+	{
+		return true;
+	}
+
 	summary_delay = resolve_summary_delay();
 	show_run_summary_overlay( summary, summary_delay );
 

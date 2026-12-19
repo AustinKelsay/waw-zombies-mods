@@ -146,7 +146,7 @@ def draw_loading_screen(size):
             "nazi_zombie_asylum": "Verrückt", "nazi_zombie_prototype": "Nacht der Untoten",
             "nazi_zombie_sumpf": "Shi No Numa", "": "WaW Zombies"}
     modes = {"enhanced": "ENHANCED", "roguelite": "GAUNTLET ROGUELITE",
-             "gauntlet": "ZOMBIE GAUNTLET", "menu": "NAZI ZOMBIES"}
+             "gauntlet": "ZOMBIE GAUNTLET", "classic": "CLASSIC", "menu": "NAZI ZOMBIES"}
     window = Gtk.Window(type=Gtk.WindowType.POPUP)
     window.set_accept_focus(False)
     window.set_focus_on_map(False)

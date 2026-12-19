@@ -189,6 +189,7 @@
 				play "mouse_click";
 				GAUNTLET_CLASSIC_MODE_ACTION
 				uiScript acceptServerSettings;
+				BZ_KINO_COOP_REQUEST( "ui_mapname" )
 				close pc_gamesetup_coop;
 			}
 		}

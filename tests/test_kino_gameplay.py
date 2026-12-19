@@ -317,3 +317,52 @@ class KinoGameplay(unittest.TestCase):
         self.call(BRIDGE, "bz_gauntlet_resolve_weapon_records", records)
         self.assertEqual([r.base_weapon for r in records.to_list()], ["gewehr43", "thompson", "mp40", "stg44"])
         self.assertEqual(records[0].stand_in_for, "ka")
+
+
+class KinoOpening(unittest.TestCase):
+    def test_spawn_barrier_covers_prep_and_waits_for_listener(self):
+        source = (MOD / "maps/createfx/kinodertoten_fx.gsc").read_text()
+        session = source.split("\nkino_session()\n")[1]
+        order = ["level.round_spawn_func = ::kino_opening_spawn", "on_stage_init();",
+                 "level thread kino_rounds();", "level.kino_ready = true;"]
+        self.assertEqual([session.index(x) for x in order], sorted(session.index(x) for x in order))
+        spawn = session.split("\nkino_opening_spawn()\n")[1].split("\n}")[0]
+        self.assertLess(spawn.index("level.zombie_total = 1"), spawn.index("while ( !level.kino_ready )"))
+        self.assertLess(spawn.index("wait("), spawn.index("[[level.round_spawn_func]]()"))
+        rounds = session.split("\nkino_rounds()\n")[1]
+        self.assertLess(rounds.index('waittill( "round_over" )'), rounds.index("on_round_completed("))
+
+    def test_native_wipe_keeps_reset_and_skips_second_overlay_and_exit(self):
+        wipe = (MOD / "maps/_gauntlet_wipe.gsc").read_text().split("\nhandle_team_wipe()")[1]
+        guard = wipe.index("IsDefined( level.kino_adapter )")
+        self.assertLess(wipe.index("clear_all_run_dvars();"), guard)
+        self.assertIn("return true;", wipe[guard:wipe.index("show_run_summary_overlay(")])
+
+    def test_kino_revive_power_latched_before_stock_scan(self):
+        from tests.waw_sim.domains.stations import StationHudRuntime
+        from tests.waw_sim import FakeEntity
+        game = StationHudRuntime(MOD, FakeDvarStore())
+        source = (MOD / "maps/createfx/kinodertoten_fx.gsc").read_text()
+        self.assertLess(source.index("level thread kino_quick_revive_power();"),
+                        source.index("level thread kino_accept_mode();"))
+        triggers = [FakeEntity("machine", ent_num=i, is_player=False) for i in (1, 2)]
+        triggers[0].set_field("script_noteworthy", "specialty_quickrevive")
+        triggers[1].set_field("script_noteworthy", "specialty_armorvest")
+        game.world_entities[("targetname", "zombie_vending")] = triggers
+        for latched in (False, True):
+            if latched:
+                game.level.set_field("kino_revive_powered", True)
+            game.call(ROGUE, "roguelite_init_stock_machines")
+            self.assertEqual([m.powered for m in game.level.gauntlet_rl_stock.to_list()], [latched, False])
+
+    def test_ugx_wipe_clears_run_without_hud_or_exit(self):
+        from tests.waw_sim.domains.wipe import WipeGscRuntime
+        game = WipeGscRuntime(MOD, FakeDvarStore())
+        game.dvars.set("gauntlet_enabled", "1")
+        game.dvars.set("bz_kino_installed", "1")
+        game.level.set_field("script", KINO)
+        game.level.set_field("kino_adapter", True)
+        game.call(r"maps\_gauntlet_state", "init_fresh_run", "run_411", KINO)
+        self.assertTrue(game.call(r"maps\_gauntlet_wipe", "handle_team_wipe"))
+        self.assertEqual(game.dvars.get("gauntlet_active"), "0")
+        self.assertFalse(game.created_huds or game.exit_level_calls or game.waits)

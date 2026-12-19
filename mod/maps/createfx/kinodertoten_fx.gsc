@@ -11,6 +11,7 @@ main()
 	kino_prepare_entities();
 	maps\_gauntlet_bootstrap::pre_zombiemode_init();
 	maps\_bz_hooks::bz_pre_init();
+	level thread kino_quick_revive_power();
 	level thread kino_accept_mode();
 	level thread kino_session();
 }
@@ -76,12 +77,27 @@ kino_accept_mode()
 	}
 }
 
+// Solo UGX powers Quick Revive at vote completion, before BZ scans vending triggers.
+kino_quick_revive_power()
+{
+	level endon( "end_game" );
+	level waittill( "specialty_quickrevive_power_on" );
+	level.kino_revive_powered = true;
+}
+
 kino_session()
 {
 	level endon( "end_game" );
 	while ( !IsDefined( level.round_number ) || level.round_number < 1 )
 	{
 		wait( 0.1 );
+	}
+	// UGX installs its callback before the opening chalk animation yields.
+	if ( maps\_gauntlet_mode::is_gauntlet_enabled() )
+	{
+		level.kino_ready = false;
+		level.kino_native_spawn = level.round_spawn_func;
+		level.round_spawn_func = ::kino_opening_spawn;
 	}
 	kino_prepare_round();
 	level thread maps\_gauntlet_bootstrap::post_zombiemode_init();
@@ -102,6 +118,29 @@ kino_session()
 	{
 		maps\_gauntlet_mode::on_stage_init();
 	}
+	// A child runs through its first waittill before the parent resumes.
+	level thread kino_rounds();
+	level.kino_ready = true;
+}
+
+kino_opening_spawn()
+{
+	level endon( "end_game" );
+	// UGX round_wait polls zombie_total even while its spawn thread is
+	// blocked. Reserve one until the native callback sets the real quota.
+	level.zombie_total = 1;
+	while ( !level.kino_ready )
+	{
+		wait( 0.05 );
+	}
+	level.round_spawn_func = level.kino_native_spawn;
+	level.round_start_time = GetTime();
+	[[level.round_spawn_func]]();
+}
+
+kino_rounds()
+{
+	level endon( "end_game" );
 	while ( true )
 	{
 		round = level.round_number;

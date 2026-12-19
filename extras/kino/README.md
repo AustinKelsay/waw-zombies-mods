@@ -10,6 +10,8 @@ Kino starts with the mode you picked. The launcher handles the UGX vote automati
 
 Hold Use (F) at the counter for perks and classes. Look by the stairs for Squad and Pack-a-Punch. Roguelite replaces the perk shop with three machines drawn from the lobby, lower hall, dressing room, backstage and alley. Turn on power at the stage to use them. Return to a powered stock machine for Tier II once you own its perk. The teleporter takes you to UGX’s Pack-a-Punch in the projection room. Use the lobby Station for elemental weapons and Double Pack-a-Punch. Kino uses UGX weapons. If the next map lacks your gun, you get a substitute until your gun is available again. Buy melee weapons on the original maps and bring them to Kino in the Gauntlet.
 
+On the four original maps, doors you opened stay open and power stays on when you return. Kino resets its doors and power on every visit.
+
 At 2560×1440, use your desktop screenshot tool. WaW’s built-in `screenshotJPEG` command (F12 on the test profile) can exceed the engine’s memory limit and end the game.
 
 ## Windows setup
@@ -45,7 +47,7 @@ Use Python 3.11 or newer. With WaW closed, point the installer at both existing 
 python3 build.py --kino /path/to/kinodertoten_updated --release /path/to/waw_gauntlet --mods /path/to/CoDWaW/mods --game /path/to/english-WaW
 ```
 
-The installer checks both builds against the playtest hashes. It adds a nested `kino` folder to a matching installation or creates a fresh `waw_gauntlet` in an empty destination. It refuses to replace existing files. Keep the sources in place. Linux uses symbolic links. Windows uses hard links or copies across drives. The LAN layout loads the Gauntlet menus first and extracts the lobby font from your local English game. Omitting `--game` installs the older solo layout. The launcher never loads UGX’s scripts on original maps.
+Keep the release’s `manifest.json` beside the `waw_gauntlet` folder. The Friend Kit includes the matching `release-hashes.json`. Setup checks the release against that manifest and verifies A-Grand’s files against their pinned hashes. It adds a nested `kino` folder to a matching installation or creates a fresh `waw_gauntlet` in an empty destination. It refuses to replace existing files. Keep the sources in place. Linux uses symbolic links. Windows uses hard links or copies across drives. The LAN layout loads the Gauntlet menus first and extracts the lobby font from your local English game. Both Solo and LAN require this layout. The launcher never loads UGX’s scripts on original maps.
 
 On Linux, keep `window.py` next to `play.py`. The continuous window requires Wayland, Xwayland, GTK 3, PyGObject and pycairo. Other desktops and Windows use separate game windows. Use a dedicated Proton playtest directory with the stock game in `game` and the initialized private prefix in `test/pfx`. Use its own CoDWaW mods directory above. The private directory must have a `.kino-private` marker. Only use a disposable dedicated prefix because the launcher can stop its Wine server after WaW finishes shutting down. Leave Steam’s normal prefix alone.
 
@@ -65,7 +67,7 @@ The host accepts `--bind`, `--game-port`, `--coord-port` and `--token`. The defa
 
 ## Build the Windows kit
 
-From the repository root, use the [official Python 3.11.9 x64 embedded ZIP](https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip). The packager verifies its SHA-256 and both release files. Omit `--include-release` for a helper-only kit. Neither version includes A-Grand files or WaW assets.
+From the repository root, use the [official Python 3.11.9 x64 embedded ZIP](https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip). The packager verifies its SHA-256 and both release files. Build from a clean checkout. Use `--allow-dirty` only for local tests. Omit `--include-release` for a helper-only kit. Neither version includes A-Grand files or WaW assets.
 
 ```sh
 python3 extras/kino/package_windows.py --python-zip /path/to/python-3.11.9-embed-amd64.zip --include-release dist/release/waw_gauntlet --out /path/to/WaW-Zombies-0.25.0-Kino-Windows-Kit.zip

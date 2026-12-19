@@ -1,11 +1,13 @@
 import hashlib
+import json
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from extras.kino import build, package_windows as kit
+from extras.kino import build, package_windows as kit, play
+from tests.test_kino_addon import write_release
 
 
 class WindowsKit(unittest.TestCase):
@@ -32,15 +34,33 @@ class WindowsKit(unittest.TestCase):
                 self.assertEqual(content, (kit.HERE / (stem + ".cmd")).read_bytes())
 
     def test_only_pinned_release_members_and_runtime(self):
-        for name in (*build.RELEASE_HASHES, "ugx_mod.iwd"):
-            (self.root / name).write_bytes(b"test")
-        with self.assertRaises(ValueError):
-            kit.package(self.runtime, self.output, self.root)
-        with patch.dict(build.RELEASE_HASHES, dict.fromkeys(build.RELEASE_HASHES, hashlib.sha256(b"test").hexdigest())):
-            kit.package(self.runtime, self.output, self.root)
+        release = self.root / "release"
+        release.mkdir()
+        (release / "ugx_mod.iwd").write_bytes(b"third party")
+        write_release(release, "abcdef1-dirty")
+        with self.assertRaisesRegex(ValueError, "Dirty"):
+            kit.package(self.runtime, self.output, release)
+        kit.package(self.runtime, self.output, release, allow_dirty=True)
+        manifest = write_release(release)
+        kit.package(self.runtime, self.output, release)
         with ZipFile(self.output) as archive:
             self.assertEqual({n for n in archive.namelist() if n.startswith("waw_gauntlet/")},
                              {"waw_gauntlet/waw_gauntlet.iwd", "waw_gauntlet/mod.ff"})
+            self.assertEqual(json.loads(archive.read(build.IDENTITY)), build.release_identity(manifest))
+            archive.extractall(self.root / "unpacked")
+        installed = self.root / "unpacked/waw_gauntlet"
+        identity = build.read_identity(installed)
+        build.verify_release(installed, identity)
+        for name in build.RELEASE_FILES:
+            member = installed / name
+            original = member.read_bytes()
+            member.write_bytes(original + b"changed")
+            with self.assertRaises(ValueError):
+                build.verify_release(installed, identity)
+            member.write_bytes(original)
+        for changes in ({"version": "0.24.0"}, {"sha256": {}}, {"build": "0.25.0-ffffff1"}):
+            with self.assertRaises(ValueError):
+                build.verify_release(installed, identity | changes)
         self.runtime.write_bytes(b"bogus")
         with self.assertRaises(ValueError):
             kit.package(self.runtime, self.output)
@@ -53,11 +73,28 @@ class WindowsKit(unittest.TestCase):
         path.mkdir(parents=True)
         (path / "CoDWaW.exe").touch()
         self.assertIsNone(build.find_game([steam]))
-        for key in ("path", "1"):
-            (steam / "steamapps/libraryfolders.vdf").write_text(f'"{key}"\t"{library}"')
-            self.assertEqual(build.find_game([steam]), path)
+        vdf = ('"LibraryFolders" { "0" { "path" "' + str(library) + '" '
+               '"apps" { "10090" "12345" "path" "/wrong" } } "1" { "path" "relative" } '
+               '"2" "/wrong" "path" "/wrong" } "path" "/wrong"')
+        self.assertEqual(build.library_paths(vdf), [library])
+        (steam / "steamapps/libraryfolders.vdf").write_text(vdf)
+        self.assertEqual(build.find_game([steam]), path)
         self.assertEqual(build.find_game([library]), path)
-        self.assertEqual(build.library_paths(r'"path" "D:\\Game Files\\Steam"'), [Path(r"D:\Game Files\Steam")])
+        self.assertEqual(build.library_paths(r'"libraryfolders" { "1" { "path" "D:\\Game Files\\Steam" } }'),
+                         [Path(r"D:\Game Files\Steam")])
+
+    def test_windows_lock_releases_on_failure_and_rejects_contention(self):
+        from unittest.mock import MagicMock, call
+        lock = MagicMock(LK_NBLCK=2, LK_UNLCK=0)
+        with patch.dict("sys.modules", msvcrt=lock):
+            with self.assertRaisesRegex(ValueError, "exit"):
+                with play.windows_session(self.root):
+                    raise ValueError("exit")
+            fd = lock.locking.call_args.args[0]
+            self.assertEqual(lock.locking.call_args_list, [call(fd, 2, 1), call(fd, 0, 1)])
+            lock.locking.side_effect = OSError()
+            with self.assertRaisesRegex(RuntimeError, "already running"), play.windows_session(self.root):
+                self.fail("second launcher acquired lock")
 
     def test_lan_setup_keeps_the_menu_and_font_local(self):
         from tests.test_kino_addon import KinoAddon
@@ -70,6 +107,7 @@ class WindowsKit(unittest.TestCase):
             build.setup(mods, self.root, self.root)
         kino = fixture.kino.rename(mods / "kinodertoten_updated")
         fixture.release.rename(self.root / "waw_gauntlet")
+        (fixture.root / "manifest.json").rename(self.root / "manifest.json")
         (self.root / "main").mkdir()
         with ZipFile(self.root / "main/localized_english_iw00.iwd", "w") as game:
             game.writestr(build.FONT, b"stock")

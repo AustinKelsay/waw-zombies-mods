@@ -375,6 +375,8 @@ clear_run_state()
 	SetDvar( "gauntlet_boons", "" );
 }
 
+// WaW strings are bytes. Escape the marker itself, so a literal "_24"
+// cannot alias a dollar sign. Keep simple case-insensitive keys compact.
 sanitize_token( raw )
 {
 	if ( !IsDefined( raw ) )
@@ -382,25 +384,46 @@ sanitize_token( raw )
 		return "";
 	}
 
-	str = "" + raw;
-	if ( str == "" )
+	str = tolower( "" + raw );
+	clean = "";
+	for ( i = 0; i < str.size; i++ )
 	{
-		return "";
+		ch = GetSubStr( str, i, i + 1 );
+		if ( IsSubStr( "abcdefghijklmnopqrstuvwxyz0123456789", ch ) )
+		{
+			clean = clean + ch;
+			continue;
+		}
+		clean = clean + "_" + escape_key_byte( ch );
 	}
+	return clean;
+}
 
-	parts = StrTok( str, ";=|: \t\r\n" );
-	if ( parts.size == 0 )
+escape_key_byte( ch )
+{
+	// No ord() native. The build supplies bytes 127..255 after the printable
+	// ASCII range. The two placeholders avoid quoted-string escape ambiguity.
+	bytes = " ! #$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[ ]^_`abcdefghijklmnopqrstuvwxyz{|}~" + "__HIGH_BYTES__";
+	code = 34;
+	if ( ch == "\\" )
 	{
-		return "";
+		code = 92;
 	}
-
-	clean = parts[0];
-	for ( i = 1; i < parts.size; i++ )
+	else
 	{
-		clean = clean + "_" + parts[i];
+		for ( j = 0; j < bytes.size; j++ )
+		{
+			if ( GetSubStr( bytes, j, j + 1 ) == ch )
+			{
+				code = j + 32;
+				break;
+			}
+		}
 	}
-
-	return tolower( clean );
+	hex = "0123456789abcdef";
+	hi = Int( code / 16 );
+	lo = code % 16;
+	return GetSubStr( hex, hi, hi + 1 ) + GetSubStr( hex, lo, lo + 1 );
 }
 
 is_valid_guid( player_guid )
@@ -409,14 +432,8 @@ is_valid_guid( player_guid )
 	{
 		return false;
 	}
-
-	clean = sanitize_token( player_guid );
-	if ( clean == "" || clean == "0" || clean == "-1" )
-	{
-		return false;
-	}
-
-	return true;
+	guid = "" + player_guid;
+	return guid != "" && guid != "0" && guid != "-1";
 }
 
 make_guid_key( player_guid )

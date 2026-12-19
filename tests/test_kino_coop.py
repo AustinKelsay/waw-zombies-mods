@@ -41,6 +41,35 @@ class PartySwitch(unittest.TestCase):
         for key, value in fields.items():
             self.assertIn(f'set gauntlet_{key} "{value}"\n', start.config)
 
+    def test_real_offline_keys_survive_package_switch(self):
+        from tests.test_build_profiles import build_mod
+        from tests.test_gauntlet_transition import MOD_ROOT, STATE
+
+        game = self.party()
+        source = build_mod.render_key_alphabet((MOD_ROOT / "maps/_gauntlet_state.gsc").read_bytes())
+        game.load_source_module(STATE, source.decode("latin1"))
+        fields = dict(active="1", run_id="run_900", cycle="1", stage="2", current_map=play.KINO,
+                      start_round="6", target_round="12", total_rounds="5", pending_transition="1", roguelite="0")
+        for key, value in fields.items():
+            game.dvars.set("gauntlet_" + key, value)
+        names = ["pilot", "pilot$", "<pilot>", 'pilot"', "pilot;", "pilot//", "café", "cafè", "pilot_24", "$$$"]
+        for n, name in enumerate(names):
+            game.call(STATE, "record_player_points", -1, name, 800 + n)
+        game.transition_to(play.KINO)
+        log = "".join("      dvar set gauntlet_event " + event + "\r\n" for event in game.emitted_events)
+        start = play.follow(log, False)
+        self.assertIn('set gauntlet_next_display "Kino der Toten"', start.config)
+        self.assertIn('set gauntlet_lobby_status "NEXT STAGE: C1 S2 - Kino der Toten (Starting R6)"', start.config)
+        ledger = start.config.split('set gauntlet_player_points "')[1].split('"')[0]
+        self.assertRegex(ledger, r"^[a-z0-9_=;]+$")
+        self.assertIn("n_pilot_24=801", ledger)
+        self.assertIn("n_caf_e9=806", ledger)
+        restored = self.party()
+        restored.load_source_module(STATE, source.decode("latin1"))
+        restored.dvars.set("gauntlet_player_points", ledger)
+        for n, name in enumerate(names):
+            self.assertEqual(restored.call(STATE, "get_recorded_player_points", 0, name), 800 + n)
+
     def test_gate_and_rotation(self):
         for key in ("managed", "installed", "coop_coord"):
             for flag in ("", "0", "2"):
@@ -211,9 +240,63 @@ class TwoLaunchers(unittest.TestCase):
                         time.sleep(0.01)
             return 0
 
-        with patch.object(play, "launch", game), ThreadPoolExecutor(2) as pool:
+        with patch.object(play.build, "verify_lan"), patch.object(play, "launch", game), ThreadPoolExecutor(2) as pool:
             runs = [pool.submit(play.run, first, root / role, [role], root, root / role / "sessions",
                                 coordinator=peer) for role, peer in (("host", host), ("guest", guest))]
             for future in runs:
                 self.assertEqual(future.result(timeout=15), 0)
         self.assertEqual([len(v) for v in calls.values()], [3, 3])
+
+
+class Readiness(unittest.TestCase):
+    def test_departure_and_reentry_in_one_epoch(self):
+        host = coop.Host(play.Start(play.KINO, "gauntlet"), 28960)
+        ready = ("      dvar set systemlinkpartyandhost 1\n      dvar set party_iamhost 1\n"
+                 "      dvar set ui_mapname kinodertoten\n")
+        log = "Opening IP socket: localhost:28960\n" + ready
+        with host.serve("127.0.0.1", 0) as port:
+            guest = coop.Guest(f"127.0.0.1:{port}", host.token)
+            for loss in ("      dvar set systemlinkpartyandhost 0", "      dvar set party_iamhost 0",
+                         "      dvar set ui_mapname mak", "CL_Disconnect", "Returning to main menu"):
+                host.observe(log)
+                self.assertTrue(guest.poll().ready)
+                log += loss + "\n"
+                host.observe(log)
+                self.assertFalse(guest.poll().ready)
+                log += ready
+            host.observe(log)
+            self.assertTrue(guest.poll().ready)
+
+    def test_live_log_only_consumes_complete_lines_and_resets_on_truncation(self):
+        host = coop.Host(play.Start(play.KINO, "gauntlet"), 28960)
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "console.log"
+        ready = ("Opening IP socket: localhost:28960\n      dvar set systemlinkpartyandhost 1\n"
+                 "      dvar set party_iamhost 1\n      dvar set ui_mapname kinodertoten\n")
+        path.write_text(ready + "Calling Party_StopParty()")
+        host.observe_file(path)
+        self.assertTrue(host.state.ready)
+        with path.open("a") as log:
+            log.write(" on lobby\n")
+        host.observe_file(path)
+        self.assertFalse(host.state.ready)
+        with path.open("a") as log:
+            log.write(ready)
+        host.observe_file(path)
+        self.assertTrue(host.state.ready)
+        path.write_text("")
+        host.observe_file(path)
+        self.assertFalse(host.state.ready)
+
+    def test_capacity_returns_busy_and_releases_slot(self):
+        import socket
+        host = coop.Host(play.Start(play.KINO, "gauntlet"), 28960)
+        with patch.object(coop.CoordinatorServer, "max_clients", 1), host.serve("127.0.0.1", 0) as port:
+            with socket.create_connection(("127.0.0.1", port), timeout=2) as slow:
+                slow.sendall(b"GET /state HTTP/1.0\r\n")
+                with socket.create_connection(("127.0.0.1", port), timeout=2) as busy:
+                    self.assertIn(b"503", busy.recv(128))
+                slow.sendall(f"Authorization: Bearer {host.token}\r\n\r\n".encode())
+                while slow.recv(1024):
+                    pass
+            guest = coop.Guest(f"127.0.0.1:{port}", host.token)
+            self.assertEqual(guest.poll(), host.state)

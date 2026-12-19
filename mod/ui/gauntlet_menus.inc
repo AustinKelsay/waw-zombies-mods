@@ -73,7 +73,7 @@
 		forecolor COLOR_TEXT \
 		visible visibility \
 		mouseEnter { play "mouse_over"; } \
-		action { play "mouse_click"; setup exec launch; } \
+		action { play "mouse_click"; setup launch } \
 	}
 
 #define GAUNTLET_START_HINT "Choose your Start Map. The Next Map is rolled on every Stage."
@@ -88,11 +88,11 @@
 		onEsc { close self; } \
 		WAW_FRONTEND_TEXT( start_map_title, 90 64 460 24 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text title, TEXTSIZE_DEFAULT, COLOR_TITLE, 1 ) \
 		WAW_FRONTEND_TEXT( start_map_hint, 90 96 460 18 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text hint, TEXTSIZE_SMALL, COLOR_TEXT, 1 ) \
-		GAUNTLET_START_MAP_BUTTON( start_nacht, 140, "Nacht der Untoten", setup, "map nazi_zombie_prototype", 1 ) \
-		GAUNTLET_START_MAP_BUTTON( start_verruckt, 180, "Verruckt", setup, "map nazi_zombie_asylum", 1 ) \
-		GAUNTLET_START_MAP_BUTTON( start_sumpf, 220, "Shi No Numa", setup, "map nazi_zombie_sumpf", 1 ) \
-		GAUNTLET_START_MAP_BUTTON( start_factory, 260, "Der Riese", setup, "map nazi_zombie_factory", 1 ) \
-		GAUNTLET_START_MAP_BUTTON( start_kino, 300, "Kino der Toten", setup, "set bz_kino_request solo; quit", when( dvarInt( bz_kino_installed ) == 1 ); ) \
+		GAUNTLET_START_MAP_BUTTON( start_nacht, 140, "Nacht der Untoten", setup, BZ_LAUNCH_NAZI_ZOMBIE_PROTOTYPE, 1 ) \
+		GAUNTLET_START_MAP_BUTTON( start_verruckt, 180, "Verruckt", setup, BZ_LAUNCH_NAZI_ZOMBIE_ASYLUM, 1 ) \
+		GAUNTLET_START_MAP_BUTTON( start_sumpf, 220, "Shi No Numa", setup, BZ_LAUNCH_NAZI_ZOMBIE_SUMPF, 1 ) \
+		GAUNTLET_START_MAP_BUTTON( start_factory, 260, "Der Riese", setup, BZ_LAUNCH_NAZI_ZOMBIE_FACTORY, 1 ) \
+		GAUNTLET_START_MAP_BUTTON( start_kino, 300, "Kino der Toten", setup, BZ_LAUNCH_KINODERTOTEN, when( dvarInt( bz_kino_installed ) == 1 ); ) \
 		WAW_FRONTEND_TEXT( start_map_back, 90 330 460 18 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text "Esc: Back", TEXTSIZE_SMALL, COLOR_TEXT, when( dvarInt( bz_kino_installed ) != 1 ); ) \
 		WAW_FRONTEND_TEXT( start_map_back_kino, 90 350 460 18 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text "Esc: Back", TEXTSIZE_SMALL, COLOR_TEXT, when( dvarInt( bz_kino_installed ) == 1 ); ) \
 	}
@@ -146,6 +146,11 @@
 	execOnDvarIntValue bz_enabled 1 "set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set arcademode 0; set ui_hostOptions 0; set ui_hostOptionsEnabled 0; xupdatepartystate"; \
 	execOnDvarIntValue gauntlet_enabled 1 "set waw_game_mode 2; set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set arcademode 0; set ui_hostOptions 0; set ui_hostOptionsEnabled 0; set ui_mapname nazi_zombie_prototype; xupdatepartystate"; \
 	execOnDvarIntValue gauntlet_roguelite 1 "set waw_game_mode 3"; \
+	execOnDvarStringValue "bz_lobby_map" nazi_zombie_prototype "set ui_mapname nazi_zombie_prototype; set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set bz_lobby_map idle; xupdatepartystate"; \
+	execOnDvarStringValue "bz_lobby_map" nazi_zombie_asylum "set ui_mapname nazi_zombie_asylum; set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set bz_lobby_map idle; xupdatepartystate"; \
+	execOnDvarStringValue "bz_lobby_map" nazi_zombie_sumpf "set ui_mapname nazi_zombie_sumpf; set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set bz_lobby_map idle; xupdatepartystate"; \
+	execOnDvarStringValue "bz_lobby_map" nazi_zombie_factory "set ui_mapname nazi_zombie_factory; set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set bz_lobby_map idle; xupdatepartystate"; \
+	execOnDvarStringValue "bz_lobby_map" kinodertoten "set ui_mapname kinodertoten; set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set bz_lobby_map idle; xupdatepartystate"; \
 	execOnDvarStringValue "gauntlet_start_map" nazi_zombie_prototype "set ui_mapname nazi_zombie_prototype; xupdatepartystate"; \
 	execOnDvarStringValue "gauntlet_start_map" nazi_zombie_asylum "set ui_mapname nazi_zombie_asylum; xupdatepartystate"; \
 	execOnDvarStringValue "gauntlet_start_map" nazi_zombie_sumpf "set ui_mapname nazi_zombie_sumpf; xupdatepartystate"; \
@@ -297,7 +302,16 @@
 
 // Accepting the already mounted Kino map must not close a live LAN lobby.
 #define BZ_KINO_COOP_REQUEST( selected ) \
-	setdvar bz_kino_relaunch "0"; \
-	execNowOnDvarStringValue selected kinodertoten "set bz_kino_relaunch 1"; \
-	execNowOnDvarIntValue bz_kino_mounted 1 "set bz_kino_relaunch 0"; \
-	execOnDvarIntValue bz_kino_relaunch 1 "set bz_kino_request coop; quit";
+	setdvar bz_kino_relaunch "idle"; \
+	setdvar bz_kino_stock "idle"; \
+	execNowOnDvarStringValue selected kinodertoten "set bz_kino_relaunch kino"; \
+	execNowOnDvarStringValue selected nazi_zombie_prototype "set bz_kino_stock nazi_zombie_prototype"; \
+	execNowOnDvarStringValue selected nazi_zombie_asylum "set bz_kino_stock nazi_zombie_asylum"; \
+	execNowOnDvarStringValue selected nazi_zombie_sumpf "set bz_kino_stock nazi_zombie_sumpf"; \
+	execNowOnDvarStringValue selected nazi_zombie_factory "set bz_kino_stock nazi_zombie_factory"; \
+	execNowOnDvarIntValue bz_kino_mounted 1 "setfromdvar bz_kino_relaunch bz_kino_stock"; \
+	execOnDvarStringValue "bz_kino_relaunch" kino "set bz_kino_request coop; quit"; \
+	execOnDvarStringValue "bz_kino_relaunch" nazi_zombie_prototype "set bz_kino_request coop:nazi_zombie_prototype; quit"; \
+	execOnDvarStringValue "bz_kino_relaunch" nazi_zombie_asylum "set bz_kino_request coop:nazi_zombie_asylum; quit"; \
+	execOnDvarStringValue "bz_kino_relaunch" nazi_zombie_sumpf "set bz_kino_request coop:nazi_zombie_sumpf; quit"; \
+	execOnDvarStringValue "bz_kino_relaunch" nazi_zombie_factory "set bz_kino_request coop:nazi_zombie_factory; quit";

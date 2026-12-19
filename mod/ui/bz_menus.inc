@@ -17,11 +17,27 @@
 	GAUNTLET_CLEAR_RUN_STATE_EXEC \
 	exec "set onlinegame 0; set systemlink 0; set splitscreen 0; set arcademode 0; set zombiemode 1; set gauntlet_enabled 0; set gauntlet_roguelite 0; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 1";
 
-#define BZ_SOLO_START_ACTION BZ_SOLO_SETUP_ACTION exec "map nazi_zombie_factory";
-#define BZ_SOLO_START_PROTOTYPE_ACTION BZ_SOLO_SETUP_ACTION exec "map nazi_zombie_prototype";
-#define BZ_SOLO_START_ASYLUM_ACTION BZ_SOLO_SETUP_ACTION exec "map nazi_zombie_asylum";
-#define BZ_SOLO_START_SUMPF_ACTION BZ_SOLO_SETUP_ACTION exec "map nazi_zombie_sumpf";
-#define BZ_SOLO_START_KINO_ACTION BZ_SOLO_SETUP_ACTION exec "set bz_kino_request solo; quit";
+#define BZ_LAUNCH_NAZI_ZOMBIE_PROTOTYPE \
+	execOnDvarIntValue bz_kino_mounted 0 "map nazi_zombie_prototype"; \
+	execOnDvarIntValue bz_kino_mounted 1 "set bz_kino_request solo:nazi_zombie_prototype; quit";
+#define BZ_LAUNCH_NAZI_ZOMBIE_ASYLUM \
+	execOnDvarIntValue bz_kino_mounted 0 "map nazi_zombie_asylum"; \
+	execOnDvarIntValue bz_kino_mounted 1 "set bz_kino_request solo:nazi_zombie_asylum; quit";
+#define BZ_LAUNCH_NAZI_ZOMBIE_SUMPF \
+	execOnDvarIntValue bz_kino_mounted 0 "map nazi_zombie_sumpf"; \
+	execOnDvarIntValue bz_kino_mounted 1 "set bz_kino_request solo:nazi_zombie_sumpf; quit";
+#define BZ_LAUNCH_NAZI_ZOMBIE_FACTORY \
+	execOnDvarIntValue bz_kino_mounted 0 "map nazi_zombie_factory"; \
+	execOnDvarIntValue bz_kino_mounted 1 "set bz_kino_request solo:nazi_zombie_factory; quit";
+#define BZ_LAUNCH_KINODERTOTEN \
+	execOnDvarIntValue bz_kino_mounted 0 "set bz_kino_request solo; quit"; \
+	execOnDvarIntValue bz_kino_mounted 1 "map kinodertoten";
+
+#define BZ_SOLO_START_ACTION BZ_SOLO_SETUP_ACTION BZ_LAUNCH_NAZI_ZOMBIE_FACTORY
+#define BZ_SOLO_START_PROTOTYPE_ACTION BZ_SOLO_SETUP_ACTION BZ_LAUNCH_NAZI_ZOMBIE_PROTOTYPE
+#define BZ_SOLO_START_ASYLUM_ACTION BZ_SOLO_SETUP_ACTION BZ_LAUNCH_NAZI_ZOMBIE_ASYLUM
+#define BZ_SOLO_START_SUMPF_ACTION BZ_SOLO_SETUP_ACTION BZ_LAUNCH_NAZI_ZOMBIE_SUMPF
+#define BZ_SOLO_START_KINO_ACTION BZ_SOLO_SETUP_ACTION BZ_LAUNCH_KINODERTOTEN
 #define BZ_SOLO_START_PICKER open enhanced_start_map;
 
 // Co-op Host Setup accept action when single-map Enhanced Mode is active.
