@@ -265,6 +265,18 @@ roguelite_get_map_spots( map_name )
 	spots = [];
 	m = tolower( map_name );
 
+	// A-Grand's zone names follow the door flags. Lobby, lower hall, dressing room,
+	// backstage and alley give both routes to the switch a chance at a machine.
+	if ( m == "kinodertoten" )
+	{
+		spots[spots.size] = make_spot( "k_lobby", "start_zone", ( 370, 0, 4096 ), 180 );
+		spots[spots.size] = make_spot( "k_hall", "zone2", ( 1584, 1238, 3912 ), 90 );
+		spots[spots.size] = make_spot( "k_dressing", "zone3", ( 1220, 1886, 3912 ), 90 );
+		spots[spots.size] = make_spot( "k_stage", "zone4", ( -60, 2666, 3944 ), 270 );
+		spots[spots.size] = make_spot( "k_alley", "zone6", ( -854, 1464, 4016 ), 180 );
+		return spots;
+	}
+
 	// Final origins from roguelite_spot_survey_<map> (ROGUELITE_MACHINE x/y/z/yaw), each one
 	// photographed. A zone holds one machine at most; a zone with two spots varies its spot.
 	// The offline guard keeps these clear of stock triggers, barricades, Stations and each other.
@@ -934,7 +946,7 @@ roguelite_init_stock_machines()
 		stock.perk_id = perk_id;
 		stock.specialty = trig.script_noteworthy;
 		stock.trigger = trig;
-		stock.powered = false;
+		stock.powered = ( stock.specialty == "specialty_quickrevive" && IsDefined( level.kino_revive_powered ) );
 		level.gauntlet_rl_stock[level.gauntlet_rl_stock.size] = stock;
 		level thread roguelite_watch_stock_power( stock );
 	}
@@ -955,7 +967,7 @@ roguelite_power_flag( map_name )
 	{
 		return "electric_switch_used";
 	}
-	if ( map_name == "nazi_zombie_factory" )
+	if ( map_name == "nazi_zombie_factory" || map_name == "kinodertoten" )
 	{
 		return "electricity_on";
 	}

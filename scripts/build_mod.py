@@ -33,7 +33,7 @@ from waw_harness import lease as harness_lease
 from waw_harness import menu_rects as harness_menu_rects
 
 MOD_NAME = "waw_gauntlet"
-BZ_BUILD_VERSION = "0.24.0"
+BZ_BUILD_VERSION = "0.25.0"
 BZ_BUILD_COMMIT_RE = re.compile(r"[0-9a-zA-Z_-]+")
 STOCK_MAPS = (
     "nazi_zombie_prototype",
@@ -4824,7 +4824,7 @@ def patch_main_menu_bz(source: str) -> str:
             raise ValueError("Could not locate LOCAL_ZOMBIE_RESET gauntlet_enabled reset in ui/main.menu")
         text = new_text
 
-    # 2. Inject Solo "ENHANCED MODE" (slot 5) right after unified "ZOMBIE GAUNTLET" (slot 4)
+    # 2. Add Enhanced Mode (slot 5) and Roguelite (slot 6) after Zombie Gauntlet.
     if "BZ_SOLO_START_ACTION" not in text:
         gauntlet_btn_re = re.compile(
             r'^(?P<indent>[ \t]*)CHOICE_BUTTON_VIS\(\s*4,\s*"ZOMBIE GAUNTLET"[^\n]*$',
@@ -4834,35 +4834,24 @@ def patch_main_menu_bz(source: str) -> str:
         if match is None:
             raise ValueError("Could not locate Solo ZOMBIE GAUNTLET button in ui/main.menu")
         indent = match.group("indent")
-        bz_btn = (
+        buttons = (
             f'{indent}CHOICE_BUTTON_VIS( 5, "ENHANCED MODE", '
-            f'BZ_SOLO_START_ACTION, when( !localvarBool( ui_hideBack ) ); ){newline}'
-            f'{indent}WAW_SOLO_SUMMARY( 5, "Der Riese with new perks, classes, gear and Companions." )'
-        )
-        text = text[: match.end()] + f"{newline}{bz_btn}" + text[match.end() :]
-
-    # 3. Inject Solo "GAUNTLET ROGUELITE" (slot 6) right after "ENHANCED MODE" (slot 5)
-    if "GAUNTLET_ROGUELITE_SOLO_START_PICKER" not in text:
-        enhanced_btn_re = re.compile(
-            r'^(?P<indent>[ \t]*)WAW_SOLO_SUMMARY\(\s*5,[^\n]*$',
-            re.MULTILINE,
-        )
-        match = enhanced_btn_re.search(text)
-        if match is None:
-            raise ValueError("Could not locate Solo ENHANCED MODE summary in ui/main.menu")
-        indent = match.group("indent")
-        rl_btn = (
+            f'BZ_SOLO_START_ACTION, when( !localvarBool( ui_hideBack ) && dvarInt( bz_kino_installed ) != 1 ); ){newline}'
+            f'{indent}WAW_SOLO_SUMMARY_VIS( 5, "Der Riese with new perks, classes, gear and Companions.", dvarInt( bz_kino_installed ) != 1 ){newline}'
+            f'{indent}CHOICE_BUTTON_VIS( 5, "ENHANCED MODE", '
+            f'BZ_SOLO_START_PICKER, when( !localvarBool( ui_hideBack ) && dvarInt( bz_kino_installed ) == 1 ); ){newline}'
+            f'{indent}WAW_SOLO_SUMMARY_VIS( 5, "Choose a map with new perks, classes, gear and Companions.", dvarInt( bz_kino_installed ) == 1 ){newline}'
             f'{indent}CHOICE_BUTTON_VIS( 6, "GAUNTLET ROGUELITE", '
             f'GAUNTLET_ROGUELITE_SOLO_START_PICKER, when( !localvarBool( ui_hideBack ) ); ){newline}'
             f'{indent}WAW_SOLO_SUMMARY( 6, "Zombie Gauntlet with 3 random Perk Machines on every map." )'
         )
-        text = text[: match.end()] + f"{newline}{rl_btn}" + text[match.end() :]
+        text = text[: match.end()] + f"{newline}{buttons}" + text[match.end() :]
 
     return text
 
 
 def patch_levels_menu_bz(source: str) -> str:
-    """Add Solo Enhanced Mode buttons for all 4 Stock Maps and Classic bz_enabled=0 guard to ui/levels.menu."""
+    """Add Solo Enhanced Mode buttons for stock maps and optional Kino, plus Classic bz_enabled=0 guard to ui/levels.menu."""
     newline = "\r\n" if "\r\n" in source else "\n"
     text = source
 
@@ -4886,6 +4875,23 @@ def patch_levels_menu_bz(source: str) -> str:
         if count != 1:
             raise ValueError("Could not locate gauntlet_enabled reset in ui/levels.menu")
         text = new_text
+
+    # Route stock Classic choices through the same fixed launch actions as Enhanced.
+    if "bz_classic_map" not in text:
+        launches = [f'execOnDvarStringValue "bz_classic_map" nazi_zombie_{suffix} '
+                    f'"set bz_kino_request solo:nazi_zombie_{suffix}; quit";'
+                    for suffix in ("prototype", "asylum", "sumpf", "factory")]
+        classic = (" \\" + newline + "\t").join([
+            'setdvar bz_classic_map "idle";',
+            'setdvar bz_classic_choice p_mapname;',
+            'execNowOnDvarIntValue bz_kino_mounted 1 "setfromdvar bz_classic_map bz_classic_choice";',
+            *launches,
+            'execOnDvarIntValue bz_kino_mounted 0 "devmap "p_mapname;',
+        ])
+        original = 'exec "devmap "p_mapname;'
+        if original not in text:
+            raise ValueError("Could not locate Classic launch in ui/levels.menu")
+        text = text.replace(original, classic, 1)
 
     # 2. Inject Solo Enhanced Mode buttons for all 4 Stock Maps at slots 6..9 alongside unified ZOMBIE GAUNTLET
     if "BZ_SOLO_START_ACTION" not in text:
@@ -4912,7 +4918,10 @@ def patch_levels_menu_bz(source: str) -> str:
             f'17, exec "set ui_load_index 17" ){newline}'
             f'{indent}BZ_ZOMBIE_CHOICE_BUTTON( 10, "GAUNTLET ROGUELITE", GAUNTLET_ROGUELITE_SOLO_START_PICKER, '
             f'"roguelite_prototype", "nazi_zombie_prototype", "Choose a Start Map for your Roguelite Run. No Perk Station: each map rolls 3 Perk Machines.", '
-            f'15, exec "set ui_load_index 15" )'
+            f'15, exec "set ui_load_index 15" ){newline}'
+            f'{indent}CHOICE_BUTTON_FOCUS_VIS( 11, "ENHANCED: KINO", BZ_SOLO_START_KINO_ACTION, '
+            f'hide "map_image_group"; show "image_bz_kino";, ;, BZ_KINO_LEVEL_VISIBLE ){newline}'
+            f'{indent}BZ_KINO_LEVEL_PREVIEW'
         )
         text = text[: match.end()] + f"{newline}{bz_entries}" + text[match.end() :]
 
@@ -5193,6 +5202,11 @@ def _copy_mod_sources(stage_dir: Path, profile: str) -> None:
             )
 
 
+def render_key_alphabet(source: bytes) -> bytes:
+    """WaW GSC has byte strings and no ord(). Keep the checked-in script ASCII."""
+    return source.replace(b"__HIGH_BYTES__", bytes(range(127, 256)))
+
+
 def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_TEST) -> Path:
     """Stage mod sources, hooked stock map entry scripts, and per-map _zombiemode wrappers.
 
@@ -5207,6 +5221,8 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
 
     # Copy all tracked mod files (mod.csv, maps/_gauntlet_*.gsc, etc.) for this profile.
     _copy_mod_sources(stage_dir, profile)
+    state = stage_dir / "maps/_gauntlet_state.gsc"
+    state.write_bytes(render_key_alphabet(state.read_bytes()))
     station_audio.stage(stage_dir)
 
     # Both the linker and IWD packager use this staged script.

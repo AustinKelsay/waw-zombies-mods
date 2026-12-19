@@ -224,8 +224,17 @@ bz_gauntlet_code_to_weapon( code )
 // returns on the next map that has it.
 // ---------------------------------------------------------------------------
 
-bz_gauntlet_stock_family_rows()
+bz_gauntlet_stock_family_rows( kino )
 {
+	if ( IsDefined( kino ) && kino )
+	{
+		// Translate the same ledger slots to UGX primaries. Even the pistol must pass the
+		// map registry check below. Never fall back to the stock-only zombie_colt exception.
+		return StrTok( "pc|m9;sw|silver_deagle;k9|r700;sp|m40a3;t9|m16;ks|dragunov;mc|m4a1;mg|m14;gl|g3;gw|xm8;" +
+			"st|ak47;th|mp5;mp|ump45;t1|uzi;pp|p90;pt|barrett;fl|freezegun_sp;db|usas12;ds|winchester;sh|m1014;" +
+			"fg|aug;m4|m249saw;3c|m60;br|stoner;bb|rpd;pz|crossbow_exp;rg|ray_gun;tg|thunderg", ";" );
+	}
+
 	rows = [];
 	rows[rows.size] = "pc|zombie_colt";
 	rows[rows.size] = "sw|sw_357,zombie_sw_357";
@@ -268,7 +277,24 @@ bz_gauntlet_ensure_stock_families()
 	codes = [];
 	names = [];
 	stand_ins = [];
-	rows = bz_gauntlet_stock_family_rows();
+	map_name = level.script;
+	if ( !IsDefined( map_name ) || map_name == "" )
+	{
+		map_name = GetDvar( "mapname" );
+	}
+	kino = tolower( map_name ) == "kinodertoten";
+	rows = bz_gauntlet_stock_family_rows( kino );
+	if ( kino || GetDvarInt( "bz_kino_installed" ) == 1 )
+	{
+		// Five more UGX guns than stock families. Distinct codes preserve pairs carried together.
+		// On stock maps each uses the existing temporary stand-in and returns on the next Kino stage.
+		// Four choices each so a full Mule Kick II loadout always leaves a free family.
+		extra = StrTok( "ka|ak74u|st,th,mp,gw;kb|commando|mc,st,gw,mg;kc|g36c|st,gw,mc,mg;kd|pp19|pp,th,mp,st;ke|skorpion|mp,th,pp,st", ";" );
+		for ( i = 0; i < extra.size; i++ )
+		{
+			rows[rows.size] = extra[i];
+		}
+	}
 	for ( i = 0; i < rows.size; i++ )
 	{
 		parts = StrTok( rows[i], "|" );
@@ -1491,7 +1517,7 @@ bz_gauntlet_make_primary_room( player, max_primaries, carried )
 		{
 			continue;
 		}
-		if ( weapon == "colt" || weapon == "zombie_colt" )
+		if ( weapon == "colt" || weapon == "zombie_colt" || weapon == "m9" )
 		{
 			replace = weapon;
 			break;
@@ -1556,7 +1582,7 @@ restore_weapons_record( player, raw )
 			}
 			else if ( IsDefined( level.zombie_weapons ) && IsDefined( level.zombie_weapons[base_weapon + "_upgraded"] ) )
 			{
-				// Only Der Riese has these; elsewhere a Pack-a-Punched stock gun is scripted.
+				// Der Riese and Kino can register native variants. Otherwise use scripted PaP.
 				variant = base_weapon + "_upgraded";
 			}
 			if ( variant != "" )

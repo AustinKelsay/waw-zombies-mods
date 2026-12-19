@@ -51,6 +51,27 @@ class TestGauntletRulesStages(unittest.TestCase):
             # Display names must be strictly ASCII-safe for WaW HUD font rendering.
             self.assertTrue(display_name.isascii())
 
+    def test_kino_requires_install_flag_and_adds_a_destination_without_extending_cycles(self) -> None:
+        stock = ["nazi_zombie_prototype", "nazi_zombie_asylum", "nazi_zombie_sumpf", "nazi_zombie_factory"]
+        kino = "kinodertoten"
+        for flag in ("", "0", "2", "-1"):
+            self.gsc.dvars.set("bz_kino_installed", flag)
+            self.assertEqual(self.gsc.call(RULES_MOD, "get_stage_maps").to_list(), stock)
+            self.assertFalse(self.gsc.call(RULES_MOD, "is_valid_stage_map", kino))
+            self.assertIs(self.gsc.call(RULES_MOD, "get_display_name_for_map", kino), UNDEFINED)
+
+        self.gsc.dvars.set("bz_kino_installed", "1")
+        self.assertEqual(self.gsc.call(RULES_MOD, "get_stage_count"), 5)
+        self.assertEqual(self.gsc.call(RULES_MOD, "get_stage_maps").to_list(), [*stock, kino])
+        self.assertEqual(self.gsc.call(RULES_MOD, "get_map_for_stage", 5), kino)
+        self.assertEqual(self.gsc.call(RULES_MOD, "stage_index_for_map", "KINODERTOTEN"), 5)
+        self.assertEqual(self.gsc.call(RULES_MOD, "get_display_name_for_map", kino), "Kino der Toten")
+        self.assertEqual(self.gsc.call(RULES_MOD, "get_cycle_for_stage", 5), 2)
+        self.assertEqual(self.gsc.call(RULES_MOD, "parse_cycle_order", ",".join(stock)).to_list(), stock)
+        for current in [*stock, kino]:
+            seen = {self.gsc.call(RULES_MOD, "roll_next_map", current.upper()) for _ in range(80)}
+            self.assertEqual(seen, {*stock, kino} - {current})
+
     def test_stage_lookup_case_insensitivity_and_invalid_inputs(self) -> None:
         self.assertEqual(self.gsc.call(RULES_MOD, "stage_index_for_map", "NAZI_ZOMBIE_ASYLUM"), 2)
         self.assertEqual(self.gsc.call(RULES_MOD, "stage_index_for_map", "Nazi_Zombie_Factory"), 4)

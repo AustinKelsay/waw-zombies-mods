@@ -214,7 +214,7 @@ def validate_ui_contracts(ui_dir: Path = DEFAULT_MOD_UI_DIR) -> list[str]:
             ('setdvar gauntlet_lobby_status ""', "Solo lobby status reset"),
             ('setdvar gauntlet_bz_companions ""', "Companion ledger reset"),
             ('setdvar gauntlet_world_state ""', "Map World State ledger reset"),
-            ("map nazi_zombie_prototype", "Solo launch Nacht der Untoten"),
+            ("BZ_LAUNCH_NAZI_ZOMBIE_PROTOTYPE", "Solo launch Nacht der Untoten"),
             ("GAUNTLET_CLASSIC_MODE_ACTION", "Classic Mode disable macro"),
             ("set gauntlet_enabled 0", "Classic Mode explicit disable"),
             ("GAUNTLET_COOP_SETUP_CHOICES", "Co-op Host Setup 3-mode selector macro"),
@@ -290,6 +290,12 @@ def patch_main_menu(source: str) -> str:
     newline = "\r\n" if "\r\n" in source else "\n"
     text = _ensure_include_gauntlet_menus(source)
 
+    # The local controller signs in asynchronously. Wait for focus to
+    # return from the profile dialog before starting the LAN party.
+    if "BZ_KINO_LAN_BOOT" not in text:
+        text = re.sub(r'(name\s+main_text\b[\s\S]*?\bonOpen\s*\{)',
+                      lambda m: m[1] + newline + "\t\t\tBZ_KINO_LAN_BOOT", text, count=1)
+
     # 1. Ensure LOCAL_ZOMBIE_RESET also resets gauntlet_enabled to 0 for Classic Mode entries
     zombie_reset_re = re.compile(r'(exec\s+"set zombiemode 0)";')
     if 'set gauntlet_enabled 0' not in text:
@@ -359,8 +365,9 @@ def patch_main_menu(source: str) -> str:
         closing = text.rfind("}")
         text = (
             text[:closing]
-            + '    GAUNTLET_START_MAP_MENU( gauntlet_start_map, "Zombie Gauntlet - Start Map", GAUNTLET_SOLO_START_ACTION )' + newline
-            + '    GAUNTLET_START_MAP_MENU( roguelite_start_map, "Gauntlet Roguelite - Start Map", GAUNTLET_ROGUELITE_SOLO_START_ACTION )' + newline
+            + '    GAUNTLET_START_MAP_MENU( enhanced_start_map, "Enhanced Mode - Choose Map", BZ_SOLO_SETUP_ACTION, "Play one map with perks, classes, gear and Companions." )' + newline
+            + '    GAUNTLET_START_MAP_MENU( gauntlet_start_map, "Zombie Gauntlet - Start Map", GAUNTLET_SOLO_START_ACTION, GAUNTLET_START_HINT )' + newline
+            + '    GAUNTLET_START_MAP_MENU( roguelite_start_map, "Gauntlet Roguelite - Start Map", GAUNTLET_ROGUELITE_SOLO_START_ACTION, GAUNTLET_START_HINT )' + newline
             + text[closing:]
         )
     return text

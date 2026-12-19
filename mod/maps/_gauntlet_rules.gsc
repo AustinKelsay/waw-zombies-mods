@@ -7,9 +7,11 @@
 // Strictly WaW 1.7 GSC compliant (indexed for-loops only; no foreach; no level
 // or player runtime state dependencies).
 
+// The installed map pool can grow. Cycles and their Boon awards stay four Stages long.
 get_stage_count()
 {
-	return 4;
+	maps = get_stage_maps();
+	return maps.size;
 }
 
 get_min_stage_span()
@@ -57,6 +59,10 @@ get_stage_maps()
 	maps[1] = "nazi_zombie_asylum";
 	maps[2] = "nazi_zombie_sumpf";
 	maps[3] = "nazi_zombie_factory";
+	if ( GetDvarInt( "bz_kino_installed" ) == 1 )
+	{
+		maps[4] = "kinodertoten";
+	}
 	return maps;
 }
 
@@ -65,8 +71,7 @@ is_valid_stage_map( map_name )
 	return stage_index_for_map( map_name ) >= 1;
 }
 
-// Validates a deterministic test-seam route of four Stock Maps.
-// Returns undefined if the input does not contain all 4 distinct Stock Maps.
+// A deterministic test route is one Cycle of four distinct installed maps.
 parse_cycle_order( raw_csv )
 {
 	if ( !IsDefined( raw_csv ) )
@@ -117,15 +122,23 @@ format_cycle_order( order )
 	return order[0] + "," + order[1] + "," + order[2] + "," + order[3];
 }
 
-// Every Stage independently rolls one of the other three Stock Maps.
+// Every Stage independently rolls one of the other installed maps.
 roll_next_map( current_map )
 {
 	maps = get_stage_maps();
 	current_map = tolower( "" + current_map );
+	// Only a coordinated host can restart the party in another package.
+	party = GetDvarInt( "bz_kino_installed" ) == 1 &&
+		( GetDvarInt( "bz_kino_managed" ) != 1 || GetDvarInt( "bz_kino_coop_coord" ) != 1 ) &&
+		( GetDvarInt( "systemlink" ) == 1 || GetDvarInt( "onlinegame" ) == 1 );
+	if ( party && current_map == "kinodertoten" )
+	{
+		return current_map;
+	}
 	candidates = [];
 	for ( i = 0; i < maps.size; i++ )
 	{
-		if ( maps[i] != current_map )
+		if ( maps[i] != current_map && ( !party || maps[i] != "kinodertoten" ) )
 		{
 			candidates[candidates.size] = maps[i];
 		}
@@ -150,21 +163,10 @@ get_map_for_stage( stage )
 	}
 
 	idx = Int( stage );
-	if ( idx == 1 )
+	maps = get_stage_maps();
+	if ( idx >= 1 && idx <= maps.size )
 	{
-		return "nazi_zombie_prototype";
-	}
-	if ( idx == 2 )
-	{
-		return "nazi_zombie_asylum";
-	}
-	if ( idx == 3 )
-	{
-		return "nazi_zombie_sumpf";
-	}
-	if ( idx == 4 )
-	{
-		return "nazi_zombie_factory";
+		return maps[idx - 1];
 	}
 
 	return undefined;
@@ -193,6 +195,10 @@ get_display_name_for_stage( stage )
 	if ( idx == 4 )
 	{
 		return "Der Riese";
+	}
+	if ( idx == 5 && get_stage_count() >= 5 )
+	{
+		return "Kino der Toten";
 	}
 
 	return undefined;

@@ -1,0 +1,12 @@
+{
+	menuDef
+	{
+		name "bz_kino_switch"
+		rect 0 0 1 1
+		onOpen
+		{
+			execOnDvarIntValue bz_kino_managed 1 "quit";
+			close self;
+		}
+	}
+}

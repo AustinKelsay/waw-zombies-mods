@@ -121,6 +121,19 @@ bz_perks_get_weapon_move_scale( weapon_name )
 		return 1.0;
 	}
 
+	// UGX 1.0.4 moveSpeedScale values. The upgraded M60 loses the base gun's penalty.
+	if ( IsDefined( level.script ) && tolower( level.script ) == "kinodertoten" )
+	{
+		if ( w == "thunderg" || w == "thunderg_upgraded" )
+		{
+			return 0.75;
+		}
+		if ( IsSubStr( ",ak47,ak47_upgraded,m249saw,m249saw_upgraded,m4a1,m4a1_upgraded,m60,pp19,pp19_upgraded,rpd,rpd_upgraded,", "," + w + "," ) )
+		{
+			return 0.9;
+		}
+	}
+
 	// Launchers & flamethrower (heaviest)
 	if ( IsSubStr( w, "panzerschrek" ) || IsSubStr( w, "panzershreck" ) ||
 		IsSubStr( w, "bazooka" ) || IsSubStr( w, "flamethrower" ) ||
@@ -745,11 +758,19 @@ bz_perks_on_player_damage( player, ctx )
 		inc_dmg = Int( ctx.damage );
 	}
 
-	// Stock Der Riese player_damage_override clamps grenade/projectile splash to 75 whenever
-	// player.health > 75, so those hits are non-lethal and must not burn Second Chance / QR II (F3).
+	// Kino can amplify or ignore a hit inside the damage callback. Predict
+	// lethality only. UGX still receives the original damage for its own math.
+	kino = IsDefined( level.kino_hit_damage );
+	if ( kino )
+	{
+		inc_dmg = [[ level.kino_hit_damage ]]( player, ctx, inc_dmg );
+	}
+
+	// Der Riese and UGX cap projectile damage at 75 above 75 HP.
 	is_proj_mod = ( norm_mod == "mod_projectile" || norm_mod == "mod_projectile_splash" ||
 		norm_mod == "mod_grenade" || norm_mod == "mod_grenade_splash" );
-	if ( is_proj_mod && cur_hp > 75 && inc_dmg > 75 && IsDefined( level.script ) && bz_normalize_id( level.script ) == "nazi_zombie_factory" )
+	if ( is_proj_mod && cur_hp > 75 && inc_dmg > 75 &&
+		( kino || ( IsDefined( level.script ) && bz_normalize_id( level.script ) == "nazi_zombie_factory" ) ) )
 	{
 		inc_dmg = 75;
 	}
@@ -788,7 +809,22 @@ bz_perks_on_player_damage( player, ctx )
 	if ( cur_hp > 0 && inc_dmg >= cur_hp )
 	{
 		solo_players = GetPlayers();
-		if ( IsDefined( solo_players ) && solo_players.size == 1 && bz_perks_try_consume_solo_revive( player ) )
+		solo = IsDefined( solo_players ) && solo_players.size == 1;
+		if ( kino && solo && player HasPerk( "specialty_quickrevive" ) )
+		{
+			// UGX also tests the engine perk on lethal damage. Its separate
+			// self-revive skips both player_downed and player_revived. Count a
+			// native vending purchase once and never award an extra UGX save.
+			if ( !bz_state_has_perk_t2( player, "quick_revive" ) )
+			{
+				bz_perks_grant_first_solo_save( player );
+			}
+			if ( player.bz_extra_solo_revives <= 0 )
+			{
+				player UnsetPerk( "specialty_quickrevive" );
+			}
+		}
+		if ( solo && bz_perks_try_consume_solo_revive( player ) )
 		{
 			ctx.cancelled = true;
 			bz_recompute_player_max_health( player );
@@ -1091,15 +1127,7 @@ bz_perks_apply_standard_perk( player, perk_id )
 			player SetPerk( "specialty_quickrevive" );
 		}
 		bz_perks_update_revive_state( player );
-		if ( !IsDefined( player.bz_qr_t1_solo_granted ) || !player.bz_qr_t1_solo_granted )
-		{
-			player.bz_qr_t1_solo_granted = true;
-			qr1_extra = maps\_bz_rules::bz_get_extra_solo_revives( true, false );
-			if ( !IsDefined( player.bz_extra_solo_revives ) || Int( player.bz_extra_solo_revives ) < qr1_extra )
-			{
-				player.bz_extra_solo_revives = qr1_extra;
-			}
-		}
+		bz_perks_grant_first_solo_save( player );
 	}
 	else if ( id == "staminup" )
 	{
@@ -1844,6 +1872,19 @@ bz_perks_update_revive_state( player )
 	rev_time = maps\_bz_hooks::bz_get_revive_time( player, 3.0 );
 	player.bz_revive_time = rev_time;
 	player SetClientDvar( "revive_time_taken", "" + rev_time );
+}
+
+bz_perks_grant_first_solo_save( player )
+{
+	if ( !IsDefined( player.bz_qr_t1_solo_granted ) || !player.bz_qr_t1_solo_granted )
+	{
+		player.bz_qr_t1_solo_granted = true;
+		qr1_extra = maps\_bz_rules::bz_get_extra_solo_revives( true, false );
+		if ( !IsDefined( player.bz_extra_solo_revives ) || Int( player.bz_extra_solo_revives ) < qr1_extra )
+		{
+			player.bz_extra_solo_revives = qr1_extra;
+		}
+	}
 }
 
 bz_perks_try_consume_solo_revive( player )

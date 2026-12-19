@@ -6,7 +6,7 @@
 //     SetModel() and Attach() first, then SetContents( 0 ) + NotSolid().
 //   - Follows its owner along the owner's breadcrumb trail, warping behind the owner
 //     after teleports (Der Riese teleporters, Portal Grenade) or when stranded.
-//   - Fires a stock weapon of the current map at a visible zombie via 4-argument
+//   - Fires a bullet weapon of the current map at a visible zombie via 4-argument
 //     MagicBullet( weapon, muzzle, target, owner ) so the engine credits the owner with the kill (drops,
 //     Insta-Kill, the Elite burst), yet the owner earns no points from it (#397). Bullet-class weapons
 //     only: the engine refuses projectile classes, so the Wonder tier holds the Ray Gun, fires the LMG's
@@ -89,7 +89,32 @@ bz_companions_get_max_rows()
 // The current map's weapon tier; undefined past the last tier.
 bz_companions_get_tier( tier )
 {
-	return maps\_bz_rules::bz_get_companion_tier( tier, bz_get_map_name() );
+	map_name = bz_get_map_name();
+	spec = maps\_bz_rules::bz_get_companion_tier( tier, map_name );
+	if ( map_name == "kinodertoten" && IsDefined( spec ) )
+	{
+		// UGX bullet weapons for MagicBullet. Wonder still shows the Ray Gun and fires the LMG.
+		if ( tier == 0 )
+		{
+			spec.weapon = "m14";
+			// 120 damage per shot. Eight rounds with a 1.1s reload yield about 209/s before misses.
+			spec.shot_ms = 500;
+		}
+		else if ( tier == 1 )
+		{
+			spec.weapon = "mp5";
+		}
+		else if ( tier == 2 )
+		{
+			spec.weapon = "m249saw";
+		}
+		spec.fire_weapon = spec.weapon;
+		if ( tier == 3 )
+		{
+			spec.fire_weapon = "m249saw";
+		}
+	}
+	return spec;
 }
 
 // Distances are world units; speeds are world units per second.
@@ -303,6 +328,14 @@ bz_companions_ensure_level_tables()
 
 bz_companions_on_pre_init()
 {
+	if ( bz_get_map_name() == "kinodertoten" )
+	{
+		for ( tier = 0; tier < 4; tier++ )
+		{
+			spec = bz_companions_get_tier( tier );
+			PrecacheItem( spec.weapon );
+		}
+	}
 	for ( i = 0; i < 3; i++ )
 	{
 		PrecacheModel( bz_companions_rig_model( i ) );
@@ -780,7 +813,7 @@ bz_companions_model_has_muzzle( model )
 
 bz_companions_uses_ultimis( map_name )
 {
-	return map_name == "nazi_zombie_factory" || map_name == "nazi_zombie_sumpf";
+	return map_name == "nazi_zombie_factory" || map_name == "nazi_zombie_sumpf" || map_name == "kinodertoten";
 }
 
 // Returns a struct with body, attach[], display_name for character slot 0..3.
@@ -2478,7 +2511,10 @@ bz_companions_tick_combat( comp, now_ms )
 		{
 			reload_sound = profile.reload_sound;
 		}
-		PlaySoundAtPosition( reload_sound, muzzle.origin );
+		if ( comp.bz_tier != 0 || bz_get_map_name() != "kinodertoten" )
+		{
+			PlaySoundAtPosition( reload_sound, muzzle.origin );
+		}
 	}
 	comp.bz_shots++;
 	comp.bz_last_shot_ms = now_ms;

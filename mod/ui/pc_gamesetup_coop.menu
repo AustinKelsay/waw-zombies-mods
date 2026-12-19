@@ -37,6 +37,7 @@
 		onOpen
 		{
 			uiScript loadArenas;
+			BZ_COOP_INIT_PICKER
 			exec "party_editingsettings 1";
 			// Gauntlet Roguelite rides on Zombie Gauntlet: a stale flag without it is cleared first.
 			execOnDvarIntValue gauntlet_enabled 0 "set gauntlet_roguelite 0";
@@ -94,7 +95,7 @@
 		CHOICE_BUTTON_VIS( 8, "@MENU_GAME_TYPE_SETTINGS", LOCAL_GAMERULES_ACTION, when( dvarString( ui_netGameType ) != 1 && dvarInt( gauntlet_enabled ) == 0 && dvarInt( bz_enabled ) == 0 ) )
 		CHOICE_DBUTTON_VIS( 8, "@MENU_GAME_TYPE_SETTINGS", when( dvarString( ui_netGameType ) == 1 || dvarInt( gauntlet_enabled ) == 1 || dvarInt( bz_enabled ) == 1 ) )
 
-		// map selection (stock map picker for Classic & Enhanced Mode; locked in Gauntlet)
+		// map selection (stock list for Classic and four-map Enhanced Mode)
 		itemDef
 		{
 			name			maplist
@@ -119,7 +120,7 @@
 			border			1
 			bordersize		1
 			bordercolor		1 1 1 0.15
-			visible			when( dvarInt( gauntlet_enabled ) == 0 );
+			visible			BZ_COOP_STOCK_PICKER
 			columns			1 2 190 25
 			mouseEnter 		{ play "mouse_over"; setitemcolor maplist bordercolor 1 1 1 0.55 }
 			mouseExit 		{ setitemcolor maplist bordercolor 1 1 1 0.15 }
@@ -137,7 +138,7 @@
 			border			0
 			bordercolor		.5 .5 .5 .5
 			origin			0 0
-			visible			when( dvarInt( gauntlet_enabled ) == 0 );
+			visible			BZ_COOP_STOCK_PICKER
 			decoration
 		}
 
@@ -188,11 +189,12 @@
 				play "mouse_click";
 				GAUNTLET_CLASSIC_MODE_ACTION
 				uiScript acceptServerSettings;
+				BZ_KINO_COOP_REQUEST( "ui_mapname" )
 				close pc_gamesetup_coop;
 			}
 		}
 
-		// Enhanced Mode accept: keeps chosen Stock Map with all shipped Base Zombies gates active
+		// Enhanced Mode accept: keeps chosen map with all shipped Base Zombies gates active
 		itemDef
 		{
 			name			accept_bz_enhancements
@@ -214,6 +216,8 @@
 				play "mouse_click";
 				BZ_COOP_ACCEPT_ACTION
 				uiScript acceptServerSettings;
+				execOnDvarIntValue bz_kino_installed 1 "setfromdvar ui_mapname bz_coop_map; set gauntlet_start_map idle";
+				BZ_KINO_COOP_REQUEST( "bz_coop_map" )
 				close pc_gamesetup_coop;
 			}
 		}
@@ -240,6 +244,7 @@
 				play "mouse_click";
 				uiScript acceptServerSettings;
 				GAUNTLET_COOP_FRESH_LOCK_ACTION
+				BZ_KINO_COOP_REQUEST( "gauntlet_start_map" )
 				close pc_gamesetup_coop;
 			}
 		}

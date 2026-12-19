@@ -40,7 +40,8 @@ MOD_STANDARD = ["staminup", "mule_kick", "ap", "lightweight", "brawler"]
 APEX = ["double_ammo", "lightweight_heavy", "second_chance", "blast_shield", "grenadier", "lucky"]
 POOL = MOD_STANDARD + APEX
 # The stock power switch flag each map's Roguelite machines wait on (#392); the rest are always on.
-POWER_FLAG = {"nazi_zombie_asylum": "electric_switch_used", "nazi_zombie_factory": "electricity_on"}
+POWER_FLAG = {"nazi_zombie_asylum": "electric_switch_used", "nazi_zombie_factory": "electricity_on",
+              "kinodertoten": "electricity_on"}
 
 
 def _events(gsc, kind: str) -> list[dict[str, str]]:
@@ -643,9 +644,10 @@ class TestPlayerWatch(RogueliteCase):
 
 
 class TestMachinePower(RogueliteCase):
-    """#392: Roguelite machines on Verruckt and Der Riese sell only once the map's power is on."""
+    """Roguelite machines follow each map’s power switch."""
 
     SPOTS = {
+        "kinodertoten": "k_lobby,k_dressing,k_stage",
         "nazi_zombie_prototype": "n_spawn_west,n_help_west,n_upstairs_south",
         "nazi_zombie_asylum": "a_north_spawn,a_upstairs_north,a_upstairs_south",
         "nazi_zombie_sumpf": "s_hut_ground,s_porch,s_doctor_hut",
@@ -668,7 +670,7 @@ class TestMachinePower(RogueliteCase):
         return self.gsc.level.get_field("gauntlet_rl_list_hud").text
 
     def test_one_watcher_opens_every_shutter_even_after_prep_window_closes(self) -> None:
-        for map_name in STOCK_MAPS:
+        for map_name in self.SPOTS:
             with self.subTest(map_name):
                 self.setUp()
                 self.arrange(map_name, powered=False)
@@ -715,8 +717,8 @@ class TestMachinePower(RogueliteCase):
                     self.assertNotIn((rack, "movedone"), self.gsc.waits)
                 self.assertEqual(self.gsc.station_sounds, [])
 
-    def test_only_verruckt_and_der_riese_gate_on_their_switch_flag(self) -> None:
-        for map_name in STOCK_MAPS:
+    def test_maps_gate_on_their_own_switch_flag(self) -> None:
+        for map_name in self.SPOTS:
             with self.subTest(map_name):
                 self.assertEqual(self.gsc.call(RL_MOD, "roguelite_power_flag", map_name), POWER_FLAG.get(map_name, ""))
                 self.gsc.level.set_field("script", map_name)

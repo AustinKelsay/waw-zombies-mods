@@ -134,7 +134,7 @@ bz_stations_is_station_enabled( station_id )
 }
 
 // ---------------------------------------------------------------------------
-// Curated 4-Map Coordinate Registry & Floor-Snap Helper
+// Curated Coordinate Registry & Floor-Snap Helper
 // ---------------------------------------------------------------------------
 
 bz_make_station_spec( id, display_name, hint_string, origin, angles, paired_with_native_pap, is_fallback )
@@ -172,6 +172,20 @@ bz_stations_get_map_specs( map_name )
 {
 	norm = bz_normalize_id( map_name );
 	specs = [];
+
+	if ( norm == "kinodertoten" )
+	{
+		// Lobby counter and stairs. UGX keeps its own machine in the projection room.
+		specs[0] = bz_make_station_spec( "perks", "Specialty Perk Station", "Press &&1 to open Specialty Perk Station",
+			( 110, 320, 4096 ), ( 0, 180, 0 ), false, false );
+		specs[1] = bz_make_station_spec( "class", "Class Altar", "Press &&1 to open Class Altar",
+			( -110, 320, 4096 ), ( 0, 0, 0 ), false, false );
+		specs[2] = bz_make_station_spec( "arsenal", "Squad Station", "Press &&1 to open Squad Station",
+			( 160, 22, 4096 ), ( 0, 270, 0 ), false, false );
+		specs[3] = bz_make_station_spec( "pap", "Pack-a-Punch Station", "Press &&1 to open Pack-a-Punch Station",
+			( -160, 22, 4096 ), ( 0, 270, 0 ), false, false );
+		return specs;
+	}
 
 	if ( norm == "nazi_zombie_factory" )
 	{

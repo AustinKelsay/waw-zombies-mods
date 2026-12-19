@@ -176,9 +176,7 @@ bz_pap_is_weapon_papped( player, weapon_name )
 	return bz_pap_is_scripted_single_pap( player, norm );
 }
 
-// Returns native *_upgraded weapon name ONLY on Der Riese (nazi_zombie_factory)
-// when level.zombie_weapons defines a valid upgrade asset; otherwise "" for
-// safe scripted Tier 1 PaP fallback on Nacht, Verruckt, Shi No Numa, or custom guns.
+// Resolve native upgrades from the map registry. An empty result selects scripted Tier 1.
 bz_pap_resolve_native_upgrade( weapon_name )
 {
 	norm = bz_normalize_id( weapon_name );
@@ -188,12 +186,19 @@ bz_pap_resolve_native_upgrade( weapon_name )
 	}
 
 	map_name = bz_get_map_name();
-	if ( map_name != "nazi_zombie_factory" )
+	if ( map_name == "kinodertoten" )
 	{
+		// A UGX upgrade_name alone does not establish that the variant is loaded.
+		candidate = norm + "_upgraded";
+		if ( IsDefined( level.zombie_weapons ) && IsDefined( level.zombie_weapons[norm] ) &&
+			IsDefined( level.zombie_weapons[candidate] ) )
+		{
+			return candidate;
+		}
 		return "";
 	}
 
-	if ( !IsDefined( level.zombie_weapons ) )
+	if ( map_name != "nazi_zombie_factory" || !IsDefined( level.zombie_weapons ) )
 	{
 		return "";
 	}

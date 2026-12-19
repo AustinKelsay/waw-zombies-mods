@@ -6,11 +6,12 @@ Nothing here proves what the engine does after exitLevel(); that needs a second 
 
 from __future__ import annotations
 
+from itertools import product
 import re
 import unittest
 from pathlib import Path
 
-from tests.gsc_runtime import FakeDvarStore, GscStruct, UNDEFINED, _waw_to_str, tokenize
+from tests.gsc_runtime import FakeDvarStore, GscArray, GscStruct, UNDEFINED, _waw_to_str, tokenize
 from tests.waw_sim import FakeEntity
 from tests.waw_sim.domains.gauntlet import GauntletBzRuntime
 from tests.waw_sim.domains.wipe import WipeGscRuntime
@@ -73,6 +74,52 @@ class TransitionRuntime(GauntletBzRuntime):
 
 def _lobby_handoff(map_name: str) -> list[tuple[str, str]]:
     return [("exitlevel", "False"), ("setuinextlevel", map_name)]
+
+
+class TestKinoRotation(unittest.TestCase):
+    def test_both_modes_resume_on_kino_and_leave_for_stock(self) -> None:
+        for roguelite, coop in product(("0", "1"), repeat=2):
+            with self.subTest(roguelite=roguelite, coop=coop):
+                start = TransitionRuntime(systemlink=coop)
+                start.dvars.set("gauntlet_roguelite", roguelite)
+                start.dvars.set("bz_kino_installed", "1")
+                start.dvars.set("gauntlet_test_stage_span", "6")
+                start.dvars.set("gauntlet_test_cycle_order",
+                                "nazi_zombie_prototype,kinodertoten,nazi_zombie_factory,nazi_zombie_asylum")
+                start.call(MODE, "on_stage_init")
+                state = start.level.get_field("gauntlet_state")
+                self.assertEqual(start.level.get_field("gauntlet_stage_info").next_display, "Kino der Toten")
+                self.assertTrue(start.call(MODE, "on_round_completed", 6))
+                expected = _lobby_handoff("kinodertoten") if coop == "1" else [("changelevel", "kinodertoten")]
+                self.assertEqual(start.engine_calls, expected)
+                self.assertEqual(start.dvars.get("gauntlet_next_display"), "Kino der Toten")
+
+                kino = TransitionRuntime()
+                kino.dvars = start.dvars
+                kino.level.set_field("script", "kinodertoten")
+                kino.level.set_field("zombie_vars", GscArray())
+                kino.call(MODE, "on_stage_init")
+                resumed = kino.level.get_field("gauntlet_state")
+                self.assertEqual((resumed.run_id, resumed.stage, resumed.start_round), (state.run_id, 2, 7))
+                self.assertEqual(kino.level.get_field("gauntlet_stage_info").display_name, "Kino der Toten")
+                self.assertEqual(resumed.next_map, "nazi_zombie_factory")
+                self.assertEqual(kino.dvars.get("gauntlet_pending_transition"), "0")
+                self.assertTrue(kino.call(MODE, "on_round_completed", 12))
+                dest = "nazi_zombie_factory"
+                self.assertEqual(kino.engine_calls, _lobby_handoff(dest) if coop == "1" else [("changelevel", dest)])
+
+    def test_disabled_kino_cannot_be_queued_or_resumed(self) -> None:
+        gsc = TransitionRuntime()
+        state = gsc.call(STATE, "init_fresh_run", "old", "nazi_zombie_prototype")
+        state.set_field("next_map", "kinodertoten")
+        advanced = gsc.call(STATE, "advance_run_state", state, 6)
+        self.assertIn(advanced.current_map, ("nazi_zombie_asylum", "nazi_zombie_sumpf", "nazi_zombie_factory"))
+        gsc.dvars.set("gauntlet_current_map", "kinodertoten")
+        pending = gsc.call(STATE, "load_run_state")
+        self.assertTrue(gsc.call(STATE, "should_reset_stale_run", pending, "kinodertoten", False))
+        gsc.level.set_field("script", "kinodertoten")
+        gsc.call(MODE, "on_stage_init")
+        self.assertEqual(gsc.events("STAGE_INIT"), [])
 
 
 class TestCoopLatch(unittest.TestCase):
@@ -231,6 +278,7 @@ class TestCoopLatch(unittest.TestCase):
     def test_classic_mode_latches_nothing(self) -> None:
         gsc = TransitionRuntime(systemlink="1")
         gsc.dvars.set("gauntlet_enabled", "0")
+        gsc.dvars.set("bz_kino_installed", "1")
         gsc.call(MODE, "on_stage_init")
         self.assertEqual(gsc.events("SESSION_MODE"), [])
         self.assertIs(gsc.level.get_field("gauntlet_coop_latched"), UNDEFINED)

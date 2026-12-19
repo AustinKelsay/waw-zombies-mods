@@ -222,6 +222,10 @@ on_pre_zombiemode_init()
 	}
 
 	maps\_bz_hooks::ensure_bz_dvars();
+	if ( GetDvarInt( "bz_kino_managed" ) == 1 )
+	{
+		PrecacheMenu( "bz_kino_switch" );
+	}
 	maps\_gauntlet_perks::precache_perk_shaders();
 }
 
@@ -233,11 +237,16 @@ on_stage_init()
 		return;
 	}
 
+	current_map = get_current_map_name();
+	if ( !maps\_gauntlet_rules::is_valid_stage_map( current_map ) )
+	{
+		return;
+	}
+
 	maps\_bz_hooks::ensure_bz_dvars();
 	ensure_handoff_dvars_registered();
 	maps\_gauntlet_transition::latch_session_mode();
 
-	current_map = get_current_map_name();
 	state = maps\_gauntlet_state::load_run_state();
 	force_fresh_run = ( GetDvarInt( "gauntlet_fresh_run" ) == 1 );
 	reset_reason = maps\_gauntlet_state::get_stale_run_reset_reason( state, current_map, force_fresh_run );
@@ -1361,7 +1370,10 @@ execute_stage_transition( next_state, next_info )
 		trans_fields[3] = maps\_gauntlet_log::kv( "next_stage", next_state.stage );
 		maps\_gauntlet_log::emit( "STAGE_TRANSITION", maps\_gauntlet_log::join_fields( trans_fields ) );
 
-		ChangeLevel( next_info.map_name, false );
+		if ( !maps\_gauntlet_transition::switch_map_package( next_info.map_name ) )
+		{
+			ChangeLevel( next_info.map_name, false );
+		}
 	}
 	else
 	{
