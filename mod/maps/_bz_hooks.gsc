@@ -2916,7 +2916,7 @@ bz_draw_after_spawn_in( carried, weapon )
 			return;
 		}
 		current = self GetCurrentWeapon();
-		if ( ( current == "zombie_colt" || current == "colt" ) && !IsDefined( carried[current] ) )
+		if ( ( current == "zombie_colt" || current == "colt" || current == "m9" ) && !IsDefined( carried[current] ) )
 		{
 			asked = true;
 			self SwitchToWeapon( weapon );

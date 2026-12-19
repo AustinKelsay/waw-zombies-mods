@@ -81,12 +81,14 @@ class Menus:
             words = part.split()
             if words[0] == "set":
                 self.dvars.set(words[1], " ".join(words[2:]))
+            elif words[0] == "setfromdvar":
+                self.dvars.set(words[1], self.dvars.get(words[2]))
             elif words[0] == "map":
                 self.maps.append(words[1])
 
     def run(self, body: str) -> None:
         text = re.sub(r"//[^\n]*", "", self.expand(body))
-        opened = re.search(r"\bopen (gauntlet_start_map|roguelite_start_map);", text)
+        opened = re.search(r"\bopen (gauntlet_start_map|roguelite_start_map|enhanced_start_map);", text)
         if opened:
             self.opened = opened.group(1)
         for m in _ACTION.finditer(text):
@@ -101,21 +103,45 @@ class Menus:
             else:
                 self.console(m["ec"])
 
+    def visible(self, condition: str) -> bool:
+        """Evaluate the pickers' integer comparisons and nested AND/OR groups."""
+        expr = self.expand(condition).strip().removeprefix("when").rstrip(";")
+        expr = re.sub(r"dvarInt\( (\w+) \) (!=|==) (\d+)", lambda m: str(int(
+            (self.dvars.get_int(m[1]) == int(m[3])) == (m[2] == "==")
+        )), expr)
+        expr = "".join(expr.split())
+        while "(" in expr:
+            group = re.search(r"\(([01&|]+)\)", expr)
+            if not group:
+                raise AssertionError(f"Unsupported visibility condition: {condition}")
+            value = any(all(term == "1" for term in part.split("&&")) for part in group[1].split("||"))
+            expr = expr[:group.start()] + str(int(value)) + expr[group.end():]
+        return expr == "1"
+
     def button(self, menu: str, label: str) -> None:
-        """Click a stock-menu choice button: run the macros on its line."""
-        (line,) = [ln for ln in self.texts[menu].splitlines() if f'"{label}"' in ln and "CHOICE_BUTTON" in ln]
-        self.run(line.split(f'"{label}"', 1)[1].split(', "', 1)[0].split(", when(", 1)[0])
+        """Click the visible choice with this label on a non-German profile."""
+        choices = []
+        for line in self.texts[menu].splitlines():
+            if f'"{label}"' not in line or "CHOICE_BUTTON" not in line:
+                continue
+            condition = re.search(r"dvarInt\( bz_kino_installed \) [!=]= 1", self.expand(line))
+            if not condition or self.visible(condition.group()):
+                choices.append(line)
+        if len(choices) != 1:
+            raise AssertionError(f"Expected one visible {label} button, found {len(choices)}")
+        self.run(choices[0].split(f'"{label}",', 1)[1].split(",", 1)[0])
 
     def choose_start_map(self, map_name: str) -> None:
         """Click the selected map in the actual mode-specific picker menu."""
-        menu = re.search(rf'GAUNTLET_START_MAP_MENU\( {self.opened}, "[^"]+", (\w+) \)',
+        menu = re.search(rf'GAUNTLET_START_MAP_MENU\( {self.opened}, "[^"]+", (\w+),',
                          self.texts["main.menu"])
         if not menu:
             raise AssertionError("Start Map picker is not open")
         inc = self.texts["gauntlet_menus.inc"]
-        match = re.search(rf'GAUNTLET_START_MAP_BUTTON\( \w+, \d+, "[^"]+", setup, "(map {map_name})" \)', inc)
-        if not match:
-            raise AssertionError(f"No launch button for {map_name}")
+        launch = "set bz_kino_request solo; quit" if map_name == "kinodertoten" else f"map {map_name}"
+        match = re.search(rf'GAUNTLET_START_MAP_BUTTON\( \w+, \d+, "[^"]+", setup, "({launch})", (.+) \)', inc)
+        if not match or not self.visible(match[2]):
+            raise AssertionError(f"No visible launch button for {map_name}")
         macro = next(m for m in _DEFINE.finditer(inc) if m.group(1) == "GAUNTLET_START_MAP_BUTTON")
         action = re.search(r"action \{(.*?)\}", macro.group(3)).group(1)
         self.run(action.replace("setup", menu.group(1)).replace("launch", f'"{match.group(1)}"'))
@@ -123,9 +149,9 @@ class Menus:
 
     def choose_coop_start_map(self, map_name: str) -> None:
         inc = self.texts["gauntlet_menus.inc"]
-        match = re.search(rf'GAUNTLET_COOP_START_MAP_BUTTON\( \w+, \d+, "[^"]+", "{map_name}" \)', inc)
-        if not match:
-            raise AssertionError(f"No Co-op Start Map button for {map_name}")
+        match = re.search(rf'GAUNTLET_COOP_START_MAP_BUTTON\( \w+, \d+, "[^"]+", "{map_name}", (\w+) \)', inc)
+        if not match or not self.visible(match[1]):
+            raise AssertionError(f"No visible Co-op Start Map button for {map_name}")
         macro = next(m for m in _DEFINE.finditer(inc) if m.group(1) == "GAUNTLET_COOP_START_MAP_BUTTON")
         action = re.search(r"action \{(.*?)\}", macro.group(3)).group(1)
         self.run(action.replace("mapName", f'"{map_name}"'))
@@ -305,9 +331,9 @@ class TestNoActionForgetsTheGate(MenuSession):
         strings = []
         for name in ("bz_menus.inc", "gauntlet_menus.inc", "pc_gamesetup_coop.menu", "main.menu"):
             strings += re.findall(r'"([^"\n]*set bz_enabled [^"\n]*)"', (self.stage / "ui" / name).read_text(encoding="latin1"))
-        # 5 in bz_menus.inc (Classic, 4 Solo), 1 Co-op accept, 8 in gauntlet_menus.inc (Gauntlet
+        # 3 in bz_menus.inc (Classic, shared Solo setup, Co-op accept), 8 in gauntlet_menus.inc (Gauntlet
         # Roguelite adds its Solo entry and Co-op mode 3), 1 LOCAL_ZOMBIE_RESET.
-        self.assertEqual(len(strings), 15)
+        self.assertEqual(len(strings), 12)
         for text in strings:
             with self.subTest(text=text):
                 values = dict(re.findall(r"set (\w+) (\w+)", text))

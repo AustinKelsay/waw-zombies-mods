@@ -1,0 +1,62 @@
+import unittest
+from extras.kino import play
+
+
+class KinoSwitch(unittest.TestCase):
+    def session(self, **changes):
+        values = dict.fromkeys(play.FIELDS, "")
+        values.update(run_id="run_4100", current_map=play.KINO, active="1", pending_transition="1",
+                      stage="2", cycle="1", start_round="7", target_round="13", total_rounds="6",
+                      announced_map="nazi_zombie_factory", player_points="n_wave=5590;n_friend=820",
+                      world_state="factory:1:-200/56", roguelite="1")
+        values.update(changes)
+        lines = ["KINO_SAVE|begin", *[f"KINO_FIELD|{k}={v}" for k,v in values.items()],
+                 "KINO_SWITCH|" + play.KINO]
+        return "\n".join("      dvar set gauntlet_event GAUNTLET_EVENT|" + row for row in lines)
+
+    def test_cycle(self):
+        nxt = play.follow(self.session(), False)
+        self.assertEqual((nxt.map, nxt.mode), (play.KINO, "roguelite"))
+        self.assertIn('set gauntlet_player_points "n_wave=5590;n_friend=820"', nxt.config)
+        self.assertIn('set gauntlet_world_state "factory:1:-200/56"', nxt.config)
+        self.assertNotIn("bz_kino_managed", nxt.config)
+
+    def test_normal_exit_and_incomplete_snapshot(self):
+        self.assertIsNone(play.follow("quit", False))
+        self.assertIsNone(play.follow(self.session().split("KINO_SWITCH")[0], False))
+        with self.assertRaises(ValueError):
+            play.follow(self.session().replace("KINO_FIELD|cycle", "IGNORED|cycle"), False)
+
+    def test_rejects_malformed_or_wrong_direction(self):
+        for bad in (dict(stage="0"),dict(player_points='evil";quit'),dict(current_map="unknown"),
+                    dict(pending_transition="0"),dict(stage="2\nquit")):
+            with self.assertRaises(ValueError):
+                play.follow(self.session(**bad), False)
+        with self.assertRaises(ValueError):
+            play.follow(self.session(), True)
+
+    def test_picker(self):
+        for mode, gauntlet, rogue in (("enhanced",0,0), ("gauntlet",1,0), ("roguelite",1,1)):
+            log = f"      dvar set gauntlet_enabled {gauntlet}\n      dvar set gauntlet_roguelite {rogue}\n      dvar set bz_kino_request solo\n"
+            self.assertEqual(play.follow(log, False), play.Start(play.KINO, mode))
+            self.assertIsNone(play.follow("chat: " + log.splitlines()[-1], False))
+
+    def test_fallback_without_wayland_keeps_the_user_display(self):
+        import os
+        from unittest.mock import patch
+        from extras.kino.window import game_window
+        with patch.dict(os.environ, {"DISPLAY": ":7"}, clear=True):
+            with game_window() as show:
+                self.assertIsNone(show)
+            self.assertEqual(os.environ["DISPLAY"], ":7")
+
+    def test_kino_starts_with_the_waw_mode_already_selected(self):
+        from pathlib import Path
+        path = Path(__file__).resolve().parents[1] / "mod/maps/createfx/kinodertoten_fx.gsc"
+        source = path.read_text()
+        self.assertLess(source.index("bz_enabled()"), source.index("level thread kino_accept_mode()"))
+        self.assertLess(source.index("ugxm_vote_menu_before_show"), source.index('"ugxm_vote_host", "start"'))
+        self.assertIn('notify( "menuresponse", "ugxm_vote_host", "start" )', source)
+        self.assertNotIn('"start_all"', source)
+        self.assertLess(source.index('["gamemode_classic"] = undefined'), source.index('"ugxm_vote_host", "start"'))
+        self.assertNotIn("setstat", source.lower())

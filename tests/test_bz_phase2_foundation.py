@@ -1424,12 +1424,11 @@ class TestArsenalStationPhase2AndMenus(unittest.TestCase):
             if "exp" in line and "text(" in line:
                 self.assertTrue(line.rstrip().endswith(";"), f"Missing semicolon: {line}")
 
-        # Enhancements launch macros in bz_menus.inc enable bz_elements_enabled 1
+        # Every direct Enhanced launch shares the same setup as the five-map picker.
+        for suffix in ("", "_PROTOTYPE", "_ASYLUM", "_SUMPF", "_KINO"):
+            self.assertIn(f"#define BZ_SOLO_START{suffix}_ACTION BZ_SOLO_SETUP_ACTION ", bz_inc_text)
         for macro in (
-            "BZ_SOLO_START_ACTION",
-            "BZ_SOLO_START_PROTOTYPE_ACTION",
-            "BZ_SOLO_START_ASYLUM_ACTION",
-            "BZ_SOLO_START_SUMPF_ACTION",
+            "BZ_SOLO_SETUP_ACTION",
             "BZ_COOP_ACCEPT_ACTION",
         ):
             m = re.search(rf"#define\s+{macro}\b.*?(?:\n\n|\Z)", bz_inc_text, re.DOTALL)

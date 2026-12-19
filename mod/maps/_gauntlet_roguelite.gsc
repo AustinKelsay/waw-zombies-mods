@@ -265,6 +265,17 @@ roguelite_get_map_spots( map_name )
 	spots = [];
 	m = tolower( map_name );
 
+	// Kino lobby, around the perimeter of the station cluster.
+	if ( m == "kinodertoten" )
+	{
+		spots[spots.size] = make_spot( "k_west", "west", ( -370, -80, 4096 ), 0 );
+		spots[spots.size] = make_spot( "k_east", "east", ( 370, 0, 4096 ), 180 );
+		spots[spots.size] = make_spot( "k_south", "south", ( -80, -290, 4096 ), 90 );
+		spots[spots.size] = make_spot( "k_left", "left", ( -370, 240, 4096 ), 0 );
+		spots[spots.size] = make_spot( "k_right", "right", ( 370, 240, 4096 ), 180 );
+		return spots;
+	}
+
 	// Final origins from roguelite_spot_survey_<map> (ROGUELITE_MACHINE x/y/z/yaw), each one
 	// photographed. A zone holds one machine at most; a zone with two spots varies its spot.
 	// The offline guard keeps these clear of stock triggers, barricades, Stations and each other.

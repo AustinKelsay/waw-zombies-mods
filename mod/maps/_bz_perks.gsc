@@ -121,6 +121,19 @@ bz_perks_get_weapon_move_scale( weapon_name )
 		return 1.0;
 	}
 
+	// UGX 1.0.4 moveSpeedScale values. The upgraded M60 loses the base gun's penalty.
+	if ( IsDefined( level.script ) && tolower( level.script ) == "kinodertoten" )
+	{
+		if ( w == "thunderg" || w == "thunderg_upgraded" )
+		{
+			return 0.75;
+		}
+		if ( IsSubStr( ",ak47,ak47_upgraded,m249saw,m249saw_upgraded,m4a1,m4a1_upgraded,m60,pp19,pp19_upgraded,rpd,rpd_upgraded,", "," + w + "," ) )
+		{
+			return 0.9;
+		}
+	}
+
 	// Launchers & flamethrower (heaviest)
 	if ( IsSubStr( w, "panzerschrek" ) || IsSubStr( w, "panzershreck" ) ||
 		IsSubStr( w, "bazooka" ) || IsSubStr( w, "flamethrower" ) ||

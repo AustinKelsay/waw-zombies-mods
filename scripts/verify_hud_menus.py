@@ -359,8 +359,9 @@ def patch_main_menu(source: str) -> str:
         closing = text.rfind("}")
         text = (
             text[:closing]
-            + '    GAUNTLET_START_MAP_MENU( gauntlet_start_map, "Zombie Gauntlet - Start Map", GAUNTLET_SOLO_START_ACTION )' + newline
-            + '    GAUNTLET_START_MAP_MENU( roguelite_start_map, "Gauntlet Roguelite - Start Map", GAUNTLET_ROGUELITE_SOLO_START_ACTION )' + newline
+            + '    GAUNTLET_START_MAP_MENU( enhanced_start_map, "Enhanced Mode - Choose Map", BZ_SOLO_SETUP_ACTION, "Play one map with perks, classes, gear and Companions." )' + newline
+            + '    GAUNTLET_START_MAP_MENU( gauntlet_start_map, "Zombie Gauntlet - Start Map", GAUNTLET_SOLO_START_ACTION, GAUNTLET_START_HINT )' + newline
+            + '    GAUNTLET_START_MAP_MENU( roguelite_start_map, "Gauntlet Roguelite - Start Map", GAUNTLET_ROGUELITE_SOLO_START_ACTION, GAUNTLET_START_HINT )' + newline
             + text[closing:]
         )
     return text

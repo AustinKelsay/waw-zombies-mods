@@ -201,3 +201,33 @@ exit_solo( path )
 	log_path( path, "solo_exit", "" );
 	exitLevel( false );
 }
+
+// UGX overrides stock scripts and fills the sound pool. The local launcher
+// changes the mounted files on the boundary, then restores only the Run.
+switch_map_package( next_map )
+{
+	if ( GetDvarInt( "bz_kino_managed" ) != 1 || GetDvarInt( "bz_kino_installed" ) != 1 )
+	{
+		return false;
+	}
+	current_map = maps\_gauntlet_mode::get_current_map_name();
+	if ( ( current_map == "kinodertoten" ) == ( next_map == "kinodertoten" ) )
+	{
+		return false;
+	}
+	players = GetPlayers();
+	if ( players.size != 1 || GetDvarInt( "onlinegame" ) || GetDvarInt( "systemlink" ) )
+	{
+		return false;
+	}
+	keys = StrTok( "active,run_id,cycle,stage,current_map,announced_map,start_round,target_round,total_rounds,pending_transition,player_points,player_perks,bz_perm,bz_perks,bz_weapons,bz_gear,bz_companions,disconnected_players,spectators,world_state,roguelite_last,directive_last,boons,bounty_last,roguelite", "," );
+	maps\_gauntlet_log::emit( "KINO_SAVE", "begin" );
+	for ( i = 0; i < keys.size; i++ )
+	{
+		value = GetDvar( "gauntlet_" + keys[i] );
+		maps\_gauntlet_log::emit( "KINO_FIELD", keys[i] + "=" + value );
+	}
+	maps\_gauntlet_log::emit( "KINO_SWITCH", next_map );
+	players[0] openMenu( "bz_kino_switch" );
+	return true;
+}
