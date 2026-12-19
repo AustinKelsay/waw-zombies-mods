@@ -1,4 +1,5 @@
 """Kino gameplay through the offline GSC simulator, with only UGX guns in the map registry."""
+import math
 import unittest
 from pathlib import Path
 
@@ -58,15 +59,78 @@ class KinoGameplay(unittest.TestCase):
         self.assertEqual([
             (s.id, s.zone, s.origin.to_list(), s.yaw) for s in spots.to_list()
         ], [
-            ("k_west", "west", [-370, -80, 4096], 0),
-            ("k_east", "east", [370, 0, 4096], 180),
-            ("k_south", "south", [-80, -290, 4096], 90),
-            ("k_left", "left", [-370, 240, 4096], 0),
-            ("k_right", "right", [370, 240, 4096], 180),
+            ("k_lobby", "start_zone", [370, 0, 4096], 180),
+            ("k_hall", "zone2", [1584, 1238, 3912], 90),
+            ("k_dressing", "zone3", [1220, 1886, 3912], 90),
+            ("k_stage", "zone4", [-60, 2666, 3944], 270),
+            ("k_alley", "zone6", [-854, 1464, 4016], 180),
         ])
         self.assertTrue(all(s.fixed for s in spots.to_list()))
+        # Closest use trigger or barricade at each floor in the A-Grand update.
+        obstacles = [(554, -75), (1436, 1220), (1036, 1868), (169, 2637), (-692, 1696)]
+        stations = self.call(STATIONS, "bz_stations_get_map_specs", KINO).to_list()
+        for spot in spots.to_list():
+            xy = spot.origin.to_list()[:2]
+            self.assertGreater(min(math.dist(xy, p) for p in obstacles), 140)
+            self.assertGreater(min(math.dist(xy, s.origin.to_list()[:2]) for s in stations), 128)
         picked = self.call(ROGUE, "roguelite_pick_spots", spots, 3).to_list()
         self.assertEqual(len({s.zone for s in picked}), 3)
+
+    def test_kino_supplies_missing_map_entities_and_preserves_active_chest(self):
+        pad, closed, open_box = GscStruct(), GscStruct(), GscStruct()
+        pad.set_field("origin", GscArray([-362.7, 1951.6, 3976]))
+        open_box.set_field("grab_weapon_hint", True)
+        self.gsc.world_entities[("targetname", "kino_teleporter_fxspot")] = [pad]
+        self.gsc.world_entities[("targetname", "treasure_chest_use")] = [closed, open_box]
+        self.call(r"maps\createfx\kinodertoten_fx", "kino_prepare_entities")
+        point, = self.gsc.spawned_entities
+        self.assertEqual(point.get_field("targetname"), "kino_teleporter_zombiegoto")
+        self.assertEqual(point.get_field("origin").to_list(), [-362.7, 1951.6, 3976])
+        self.assertFalse(closed.grab_weapon_hint)
+        self.assertTrue(open_box.grab_weapon_hint)
+        self.gsc.world_entities[("targetname", "kino_teleporter_zombiegoto")] = [point]
+        self.call(r"maps\createfx\kinodertoten_fx", "kino_prepare_entities")
+        self.assertEqual(self.gsc.spawned_entities, [point])
+
+    def test_kino_single_pap_tracks_pickups_without_starting_the_mover(self):
+        self.gsc.level.set_field("flag", GscArray())
+        self.gsc.level.set_field("vending_upgrade_trigger", GscArray([GscStruct()]))
+        self.call(r"maps\createfx\kinodertoten_fx", "kino_prepare_round")
+        self.assertIs(self.gsc.level.flag["dog_round"], False)
+        self.gsc.level.flag.set_item("dog_round", True)
+        self.assertEqual(self.gsc.level.ugx_current_pap_trig, 0)
+        self.assertEqual(self.gsc.level.ugx_pap_uses, 0)
+        self.assertGreater(self.gsc.level.ugx_pap_uses_before_move, 0)
+        self.gsc.level.set_field("ugx_pap_uses", 3)
+        self.call(r"maps\createfx\kinodertoten_fx", "kino_prepare_round")
+        self.assertEqual(self.gsc.level.ugx_pap_uses, 3)
+        self.assertIs(self.gsc.level.flag["dog_round"], True)
+
+    def test_kino_spawn_keeps_live_ugx_powerup_timers(self):
+        self.boot()
+        self.call(HOOKS, "bz_on_player_spawned", self.player)
+        timers = self.player.get_field("ugxm_powerup_time")
+        timers.set_item("killshot", 10)
+        self.call(HOOKS, "bz_on_player_spawned", self.player)
+        self.assertEqual(self.player.get_field("ugxm_powerup_time")["killshot"], 10)
+
+    def test_squad_follows_both_legs_through_the_image_room(self):
+        from tests.test_bz_companions import _companions, _hire, _setup
+
+        _, gsc, (owner,) = _setup(KINO)
+        owner.set_pos(-360, 1948, 3976)
+        # The simulator's default plane is z=0. Use the floor at each landing.
+        gsc.bullet_trace_fn = lambda start, end: {
+            "fraction": .333, "position": GscArray([start[0], start[1], owner.get_pos()[2]])
+        }
+        _hire(gsc, owner)
+        companion, = _companions(gsc)
+        transfer = (2520, 1918, 4228)
+        for pos in (transfer, (32, 704, 4320), transfer, (-32, -144, 4105)):
+            owner.set_pos(*pos)
+            gsc.call(COMPANIONS, "bz_companions_sample_owner", owner)
+            self.assertEqual(gsc.call(COMPANIONS, "bz_companions_tick_follow", companion, .1), "warp")
+            self.assertLess(sum((a - b)**2 for a, b in zip(companion.get_pos(), pos)), 120**2)
 
     def test_ultimis_and_ugx_companion_tiers(self):
         self.boot()

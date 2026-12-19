@@ -1136,6 +1136,11 @@ bz_on_player_spawned( player )
 		return;
 	}
 
+	// Kino checks Killshot on the first hit, before UGX creates the player's timer table.
+	if ( bz_get_map_name() == "kinodertoten" && !IsDefined( player.ugxm_powerup_time ) )
+	{
+		player.ugxm_powerup_time = [];
+	}
 	maps\_bz_test_seam::bz_test_sync_client_stage( player );
 
 	if ( !IsDefined( level.bz_spawn_identity_announced ) )

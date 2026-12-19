@@ -72,11 +72,15 @@ class KinoAddon(unittest.TestCase):
         active = self.root / "players/profiles/active.txt"
         active.parent.mkdir(parents=True)
         active.write_bytes(b"Player")
+        marker = self.root / "__CoDWaW"
+        marker.touch()
         calls = []
         loads = []
 
         def fake_game(command, game, logfile, prefix, show):
             self.assertEqual(active.read_bytes(), b"Player")
+            self.assertFalse(marker.exists())
+            marker.touch()
             calls.append(command)
             if logfile.parent == base:
                 active.write_bytes(b"$$$")

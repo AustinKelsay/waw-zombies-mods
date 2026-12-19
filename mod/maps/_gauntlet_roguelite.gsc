@@ -265,14 +265,15 @@ roguelite_get_map_spots( map_name )
 	spots = [];
 	m = tolower( map_name );
 
-	// Kino lobby, around the perimeter of the station cluster.
+	// A-Grand's zone names follow the door flags. Lobby, lower hall, dressing room,
+	// backstage and alley give both routes to the switch a chance at a machine.
 	if ( m == "kinodertoten" )
 	{
-		spots[spots.size] = make_spot( "k_west", "west", ( -370, -80, 4096 ), 0 );
-		spots[spots.size] = make_spot( "k_east", "east", ( 370, 0, 4096 ), 180 );
-		spots[spots.size] = make_spot( "k_south", "south", ( -80, -290, 4096 ), 90 );
-		spots[spots.size] = make_spot( "k_left", "left", ( -370, 240, 4096 ), 0 );
-		spots[spots.size] = make_spot( "k_right", "right", ( 370, 240, 4096 ), 180 );
+		spots[spots.size] = make_spot( "k_lobby", "start_zone", ( 370, 0, 4096 ), 180 );
+		spots[spots.size] = make_spot( "k_hall", "zone2", ( 1584, 1238, 3912 ), 90 );
+		spots[spots.size] = make_spot( "k_dressing", "zone3", ( 1220, 1886, 3912 ), 90 );
+		spots[spots.size] = make_spot( "k_stage", "zone4", ( -60, 2666, 3944 ), 270 );
+		spots[spots.size] = make_spot( "k_alley", "zone6", ( -854, 1464, 4016 ), 180 );
 		return spots;
 	}
 
@@ -966,7 +967,7 @@ roguelite_power_flag( map_name )
 	{
 		return "electric_switch_used";
 	}
-	if ( map_name == "nazi_zombie_factory" )
+	if ( map_name == "nazi_zombie_factory" || map_name == "kinodertoten" )
 	{
 		return "electricity_on";
 	}

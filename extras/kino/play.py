@@ -3,6 +3,7 @@ import argparse
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
+import json
 import os
 from pathlib import Path
 import re
@@ -18,6 +19,34 @@ FIELDS = ("active run_id cycle stage current_map announced_map start_round targe
           "boons bounty_last roguelite").split()
 MOD = "waw_gauntlet"
 HOME = r"C:\users\steamuser\AppData\Local\Activision\CoDWaW"
+
+
+def resolution(value):
+    if not re.fullmatch(r"[1-9][0-9]{2,3}[xX][1-9][0-9]{2,3}", value):
+        raise argparse.ArgumentTypeError("Expected a resolution such as 2560x1440")
+    return value.lower()
+
+
+def detect_resolution():
+    """Read physical pixels before game_window replaces the desktop display."""
+    for cmd in (["hyprctl", "monitors", "-j"], ["wlr-randr", "--json"], ["xrandr", "--query"]):
+        try:
+            output = subprocess.check_output(cmd, stderr=subprocess.DEVNULL, text=True, timeout=2)
+            if cmd[0] == "xrandr":
+                screens = re.findall(r" connected (primary )?([0-9]+x[0-9]+)[+-]", output)
+                if screens:
+                    return resolution(max(screens, key=lambda pair: bool(pair[0]))[1])
+                continue
+            monitors = json.loads(output)
+            if cmd[0] == "hyprctl":
+                mode = next(m for m in monitors if m.get("focused"))
+            else:
+                mode = next(m for screen in monitors for m in screen["modes"] if m.get("current"))
+            return resolution(f'{mode["width"]}x{mode["height"]}')
+        except (OSError, subprocess.SubprocessError, ValueError, TypeError, AttributeError,
+                KeyError, StopIteration, argparse.ArgumentTypeError):
+            continue
+    return "1280x720"
 
 
 @dataclass(frozen=True)
@@ -164,6 +193,10 @@ def run(start, appdata, command, game, logs, private_prefix=None, show=None):
             if start.config:
                 cfg.write_text(start.config, encoding="ascii")
             args = arguments(start, cfg.relative_to(mod).as_posix())
+            # A crash can leave this behind between sessions or during a map switch.
+            # Only clear it under the dedicated Proton prefix lock.
+            if private_prefix is not None:
+                (appdata / "__CoDWaW").unlink(missing_ok=True)
             with preserve_offline_profile(appdata, private_prefix):
                 code = launch([*command, *args], game, logfile, private_prefix, show)
         if not logfile.is_file():
@@ -183,6 +216,7 @@ def main():
     parser.add_argument("--game", type=Path)
     parser.add_argument("--mode", choices=("menu", "enhanced", "gauntlet", "roguelite"), default="menu")
     parser.add_argument("--map", choices=MAPS)
+    parser.add_argument("--resolution", type=resolution, metavar="WxH", help="Override the monitor resolution")
     parser.add_argument("--coop", action="store_true", help="Open the Kino party menu")
     args = parser.parse_args()
     root = args.root.resolve()
@@ -192,7 +226,11 @@ def main():
     if os.name == "nt":
         appdata = Path(os.environ["LOCALAPPDATA"]) / "Activision/CoDWaW"
         command = [str(game / "CoDWaW.exe")]
+        if args.resolution:
+            command.extend(["+set", "r_mode", args.resolution])
     else:
+        size = args.resolution or detect_resolution()
+        print("WaW resolution", size, flush=True)
         steam = Path.home() / ".local/share/Steam"
         prefix = root / "test"
         appdata = prefix / "pfx/drive_c/users/steamuser/AppData/Local/Activision/CoDWaW"
@@ -202,7 +240,7 @@ def main():
         os.environ.setdefault("WINE_D3D_CONFIG", "VideoMemorySize=512")
         command = [str(steam / "steamapps/common/Proton - Experimental/proton"), "waitforexitandrun",
                    str(game / "CoDWaW.exe"), "+set", "fs_homepath", HOME, "+set", "r_fullscreen", "0",
-                   "+set", "r_mode", "1280x720", "+set", "vid_xpos", "0", "+set", "vid_ypos", "0",
+                   "+set", "r_mode", size, "+set", "vid_xpos", "0", "+set", "vid_ypos", "0",
                    "+set", "r_aaSamples", "1", "+set", "r_picmip_manual", "1", "+set", "r_picmip", "0",
                    "+set", "r_picmip_bump", "1", "+set", "r_picmip_spec", "1"]
     name = KINO if args.coop else args.map or ""
@@ -216,7 +254,7 @@ def main():
     with (root / ".kino.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         from window import game_window
-        with game_window() as show:
+        with game_window(size) as show:
             if show:
                 command[command.index("r_fullscreen") + 1] = "1"
             return run(start, appdata, command, game, root / "sessions", prefix, show)

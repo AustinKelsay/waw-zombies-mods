@@ -34,7 +34,7 @@ def _stop(process):
 
 
 @contextmanager
-def game_window():
+def game_window(size):
     if not os.environ.get("WAYLAND_DISPLAY") or not shutil.which("Xwayland"):
         yield None
         return
@@ -42,7 +42,7 @@ def game_window():
         auth = Path(tmp) / "Xauthority"
         cookie = _cookie(auth)
         cmd = ["Xwayland", ":" + str(200 + secrets.randbelow(30000)), "-displayfd", "1", "-noreset", "-nolisten", "tcp",
-               "-geometry", "1280x720", "-fullscreen", "-auth", str(auth)]
+               "-geometry", size, "-fullscreen", "-auth", str(auth)]
         server = subprocess.Popen(cmd, stdout=subprocess.PIPE)
         backdrop = None
         saved = dict(os.environ)
@@ -59,7 +59,7 @@ def game_window():
             os.environ.update(DISPLAY=":" + number.decode("ascii"), XAUTHORITY=str(auth),
                               XDG_SESSION_TYPE="x11")
             os.environ.pop("WAYLAND_DISPLAY", None)
-            backdrop = subprocess.Popen([sys.executable, __file__], stdin=subprocess.PIPE,
+            backdrop = subprocess.Popen([sys.executable, __file__, size], stdin=subprocess.PIPE,
                                         env=dict(os.environ, GDK_BACKEND="x11", GDK_SCALE="1",
                                                  GDK_DPI_SCALE="1", NO_AT_BRIDGE="1"))
             print("WaW display", os.environ["DISPLAY"], flush=True)
@@ -90,7 +90,54 @@ def game_window():
             server.stdout.close()
 
 
-def draw_loading_screen():
+def is_settings_dialog(title, wm_class):
+    return title == "Set Optimal Settings?" and wm_class == ("steam_app_10090", "steam_app_10090")
+
+
+def watch_startup(GLib):
+    # Only the private Xwayland backdrop runs this. WaW can re-detect the CPU
+    # on a map switch even when its crash marker and profile are both clean.
+    try:
+        from Xlib import X, XK, display, error
+        from Xlib.ext import xtest
+    except ImportError:
+        return
+    try:
+        connection = display.Display()
+    except (OSError, error.DisplayError):
+        return
+
+    deadline = GLib.get_monotonic_time() + 20_000_000
+
+    def check():
+        try:
+            if GLib.get_monotonic_time() < deadline:
+                # Rootful Xwayland has no window manager. Focus may still be PointerRoot.
+                focus = connection.get_input_focus().focus
+                candidates = connection.screen().root.query_tree().children if focus in (X.NONE, X.PointerRoot) else [focus]
+                dialog = next((w for w in candidates if w.get_attributes().map_state == X.IsViewable
+                               and is_settings_dialog(w.get_wm_name(), w.get_wm_class())), None)
+                if dialog is None:
+                    return True
+                # Alt+N keeps the player's settings. Scope input to this one Wine dialog.
+                if focus in (X.NONE, X.PointerRoot):
+                    dialog.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
+                if connection.has_extension("XTEST") and connection.get_input_focus().focus == dialog:
+                    alt, no = (connection.keysym_to_keycode(XK.string_to_keysym(k)) for k in ("Alt_L", "n"))
+                    for action, key in ((X.KeyPress, alt), (X.KeyPress, no), (X.KeyRelease, no), (X.KeyRelease, alt)):
+                        xtest.fake_input(connection, action, key)
+                    connection.sync()
+        except error.BadWindow:
+            return True
+        except (OSError, error.DisplayError, error.XError):
+            pass
+        connection.close()
+        return False
+
+    GLib.timeout_add(100, check)
+
+
+def draw_loading_screen(size):
     import gi
     gi.require_version("Gtk", "3.0")
     from gi.repository import Gtk, GLib
@@ -103,12 +150,17 @@ def draw_loading_screen():
     window = Gtk.Window(type=Gtk.WindowType.POPUP)
     window.set_accept_focus(False)
     window.set_focus_on_map(False)
-    window.set_default_size(1280, 720)
+    window.set_default_size(*map(int, size.split("x")))
     window.set_title("WaW Zombies")
     window.move(0, 0)
     state = ["", "menu", False, ""]
+    announced = None
 
     def render(widget, ctx):
+        width, height = widget.get_allocated_width(), widget.get_allocated_height()
+        scale = min(width / 1280, height / 720)
+        ctx.translate((width - 1280 * scale) / 2, (height - 720 * scale) / 2)
+        ctx.scale(scale, scale)
         name, mode, lobby, stage = state
         ctx.set_source_rgb(.025, .025, .023)
         ctx.paint()
@@ -129,11 +181,16 @@ def draw_loading_screen():
         return True
 
     def receive(fd, condition):
+        nonlocal announced
         line = sys.stdin.readline()
         if not line:
             Gtk.main_quit()
             return False
         state[:] = json.loads(line)
+        # A handoff is announced during shutdown and again before Proton starts.
+        if announced != line:
+            watch_startup(GLib)
+            announced = line
         window.queue_draw()
         return True
 
@@ -146,4 +203,4 @@ def draw_loading_screen():
 
 
 if __name__ == "__main__":
-    draw_loading_screen()
+    draw_loading_screen(sys.argv[1])

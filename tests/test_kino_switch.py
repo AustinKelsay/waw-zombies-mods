@@ -1,4 +1,7 @@
+import argparse
+import subprocess
 import unittest
+from unittest.mock import patch
 from extras.kino import play
 
 
@@ -41,12 +44,38 @@ class KinoSwitch(unittest.TestCase):
             self.assertEqual(play.follow(log, False), play.Start(play.KINO, mode))
             self.assertIsNone(play.follow("chat: " + log.splitlines()[-1], False))
 
+    @patch("subprocess.check_output")
+    def test_focused_monitor_and_fallbacks(self, query):
+        query.return_value = '[{"width":1920,"height":1080},{"focused":true,"width":2560,"height":1440}]'
+        self.assertEqual(play.detect_resolution(), "2560x1440")
+        query.side_effect = [FileNotFoundError(), '[{"modes":[{"width":1920,"height":1200,"current":true}]}]']
+        self.assertEqual(play.detect_resolution(), "1920x1200")
+        query.side_effect = ["bad", subprocess.TimeoutExpired("wlr-randr", 2),
+                             "DP-1 connected 800x600+0+0\nDP-2 connected primary 1600x900+800+0"]
+        self.assertEqual(play.detect_resolution(), "1600x900")
+        query.side_effect = OSError()
+        self.assertEqual(play.detect_resolution(), "1280x720")
+
+    def test_resolution_argument(self):
+        self.assertEqual(play.resolution("1920X1080"), "1920x1080")
+        for value in ("0x0", "1920x", "-1x720", "1280x720 +quit", "99999x99999"):
+            with self.assertRaises(argparse.ArgumentTypeError):
+                play.resolution(value)
+
+    def test_only_waw_hardware_dialog_is_eligible(self):
+        from extras.kino.window import is_settings_dialog
+        waw = ("steam_app_10090", "steam_app_10090")
+        self.assertTrue(is_settings_dialog("Set Optimal Settings?", waw))
+        self.assertFalse(is_settings_dialog("Set Optimal Settings?", ("other", "other")))
+        self.assertFalse(is_settings_dialog("Set Optimal Settings?", None))
+        self.assertFalse(is_settings_dialog("Create Online Profile", waw))
+        self.assertFalse(is_settings_dialog("Call of Duty", waw))
+
     def test_fallback_without_wayland_keeps_the_user_display(self):
         import os
-        from unittest.mock import patch
         from extras.kino.window import game_window
         with patch.dict(os.environ, {"DISPLAY": ":7"}, clear=True):
-            with game_window() as show:
+            with game_window("1920x1080") as show:
                 self.assertIsNone(show)
             self.assertEqual(os.environ["DISPLAY"], ":7")
 
