@@ -290,6 +290,12 @@ def patch_main_menu(source: str) -> str:
     newline = "\r\n" if "\r\n" in source else "\n"
     text = _ensure_include_gauntlet_menus(source)
 
+    # The local controller signs in asynchronously. Wait for focus to
+    # return from the profile dialog before starting the LAN party.
+    if "BZ_KINO_LAN_BOOT" not in text:
+        text = re.sub(r'(name\s+main_text\b[\s\S]*?\bonOpen\s*\{)',
+                      lambda m: m[1] + newline + "\t\t\tBZ_KINO_LAN_BOOT", text, count=1)
+
     # 1. Ensure LOCAL_ZOMBIE_RESET also resets gauntlet_enabled to 0 for Classic Mode entries
     zombie_reset_re = re.compile(r'(exec\s+"set zombiemode 0)";')
     if 'set gauntlet_enabled 0' not in text:

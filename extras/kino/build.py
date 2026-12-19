@@ -2,12 +2,14 @@
 import argparse
 import hashlib
 import os
+import re
+import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 HERE = Path(__file__).resolve().parent
-RELEASE = HERE.parents[1] / 'dist/release/waw_gauntlet'
+RELEASE = HERE.parent.parent / 'dist/release/waw_gauntlet'
 CALLBACK = 'maps/createfx/kinodertoten_fx.gsc'
 
 
@@ -23,8 +25,8 @@ KINO_HASHES = {
     "ugxm_guns.iwd": "5a7199de9f25e8bd8b1710423dfc9e2b4d7ea1663227da89bab8da2d9a84436a",
 }
 RELEASE_HASHES = {
-    "mod.ff": "7b9d288d6645f2eaf1504b756ef3cd6313bb016668214e5b751797507be2dc9e",
-    "waw_gauntlet.iwd": "811fe6c550c15b1dd5e798527750cf648e1bc55974e6769505fb3c08fd1466e6"
+    "mod.ff": "578879beafa67ee7ce76fbf40c462a1c94ce07c5e8337c5a12d1ac683652f564",
+    "waw_gauntlet.iwd": "c2bd42b48efa6135521ff069ab34b68ff64cab07c3bc3e543c43969b567646e8"
 }
 
 
@@ -37,12 +39,28 @@ def verify(folder, hashes):
 
 def link(source, dest):
     if os.name == "nt":
-        os.link(source, dest)
+        try:
+            os.link(source, dest)
+        except OSError as exc:
+            if exc.winerror != 17:  # ERROR_NOT_SAME_DEVICE (kit extracted on another drive)
+                raise
+            shutil.copyfile(source, dest)
     else:
         dest.symlink_to(source)
 
 
-def install(kino, release, mods):
+FONT = "images/gamefonts_pc.iwi"
+LAN_FONT = "zz_kino_lan.iwd"
+
+
+def stock_font(game):
+    # UGX supplies an incompatible atlas for the stock lobby. Read the
+    # matching font from the player's own installation, never from the kit.
+    with ZipFile(game / "main/localized_english_iw00.iwd") as archive:
+        return archive.read(FONT)
+
+
+def install(kino, release, mods, game=None):
     kino, release, mods = (p.resolve(strict=True) for p in (kino, release, mods))
     base = mods / "waw_gauntlet"
     # A player may already have this exact build installed. Add only the
@@ -66,12 +84,78 @@ def install(kino, release, mods):
                 link(release / name, staged / name)
             profile = staged / "kino"
             profile.mkdir()
+        # The frontend reads mod.ff before loading the map. For LAN, mount
+        # our menus first and load UGX's fastfile only on entry to Kino.
         for name in KINO_HASHES:
-            link(kino / name, profile / name)
-        link(release / "mod.ff", profile / "localized_kinodertoten.ff")
+            dest = "localized_kinodertoten.ff" if game and name == "mod.ff" else name
+            link(kino / name, profile / dest)
+        link(release / "mod.ff", profile / ("mod.ff" if game else "localized_kinodertoten.ff"))
+        if game:
+            with ZipFile(profile / LAN_FONT, "x") as archive:
+                archive.writestr(ZipInfo(FONT), stock_font(game))
         link(release / "waw_gauntlet.iwd", profile / "waw_gauntlet.iwd")
         staged.rename(target)
     return base
+
+
+def library_paths(text):
+    # Steam uses "path" in current libraries and numeric keys in older VDFs.
+    return [Path(path.replace("\\\\", "\\")) for path in
+            re.findall(r'(?im)^\s*"(?:path|[0-9]+)"\s*"([^"\r\n]+)"', text)]
+
+
+def steam_roots():
+    if os.name == "nt":
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as key:
+                yield Path(winreg.QueryValueEx(key, "SteamPath")[0])
+        except OSError:
+            pass
+    for key in ("ProgramFiles(x86)", "ProgramFiles"):
+        if os.environ.get(key):
+            yield Path(os.environ[key]) / "Steam"
+
+
+def find_game(roots=None):
+    for root in steam_roots() if roots is None else roots:
+        libraries = [root]
+        try:
+            libraries += library_paths((root / "steamapps/libraryfolders.vdf").read_text(encoding="utf-8-sig"))
+        except (OSError, UnicodeError):
+            pass
+        for library in libraries:
+            game = library / "steamapps/common/Call of Duty World at War"
+            if (game / "CoDWaW.exe").is_file():
+                return game
+    return None
+
+
+def setup(mods, kit, game):
+    kino = mods / "kinodertoten_updated"
+    base = mods / "waw_gauntlet"
+    if not (kino / "kinodertoten.ff").is_file():
+        raise FileNotFoundError(f"Install A-Grand's kinodertoten_updated (UGX 1.0.4) first. "
+                                f"Place kinodertoten.ff directly inside {kino}, then run Setup Kino.cmd again.")
+    release = base if base.exists() else kit / "waw_gauntlet"
+    if not release.is_dir():
+        raise FileNotFoundError(f"Use the kit with the 0.25.0 release or install it at {base}.")
+    if (base / "kino").exists():
+        verify(base, RELEASE_HASHES)
+        verify_lan(base, game)
+        return base
+    return install(kino, release, mods, game)
+
+
+def verify_lan(base, game):
+    profile = base / "kino"
+    if not (profile / LAN_FONT).is_file():
+        raise ValueError(f"Older solo layout at {profile}. Close WaW, move that folder outside mods "
+                         "and repeat setup with this kit.")
+    verify(profile, {**KINO_HASHES, **RELEASE_HASHES, "localized_kinodertoten.ff": KINO_HASHES["mod.ff"]})
+    with ZipFile(profile / LAN_FONT) as archive:
+        if archive.namelist() != [FONT] or archive.read(FONT) != stock_font(game):
+            raise ValueError("The LAN lobby font does not match the installed game.")
 
 
 def main():
@@ -79,8 +163,9 @@ def main():
     parser.add_argument("--kino", type=Path, required=True)
     parser.add_argument("--release", type=Path, default=RELEASE)
     parser.add_argument("--mods", type=Path, required=True)
+    parser.add_argument("--game", type=Path, help="English WaW directory, required for the LAN layout")
     args = parser.parse_args()
-    print("Installed:", install(args.kino, args.release, args.mods))
+    print("Installed:", install(args.kino, args.release, args.mods, args.game))
 
 
 if __name__ == "__main__":

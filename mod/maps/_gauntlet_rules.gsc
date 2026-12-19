@@ -127,9 +127,10 @@ roll_next_map( current_map )
 {
 	maps = get_stage_maps();
 	current_map = tolower( "" + current_map );
-	// A real party cannot be transferred between processes. Keep everyone
-	// on the assets mounted by their lobby until they leave that party.
-	party = GetDvarInt( "bz_kino_installed" ) == 1 && ( GetDvarInt( "systemlink" ) == 1 || GetDvarInt( "onlinegame" ) == 1 );
+	// Only a coordinated host can restart the party in another package.
+	party = GetDvarInt( "bz_kino_installed" ) == 1 &&
+		( GetDvarInt( "bz_kino_managed" ) != 1 || GetDvarInt( "bz_kino_coop_coord" ) != 1 ) &&
+		( GetDvarInt( "systemlink" ) == 1 || GetDvarInt( "onlinegame" ) == 1 );
 	if ( party && current_map == "kinodertoten" )
 	{
 		return current_map;

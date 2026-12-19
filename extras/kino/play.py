@@ -1,6 +1,6 @@
 """Launch the five-map build. Never load UGX's global overrides on a stock map."""
 import argparse
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 import json
@@ -10,9 +10,15 @@ import re
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory, mkdtemp
+from zipfile import BadZipFile
 
-KINO = "kinodertoten"
-MAPS = (KINO, "nazi_zombie_factory", "nazi_zombie_prototype", "nazi_zombie_asylum", "nazi_zombie_sumpf")
+if __package__:
+    from . import build, coop
+else:
+    import build
+    import coop
+
+KINO, MAPS = coop.KINO, coop.MAPS
 FIELDS = ("active run_id cycle stage current_map announced_map start_round target_round total_rounds "
           "pending_transition player_points player_perks bz_perm bz_perks bz_weapons bz_gear "
           "bz_companions disconnected_players spectators world_state roguelite_last directive_last "
@@ -61,6 +67,7 @@ def follow(log, kino):
     """Only consume an explicit, complete handoff. Never execute commands from the log."""
     fields = None
     gates = {}
+    part = None
     for line in log.splitlines():
         if fields is not None and line and not line.startswith(("      ", "DB ", "-----")):
             raise ValueError("Interrupted Kino snapshot")
@@ -78,14 +85,28 @@ def follow(log, kino):
         _, event, data = value.split("|", 2)
         if event == "KINO_SAVE" and data == "begin":
             fields = {}
-        elif event == "KINO_FIELD" and fields is not None:
+            part = None
+        elif event in ("KINO_PART", "KINO_FIELD") and fields is not None:
             field, sep, raw = data.partition("=")
-            if not sep or field not in FIELDS or field in fields or not re.fullmatch(
-                    r"[a-zA-Z0-9_.,:;=| /+@~-]{0,960}", raw) or "//" in raw:
+            if part:
+                if event != "KINO_FIELD" or part[0] != field or not raw:
+                    raise ValueError("Interrupted Kino ledger")
+                raw = part[1] + raw
+                part = None
+            # Quotes, backslashes, comments and control characters can escape
+            # a WaW config line. Semicolons delimit players inside the quotes.
+            if (not sep or field not in FIELDS or field in fields or "//" in raw or "/*" in raw
+                    or len(raw) > (1000 if field == "world_state" else 960)
+                    or not re.fullmatch(r"[a-zA-Z0-9_.,:;=| /+@~^!#&'()\[\]-]*", raw)):
                 raise ValueError("Invalid run field: " + field)
+            if event == "KINO_PART":
+                if len(raw) != 900:
+                    raise ValueError("Truncated Kino ledger")
+                part = field, raw
+                continue
             fields[field] = raw
         elif event == "KINO_SWITCH":
-            if (not fields or set(fields) != set(FIELDS) or data not in MAPS or (data == KINO) == kino
+            if (part or not fields or set(fields) != set(FIELDS) or data not in MAPS or (data == KINO) == kino
                     or fields["current_map"] != data or fields["active"] != "1"
                     or fields["pending_transition"] != "1" or fields["roguelite"] not in ("0", "1")
                     or not re.fullmatch(r"run_[0-9]+", fields["run_id"])
@@ -97,18 +118,32 @@ def follow(log, kino):
     return None
 
 
-def arguments(start, config_name):
-    mod = MOD + ("/kino" if start.map == KINO else "")
-    settings = dict(fs_game="mods/" + mod, logfile=2, developer=0, com_introPlayed=1, com_startupIntroPlayed=1,
-                    bz_kino_installed=1, bz_kino_managed=1, bz_kino_request="idle",
+def mode_settings(start):
+    settings = dict(bz_kino_installed=1, bz_kino_managed=1, bz_kino_request="idle",
                     gauntlet_fresh_run=0, gauntlet_enabled=int(start.mode in ("gauntlet", "roguelite")),
                     gauntlet_roguelite=int(start.mode == "roguelite"))
     for gate in ("bz", "bz_perks", "bz_classes", "bz_elements", "bz_pap", "bz_companions"):
         settings[gate + "_enabled"] = int(start.mode != "menu")
+    return settings
+
+
+def arguments(start, config_name, coordinator=None):
+    mod = MOD + ("/kino" if start.map == KINO else "")
+    settings = dict(fs_game="mods/" + mod, logfile=2, developer=0, com_introPlayed=1, com_startupIntroPlayed=1)
+    if start.map == KINO:
+        settings["bz_kino_mounted"] = 1
+    if coordinator:
+        # WaW folds excess +commands into the last dvar. Keep socket and
+        # frontend setup here, and put the host's remaining dvars in resume.cfg.
+        settings.update(bz_kino_launch="idle", bz_kino_boot="guest")
+        if isinstance(coordinator, coop.Host):
+            settings.update(bz_kino_boot="host", net_port=coordinator.state.game_port)
+    else:
+        settings.update(mode_settings(start))
     args = [arg for key, value in settings.items() for arg in ("+set", key, str(value))]
-    if start.config:
+    if isinstance(coordinator, coop.Host) or start.config:
         args.extend(["+exec", config_name])
-    if start.map and not start.lobby:
+    if not coordinator and start.map and not start.lobby:
         args.extend(["+map", start.map])
     return args
 
@@ -126,42 +161,89 @@ def preserve_offline_profile(appdata, private_prefix):
             active.write_bytes(saved)
 
 
-def launch(command, game, logfile, private_prefix, show=None):
-    # Under Proton, WaW can spin after quitting and unloading its last
-    # fastfile. Only stop our isolated prefix, after a confirmed shutdown.
+def lan_config(start):
+    settings = mode_settings(start)
+    settings.update(bz_kino_coop_coord=1, gauntlet_start_map=start.map)
+    if start.config:
+        settings["gauntlet_next_map"] = start.map
+    return "".join(f"set {key} {value}\n" for key, value in settings.items()) + start.config
+
+
+def stop_game(process, command, private_prefix):
+    """Request WM_CLOSE first. Limit escalation to this child or the locked private prefix."""
+    if process.poll() is not None:
+        return
     if private_prefix is None:
-        return subprocess.run(command, cwd=game).returncode
+        task = [str(Path(os.environ["SystemRoot"]) / "System32/taskkill.exe"), "/PID", str(process.pid)]
+    else:
+        task = [command[0], "runinprefix", "taskkill", "/IM", "CoDWaW.exe"]
+    try:
+        subprocess.run(task, timeout=5, check=False)
+        process.wait(timeout=8)
+    except (subprocess.TimeoutExpired, OSError):
+        if private_prefix is None:
+            process.kill()
+    if private_prefix:
+        stop_prefix(command, private_prefix)
+    process.wait(timeout=10)
+
+
+def stop_prefix(command, private_prefix):
     server = Path(command[0]).parent / "files/bin/wineserver"
     env = dict(os.environ, WINEPREFIX=str(private_prefix / "pfx"))
+    for flag in ("-k", "-w"):
+        subprocess.run([server, flag], env=env, timeout=12, check=False)
+
+
+def launch(command, game, logfile, private_prefix, show=None, coordinator=None):
+    guest = isinstance(coordinator, coop.Guest)
+    epoch = coordinator.state.epoch if guest else None
     with subprocess.Popen(command, cwd=game) as process:
-        while True:
-            try:
-                return process.wait(timeout=1)
-            except subprocess.TimeoutExpired:
+        try:
+            while True:
+                try:
+                    return process.wait(timeout=1)
+                except subprocess.TimeoutExpired:
+                    pass
+                if guest:
+                    state = coordinator.poll()
+                    if state and state.epoch != epoch:
+                        return 0
                 if not logfile.is_file():
                     continue
-            with logfile.open("rb") as stream:
-                stream.seek(max(0, logfile.stat().st_size - 32768))
-                tail = stream.read()
-            if b"quitting..." not in tail or b"Unloaded fastfile code_post_gfx" not in tail:
-                continue
-            # Paint the destination while Proton releases the old files.
-            if show:
-                destination = follow(logfile.read_text(encoding="latin1"), logfile.parent.name == "kino")
-                if destination:
-                    show(destination)
-            try:
-                return process.wait(timeout=0.6)
-            except subprocess.TimeoutExpired:
-                for flag in ("-k", "-w"):
-                    subprocess.run([server, flag], env=env, timeout=12, check=False)
-                process.wait(timeout=10)
-                appdata = private_prefix / "pfx/drive_c/users/steamuser/AppData/Local/Activision/CoDWaW"
-                (appdata / "__CoDWaW").unlink(missing_ok=True)
-                return 0
+                if isinstance(coordinator, coop.Host) and not coordinator.state.ready:
+                    coordinator.observe(logfile.read_text(encoding="latin1"))
+                if private_prefix is None:
+                    continue
+                with logfile.open("rb") as stream:
+                    stream.seek(max(0, logfile.stat().st_size - 32768))
+                    tail = stream.read()
+                if b"quitting..." not in tail or b"Unloaded fastfile code_post_gfx" not in tail:
+                    continue
+                if show and not guest:
+                    destination = follow(logfile.read_text(encoding="latin1"), logfile.parent.name == "kino")
+                    if destination:
+                        show(destination)
+                try:
+                    return process.wait(timeout=0.6)
+                except subprocess.TimeoutExpired:
+                    stop_prefix(command, private_prefix)
+                    process.wait(timeout=10)
+                    return 0
+        finally:
+            if process.poll() is None:
+                stop_game(process, command, private_prefix)
 
 
-def run(start, appdata, command, game, logs, private_prefix=None, show=None):
+def coordinated_start(start, coordinator):
+    if isinstance(coordinator, coop.Guest):
+        state = coordinator.wait_ready()
+        print(f"Join {coordinator.address[0]}:{state.game_port} in Find Game > LAN.", flush=True)
+        return Start(state.map, state.mode, lobby=True)
+    return start
+
+
+def run(start, appdata, command, game, logs, private_prefix=None, show=None, coordinator=None):
     logs.mkdir(exist_ok=True, parents=True)
     session = Path(mkdtemp(prefix=datetime.now().strftime("%Y%m%d-%H%M%S-"), dir=logs))
     print("Session logs:", session, flush=True)
@@ -175,7 +257,10 @@ def run(start, appdata, command, game, logs, private_prefix=None, show=None):
         if not (base / name).is_file():
             raise FileNotFoundError(base / name)
     index = 0
+    guest = isinstance(coordinator, coop.Guest)
     while start:
+        start = coordinated_start(start, coordinator)
+        epoch = coordinator.state.epoch if guest else None
         if show:
             show(start)
         kino = start.map == KINO
@@ -190,23 +275,31 @@ def run(start, appdata, command, game, logs, private_prefix=None, show=None):
         print("Starting", start.map or "main menu", start.mode, flush=True)
         with TemporaryDirectory(dir=mod) as tmp:
             cfg = Path(tmp) / "resume.cfg"
-            if start.config:
-                cfg.write_text(start.config, encoding="ascii")
-            args = arguments(start, cfg.relative_to(mod).as_posix())
+            config = lan_config(start) if isinstance(coordinator, coop.Host) else start.config
+            if config:
+                cfg.write_text(config, encoding="ascii")
+            args = arguments(start, cfg.relative_to(mod).as_posix(), coordinator)
             # A crash can leave this behind between sessions or during a map switch.
             # Only clear it under the dedicated Proton prefix lock.
             if private_prefix is not None:
                 (appdata / "__CoDWaW").unlink(missing_ok=True)
             with preserve_offline_profile(appdata, private_prefix):
-                code = launch([*command, *args], game, logfile, private_prefix, show)
+                options = {"coordinator": coordinator} if coordinator else {}
+                code = launch([*command, *args], game, logfile, private_prefix, show, **options)
+        if guest and coordinator.state.epoch != epoch:
+            if logfile.is_file():
+                shutil.move(logfile, session / f"{epoch:03}-guest.log")
+            continue
         if not logfile.is_file():
             return code or 1
         index += 1
         log = logfile.read_bytes()
         shutil.move(logfile, session / f"{index:03}-{start.map or 'menu'}.log")
-        if code:
+        if code or guest:
             return code
         start = follow(log.decode("latin1"), kino)
+        if start and coordinator:
+            coordinator.advance(start)
     return 0
 
 
@@ -217,18 +310,41 @@ def main():
     parser.add_argument("--mode", choices=("menu", "enhanced", "gauntlet", "roguelite"), default="menu")
     parser.add_argument("--map", choices=MAPS)
     parser.add_argument("--resolution", type=resolution, metavar="WxH", help="Override the monitor resolution")
-    parser.add_argument("--coop", action="store_true", help="Open the Kino party menu")
+    role = parser.add_mutually_exclusive_group()
+    role.add_argument("--coop", action="store_true", help="Open the original manual Kino party menu")
+    role.add_argument("--coop-host", action="store_true", help="Host a coordinated LAN Gauntlet on Kino by default")
+    role.add_argument("--coop-join", nargs="?", const="", metavar="HOST[:PORT]", help="Follow a LAN host")
+    role.add_argument("--setup", action="store_true", help="Check the Windows game and link the playtest")
+    parser.add_argument("--coord-port", type=coop.port, default=28961)
+    parser.add_argument("--game-port", type=coop.port, default=28960)
+    parser.add_argument("--bind", default="0.0.0.0")
+    parser.add_argument("--token", type=coop.code, help="LAN pairing code")
     args = parser.parse_args()
+    if args.coop_host and args.mode == "enhanced":
+        parser.error("Coordinated runs require --mode gauntlet or --mode roguelite.")
     root = args.root.resolve()
-    game = (args.game or root / "game").resolve()
+    game = args.game or (build.find_game() if os.name == "nt" else root / "game")
+    if not game:
+        parser.error("Steam WaW was not found. Drag CoDWaW.exe onto the launcher.")
+    game = game.resolve()
+    if game.name.lower() == "codwaw.exe":
+        game = game.parent
     if not (game / "CoDWaW.exe").is_file():
         parser.error("Missing CoDWaW.exe. Supply its folder with --game.")
     if os.name == "nt":
+        prefix = None
         appdata = Path(os.environ["LOCALAPPDATA"]) / "Activision/CoDWaW"
+        if args.setup or not (appdata / "mods" / MOD / "kino").is_dir():
+            print("Installed:", build.setup(appdata / "mods", root, game))
+        if args.setup:
+            print("Found WaW:", game)
+            return 0
         command = [str(game / "CoDWaW.exe")]
         if args.resolution:
             command.extend(["+set", "r_mode", args.resolution])
     else:
+        if args.setup:
+            parser.error("Use build.py to install in a private Proton profile.")
         size = args.resolution or detect_resolution()
         print("WaW resolution", size, flush=True)
         steam = Path.home() / ".local/share/Steam"
@@ -243,22 +359,44 @@ def main():
                    "+set", "r_mode", size, "+set", "vid_xpos", "0", "+set", "vid_ypos", "0",
                    "+set", "r_aaSamples", "1", "+set", "r_picmip_manual", "1", "+set", "r_picmip", "0",
                    "+set", "r_picmip_bump", "1", "+set", "r_picmip_spec", "1"]
-    name = KINO if args.coop else args.map or ""
-    mode = args.mode if args.mode != "menu" or not name else "enhanced"
-    start = Start(name, mode, lobby=args.coop)
-    if os.name == "nt":
-        return run(start, appdata, command, game, root / "sessions")
-    import fcntl
-    if prefix.is_symlink() or (prefix / "pfx").is_symlink() or not (root / ".kino-private").is_file():
-        parser.error("Use a dedicated Kino playtest profile.")
-    with (root / ".kino.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        from window import game_window
-        with game_window(size) as show:
+    name = args.map or (KINO if args.coop_host else "")
+    if args.coop:
+        name = KINO
+    mode = args.mode
+    if mode == "menu" and name:
+        mode = "gauntlet" if args.coop_host else "enhanced"
+    start = Start(name, mode, lobby=args.coop or args.coop_host)
+    with ExitStack() as stack:
+        show = coordinator = None
+        if os.name != "nt":
+            import fcntl
+            from window import game_window
+            if prefix.is_symlink() or (prefix / "pfx").is_symlink() or not (root / ".kino-private").is_file():
+                parser.error("Use a dedicated Kino playtest profile.")
+            lock = stack.enter_context((root / ".kino.lock").open("a"))
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if args.coop_host or args.coop_join is not None:
+            base = appdata / "mods" / MOD
+            build.verify(base, build.RELEASE_HASHES)
+            build.verify_lan(base, game)
+            print("Choose Cancel, then No if WaW asks to create an online profile.", flush=True)
+        if args.coop_host:
+            coordinator = coop.Host(start, args.game_port, args.token)
+            stack.enter_context(coordinator.serve(args.bind, args.coord_port))
+        elif args.coop_join is not None:
+            address = args.coop_join or input("Host IP (or IP:port): ").strip()
+            token = args.token or input("Pairing code: ").strip()
+            coordinator = coop.Guest(address, token, args.coord_port)
+            print("Waiting for the host lobby...", flush=True)
+        if prefix:
+            show = stack.enter_context(game_window(size))
             if show:
                 command[command.index("r_fullscreen") + 1] = "1"
-            return run(start, appdata, command, game, root / "sessions", prefix, show)
+        return run(start, appdata, command, game, root / "sessions", prefix, show, coordinator)
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except (BadZipFile, EOFError, OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise SystemExit(f"Could not start or continue WaW: {exc}")

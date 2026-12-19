@@ -288,3 +288,16 @@
 	WAW_FRONTEND_TEXT( gauntlet_lobby_roguelite_queued, px py pw 18 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text "GAUNTLET ROGUELITE - RUN QUEUED", TEXTSIZE_DEFAULT, COLOR_TITLE, GAUNTLET_ROGUELITE_QUEUED_VISIBLE ) \
 	WAW_FRONTEND_TEXT( gauntlet_lobby_fresh_status, px (py + 19) pw 18 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text "Cycle 1 / Stage 1 - Start Map in Host Setup", TEXTSIZE_SMALL, COLOR_TEXT, GAUNTLET_FRESH_VISIBLE ) \
 	WAW_FRONTEND_TEXT( gauntlet_lobby_queued_status, px (py + 19) pw 18 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, exp text( dvarString( "gauntlet_lobby_status" ) );, TEXTSIZE_SMALL, COLOR_TEXT, GAUNTLET_QUEUED_VISIBLE )
+
+// PC Host LAN and Find Game, preserving the launcher's mode and pending Run.
+#define BZ_KINO_LAN_BOOT \
+	execNowOnDvarIntValue ui_playerProfileAlreadyChosen 1 "setfromdvar bz_kino_launch bz_kino_boot"; \
+	execOnDvarStringValue "bz_kino_launch" host "set bz_kino_boot idle; set bz_kino_launch idle; set systemlink 1; set onlinegame 1; exec default_systemlink.cfg; set party_maxplayers 4; set xblive_privatematch 1; set xblive_rankedmatch 0; set party_timerVisible 0; xstartprivateparty; set ui_mptype 0; set sv_privateclients 1; xstartpublicpartyhost; openmenu menu_xboxlive_lobby"; \
+	execOnDvarStringValue "bz_kino_launch" guest "set bz_kino_boot idle; set bz_kino_launch idle; set systemlink 0; set onlinegame 1; set ui_netSource 0; set ui_mptype 0; openmenu pc_join_unranked";
+
+// Accepting the already mounted Kino map must not close a live LAN lobby.
+#define BZ_KINO_COOP_REQUEST( selected ) \
+	setdvar bz_kino_relaunch "0"; \
+	execNowOnDvarStringValue selected kinodertoten "set bz_kino_relaunch 1"; \
+	execNowOnDvarIntValue bz_kino_mounted 1 "set bz_kino_relaunch 0"; \
+	execOnDvarIntValue bz_kino_relaunch 1 "set bz_kino_request coop; quit";

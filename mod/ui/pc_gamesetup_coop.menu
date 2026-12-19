@@ -216,7 +216,7 @@
 				BZ_COOP_ACCEPT_ACTION
 				uiScript acceptServerSettings;
 				execOnDvarIntValue bz_kino_installed 1 "setfromdvar ui_mapname bz_coop_map; set gauntlet_start_map idle";
-				execOnDvarStringValue "bz_coop_map" kinodertoten "set bz_kino_request coop; quit";
+				BZ_KINO_COOP_REQUEST( "bz_coop_map" )
 				close pc_gamesetup_coop;
 			}
 		}
@@ -243,7 +243,7 @@
 				play "mouse_click";
 				uiScript acceptServerSettings;
 				GAUNTLET_COOP_FRESH_LOCK_ACTION
-				execOnDvarStringValue "gauntlet_start_map" kinodertoten "set bz_kino_request coop; quit";
+				BZ_KINO_COOP_REQUEST( "gauntlet_start_map" )
 				close pc_gamesetup_coop;
 			}
 		}

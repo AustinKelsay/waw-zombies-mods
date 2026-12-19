@@ -1,32 +1,31 @@
 @echo off
 setlocal DisableDelayedExpansion
-set "MODS=%LOCALAPPDATA%\Activision\CoDWaW\mods"
-set "GAME=%ProgramFiles(x86)%\Steam\steamapps\common\Call of Duty World at War\CoDWaW.exe"
-if not "%~1"=="" set "GAME=%~f1"
-if not exist "%GAME%" (
-    echo Drag your Steam CoDWaW.exe onto this launcher.
-    pause
-    exit /b 1
-)
-for %%G in ("%GAME%") do (
-    if /i not "%%~nxG"=="CoDWaW.exe" exit /b 1
-    set "DIR=%%~dpG."
-)
+cd /d "%~dp0" || exit /b 1
+set "KINO_ACTION=--coop"
+if "%~2"=="host" set "KINO_ACTION=--coop-host"
+if "%~2"=="join" set "KINO_ACTION=--coop-join"
+if "%~2"=="solo" set "KINO_ACTION=--mode menu"
+if "%~2"=="setup" set "KINO_ACTION=--setup"
+set "PY=runtime\python.exe"
+if exist "%PY%" goto launch
 set "PY=py -3"
 where py >nul 2>nul || set "PY=python"
 %PY% -c "import sys; sys.exit(sys.version_info < (3, 11))"
 if errorlevel 1 (
-    echo Python 3.11 or newer is required.
+    echo Extract the complete kit including runtime, or install Python 3.11 or newer.
     pause
     exit /b 1
 )
-if not exist "%MODS%\waw_gauntlet\kino\" (
-    %PY% "%~dp0build.py" --kino "%MODS%\kinodertoten_updated" --release "%MODS%\waw_gauntlet" --mods "%MODS%"
-    if errorlevel 1 goto failed
+:launch
+if "%~1"=="" (
+    %PY% play.py %KINO_ACTION%
+) else (
+    %PY% play.py --game "%~f1" %KINO_ACTION%
 )
-%PY% "%~dp0play.py" --game "%DIR%" --coop
-if not errorlevel 1 exit /b 0
-:failed
-echo Check the required builds in README.md.
-pause
-exit /b 1
+if errorlevel 1 (
+    echo Check the instructions in README.md and run Setup Kino.cmd.
+    pause
+    exit /b 1
+)
+if "%KINO_ACTION%"=="--setup" pause
+exit /b 0

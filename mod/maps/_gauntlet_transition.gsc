@@ -95,6 +95,11 @@ sync_client_handoff( next_map, next_display, status )
 // forces map_restart instead of advancing.
 stage_handoff( next_map )
 {
+	if ( switch_map_package( next_map ) )
+	{
+		return;
+	}
+
 	method = ToLower( GetDvar( "gauntlet_coop_transition" ) );
 	if ( method == "" )
 	{
@@ -202,6 +207,11 @@ exit_solo( path )
 	exitLevel( false );
 }
 
+emit_package_field( event_type, key, value )
+{
+	maps\_gauntlet_log::emit( event_type, key + "=" + value );
+}
+
 // UGX overrides stock scripts and fills the sound pool. The local launcher
 // changes the mounted files on the boundary, then restores only the Run.
 switch_map_package( next_map )
@@ -216,7 +226,21 @@ switch_map_package( next_map )
 		return false;
 	}
 	players = GetPlayers();
-	if ( players.size != 1 || GetDvarInt( "onlinegame" ) || GetDvarInt( "systemlink" ) )
+	if ( GetDvarInt( "bz_kino_coop_coord" ) != 1 &&
+		( players.size != 1 || GetDvarInt( "onlinegame" ) || GetDvarInt( "systemlink" ) || is_latched_coop() ) )
+	{
+		return false;
+	}
+	// GetPlayers order can change after disconnects. Only quit the local client.
+	host = undefined;
+	for ( i = 0; i < players.size; i++ )
+	{
+		if ( players[i] GetEntityNumber() == 0 )
+		{
+			host = players[i];
+		}
+	}
+	if ( !IsDefined( host ) )
 	{
 		return false;
 	}
@@ -225,9 +249,15 @@ switch_map_package( next_map )
 	for ( i = 0; i < keys.size; i++ )
 	{
 		value = GetDvar( "gauntlet_" + keys[i] );
-		maps\_gauntlet_log::emit( "KINO_FIELD", keys[i] + "=" + value );
+		// Leave room for the event and console prefixes on long ledgers.
+		if ( value.size > 900 )
+		{
+			emit_package_field( "KINO_PART", keys[i], GetSubStr( value, 0, 900 ) );
+			value = GetSubStr( value, 900 );
+		}
+		emit_package_field( "KINO_FIELD", keys[i], value );
 	}
 	maps\_gauntlet_log::emit( "KINO_SWITCH", next_map );
-	players[0] openMenu( "bz_kino_switch" );
+	host openMenu( "bz_kino_switch" );
 	return true;
 }
