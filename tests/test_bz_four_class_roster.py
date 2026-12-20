@@ -366,10 +366,10 @@ class TestRetirementIsComplete(unittest.TestCase):
         The four room assemblies share one new light sheet. The Roguelite bottle rack
         adds a case, a carrier and one shared glass and enamel material.
         Living World III adds five Station mechanisms and four room indicators.
-        All nine reuse existing materials.
+        All nine reuse existing materials. Kino adds two 2D menu materials.
         """
         self.assertEqual(len(bz_models.ALL_CUSTOM_XMODELS), 75)
-        self.assertEqual(len(bz_models.ALL_CUSTOM_MATERIALS), 79)
+        self.assertEqual(len(bz_models.ALL_CUSTOM_MATERIALS), 81)
         self.assertEqual(len(bz_models.HUD_ICON_MATERIALS), 26)
         self.assertEqual([m.name for m in bz_models.build_all_meshes()].count("bz_sapper_trap_fire"), 0)
         self.assertEqual({s.name for s in bz_models.MATERIAL_SPECS}, set(bz_models.ALL_CUSTOM_MATERIALS))

@@ -8,6 +8,18 @@ MODES = {ENHANCED: "ENHANCED MODE", GAUNTLET: "ZOMBIE GAUNTLET", 3: "GAUNTLET RO
 
 
 class TestKinoMenus(MenuSession):
+    def test_private_profile_and_briefing_patches_are_guarded_and_idempotent(self):
+        import build_mod
+        profile = build_mod.patch_player_profile("{ menuDef { onOpen { uiScript openPopupmenuProfileCreateCallback; } } }")
+        self.assertIn("execNowOnDvarIntValue dw_numaccounts 0", profile)
+        self.assertIn("setfromdvar bz_offline_once bz_kino_offline", profile)
+        self.assertIn("uiScript loadDefaultOfflinePlayerProfile;", profile)
+        self.assertEqual(build_mod.patch_player_profile(profile), profile)
+        briefing = build_mod.patch_kino_briefing("{ menuDef { itemDef { ownerdraw UI_CINEMATIC } } }")
+        self.assertIn('dvarString( mapname ) == "kinodertoten"', briefing)
+        self.assertIn('background "loadscreen_kinodertoten"', briefing)
+        self.assertEqual(build_mod.patch_kino_briefing(briefing), briefing)
+
     def test_solo_pickers_launch_with_the_selected_rules(self):
         for mode, name in product(MODES, (*START_MAPS, KINO)):
             with self.subTest(mode=mode, map=name):
@@ -23,6 +35,45 @@ class TestKinoMenus(MenuSession):
                 self.assert_mode(menus, min(mode, GAUNTLET))
                 self.assertEqual(menus.dvars.get("gauntlet_roguelite"), str(int(mode == 3)))
                 self.assertEqual(menus.dvars.get("gauntlet_next_map"), "")
+
+    def test_start_map_rejoins_pool_without_changing_other_exclusions(self):
+        keys = ("prototype", "asylum", "sumpf", "factory", "kino")
+        for coop, mode, name in product((False, True), (GAUNTLET, 3), (*START_MAPS, KINO)):
+            with self.subTest(coop=coop, mode=mode, map=name):
+                menus = self.session(bz_kino_installed="1")
+                if coop:
+                    menus.open_coop_setup()
+                    menus.select_mode(mode)
+                else:
+                    menus.button("main.menu", MODES[mode])
+                for key in keys:
+                    menus.dvars.set("gauntlet_excl_" + key, "1")
+                if coop:
+                    menus.choose_coop_start_map(name)
+                else:
+                    menus.choose_start_map(name)
+                for key in keys:
+                    selected = name == (KINO if key == "kino" else "nazi_zombie_" + key)
+                    self.assertEqual(menus.dvars.get("gauntlet_excl_" + key), "0" if selected else "1")
+
+    def test_enhanced_selection_preserves_gauntlet_exclusions(self):
+        keys = ("prototype", "asylum", "sumpf", "factory", "kino")
+        for coop, name in product((False, True), (*START_MAPS, KINO)):
+            with self.subTest(coop=coop, map=name):
+                menus = self.session(bz_kino_installed="1")
+                if coop:
+                    menus.open_coop_setup()
+                    menus.select_mode(ENHANCED)
+                else:
+                    menus.button("main.menu", MODES[ENHANCED])
+                for key in keys:
+                    menus.dvars.set("gauntlet_excl_" + key, "1")
+                if coop:
+                    menus.choose_coop_start_map(name)
+                else:
+                    menus.choose_start_map(name)
+                for key in keys:
+                    self.assertEqual(menus.dvars.get("gauntlet_excl_" + key), "1")
 
     def test_pool_controls_only_on_fresh_gauntlet_pickers(self):
         menus = self.session(bz_kino_installed="1", gauntlet_enabled="1")

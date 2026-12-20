@@ -14,10 +14,18 @@ def write_release(folder, commit="abcdef1"):
     (folder / "mod.ff").write_bytes(b"release")
     with ZipFile(folder / "waw_gauntlet.iwd", "w") as package:
         package.writestr(build.CALLBACK, "main() {}")
-        package.writestr("maps/_bz_version.gsc", f'return "0.26.0"; return "{commit}";')
+        package.writestr("clientscripts/_callbacks.csc", """
+statechange(clientNum, system, newState)
+{
+    if ( system == "bzPapVisual" ) return;
+}
+level notify("effects_init_"+clientNum);
+level_notify(notify_name, param1, param2) {}
+""")
+        package.writestr("maps/_bz_version.gsc", f'return "0.27.0"; return "{commit}";')
     artifacts = {name: {"sha256": hashlib.sha256((folder / name).read_bytes()).hexdigest()}
                  for name in build.RELEASE_FILES}
-    manifest = dict(profile="release", mod="waw_gauntlet", version="0.26.0-" + commit,
+    manifest = dict(profile="release", mod="waw_gauntlet", version="0.27.0-" + commit,
                     artifacts=artifacts, audits={"status": "pass"})
     (folder.parent / "manifest.json").write_text(json.dumps(manifest))
     return manifest
@@ -34,6 +42,29 @@ class KinoAddon(unittest.TestCase):
         self.release.mkdir()
         for name in build.KINO_HASHES:
             (self.kino / name).write_text("map dependency " + name)
+        gate = ('if(!self.damagweapon == "freezegun_sp" && !self.damagweapon == "freezegun_sp_upgraded" '
+                '&& !self.damageweapon == "thunderg")')
+        with ZipFile(self.kino / "ugx_mod.iwd", "w") as ugx:
+            ugx.writestr("maps/ugxm_init.gsc", 'self openMenu(menu);' + 'self update_menu_notify_text();' * 2)
+            ugx.writestr("maps/_load.gsc", '//PrecacheShader( "overlay_low_health" );\n//PrecacheShellShock( "pain" );')
+            ugx.writestr("maps/_zombiemode_spawner.gsc", '\n'.join([
+                'self.gibbed = false;', 'if (ok && player.targetname == "zombie_to_human")', 'if( ok && rise_struct_string == "riser_door")',
+                'zombie waittill( "death" );', gate, 'check_for_instakill();', gate, 'check_for_instakill();']))
+            ugx.writestr("maps/_zombiemode_weapons.gsc",
+                         'model = getent( weapon_spawns[i].target, "targetname" );\nmodel hide();\n'
+                         + 'model = getent( self.target, "targetname" );\nmodel thread weapon_show( player );\n' * 2)
+        with ZipFile(self.kino / "ugxm_guns.iwd", "w") as guns:
+            guns.writestr(
+                "maps/ugx_freezegun.gsc",
+                'self thread freezegun_slowdown(player, amount);\r\nself useanimtree(#animtree);\r\n'
+                'self animscripted("test_anim",self.origin,self.angles, animname);\r\n'
+                'if(isDefined(level.ugxm_powerup_settings["using_custom_powerups"]) '
+                '&& level.ugxm_powerup_settings["using_custom_powerups"])\r\n'
+                '\tplayer maps\\ugxm_challenges::WeaponChallenge(self, "freezegun_sp", "MOD_FREEZEGUN_NORMAL");\r\n'
+                '\tplayer maps\\ugxm_challenges::WeaponChallenge(self, "freezegun_sp", "MOD_FREEZEGUN_SHOOT");\r\n'
+                '\tself waittill("death");\r\n'
+                '\tplayer maps\\_zombiemode_score::player_add_points( "death", type, point , false);\r\n',
+            )
         write_release(self.release)
         (self.root / "main").mkdir()
         with ZipFile(self.root / "main/localized_english_iw00.iwd", "w") as archive:
@@ -52,6 +83,67 @@ class KinoAddon(unittest.TestCase):
         self.assertTrue((target / "localized_kinodertoten.ff").samefile(base / "mod.ff"))
         self.assertTrue((target / "waw_gauntlet.iwd").samefile(base / "waw_gauntlet.iwd"))
         self.assertFalse((target / "zz_kino.iwd").exists())
+
+    def test_kino_overrides_are_local_and_verified_against_both_inputs(self):
+        base = build.install(self.kino, self.release, self.root, self.root)
+        overlay = base / "kino" / build.LAN_FONT
+        with ZipFile(overlay) as archive:
+            self.assertEqual(archive.read("maps/_load.gsc"),
+                             b'PrecacheShader( "overlay_low_health" );\nPrecacheShellShock( "pain" );')
+            vote = archive.read("maps/ugxm_init.gsc")
+            self.assertEqual(vote.count(b"if (!IsDefined(level.kino_adapter))"), 3)
+            spawner = archive.read("maps/_zombiemode_spawner.gsc")
+            self.assertIn(b"IsDefined(player.targetname)", spawner)
+            self.assertNotIn(b"damagweapon", spawner)
+            self.assertIn(b"self.frozen = false;", spawner)
+            self.assertIn(b"IsDefined(rise_struct_string)", spawner)
+            for weapon in (b"freezegun_sp", b"freezegun_sp_upgraded", b"thunderg"):
+                self.assertEqual(spawner.count(b'self.damageweapon != "' + weapon + b'"'), 2)
+            self.assertEqual(spawner.count(b"check_for_instakill();"), 2)
+            self.assertIn(b"IsDefined(zombie.origin)", spawner)
+            freeze = archive.read("maps/ugx_freezegun.gsc")
+            self.assertNotIn(b"self thread freezegun_slowdown", freeze)
+            self.assertNotIn(b"useanimtree(", freeze)
+            self.assertIn(b"self animscripted(", freeze)
+            self.assertIn(b"&& isDefined(player))", freeze)
+            self.assertEqual(freeze.count(b"if(isDefined(player)) player maps\\ugxm_challenges::WeaponChallenge"), 2)
+            self.assertIn(b"if(!isDefined(player)) return;", freeze)
+            self.assertIn(b'player_add_points( "death", type, "none", false)', freeze)
+            callbacks = archive.read("clientscripts/_callbacks.csc")
+            for hook in (b"bzPapVisual", b"param1, param2", b"ugx_powerup_vox", b"ugx_mod_vision", b"firesale_music"):
+                self.assertIn(hook, callbacks)
+            self.assertEqual(archive.read("maps/_zombiemode_weapons.gsc").count(b"IsDefined(model)"), 3)
+            files = {name: archive.read(name) for name in archive.namelist()}
+        build.verify_lan(base, self.root)
+        build.verify(self.kino, build.KINO_HASHES)
+        self.assertFalse((base / build.LAN_FONT).exists())
+        files["maps/_zombiemode_spawner.gsc"] += b"// changed"
+        with ZipFile(overlay, "w") as archive:
+            for name, data in files.items():
+                archive.writestr(name, data)
+        with self.assertRaises(ValueError):
+            build.verify_lan(base, self.root)
+
+    def test_unexpected_patch_site_count_aborts_before_publish(self):
+        path = self.kino / "ugx_mod.iwd"
+        with ZipFile(path) as source:
+            entries = {name: source.read(name) for name in source.namelist()}
+        with ZipFile(path, "w") as package:
+            for name, data in entries.items():
+                package.writestr(name, data.replace(b"damagweapon", b"damageweapon", 1))
+        # Simulate a future pin update without an accompanying patch update.
+        build.KINO_HASHES[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
+        with self.assertRaisesRegex(ValueError, "Unexpected Kino script layout"):
+            build.install(self.kino, self.release, self.root, self.root)
+        self.assertFalse((self.root / "waw_gauntlet").exists())
+
+    def test_native_kino_keeps_renderer_settings(self):
+        mods = self.root / "mods"
+        mods.mkdir()
+        build.install(self.kino, self.release, mods, self.root)
+        with patch.object(play, "launch", return_value=1) as launch:
+            play.run(play.Start(play.KINO, "enhanced"), self.root, ["WaW"], self.root, self.root / "logs")
+        self.assertNotIn("r_skinCache", launch.call_args.args[0])
 
     def test_add_to_matching_install_once(self):
         base = self.release.rename(self.root / "waw_gauntlet")
@@ -108,6 +200,8 @@ class KinoAddon(unittest.TestCase):
         self.assertEqual(loads, [play.Start(), play.Start(play.KINO, "enhanced")])
         self.assertEqual(result, 0)
         self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[0][calls[0].index("r_skinCache") + 1], "0")
+        self.assertEqual(calls[1][calls[1].index("r_skinCache") + 1], "0")
         self.assertIn("mods/waw_gauntlet", calls[0])
         self.assertIn("mods/waw_gauntlet/kino", calls[1])
         self.assertEqual(calls[1][-2:], ["+map", "kinodertoten"])

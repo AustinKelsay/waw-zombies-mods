@@ -209,6 +209,8 @@ ALL_CUSTOM_XMODELS: tuple[str, ...] = (
     "bz_powerup_bonus_points",
 )
 
+KINO_MATERIALS = ("loadscreen_kinodertoten", "menu_map_kinodertoten")
+
 ALL_CUSTOM_MATERIALS: tuple[str, ...] = (
     "mtl_bz_cryo_hull",
     "mtl_bz_cryo_dark",
@@ -295,6 +297,7 @@ ALL_CUSTOM_MATERIALS: tuple[str, ...] = (
     "bz_icon_apex_blastshield",
     "bz_icon_apex_grenadier",
     "bz_icon_pap2_badge",
+    *KINO_MATERIALS,
 )
 
 EFFECT_MATERIALS: tuple[str, ...] = (
@@ -4337,6 +4340,8 @@ MATERIAL_SPECS: tuple[MaterialSpec, ...] = (
     MaterialSpec("bz_icon_apex_blastshield", "2d", "<none>", "hud_apex_blastshield", (148, 108, 52), (248, 222, 152), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_apex_grenadier", "2d", "<none>", "hud_apex_grenadier", (148, 108, 52), (248, 222, 152), blend_func="Blend", fogable=False),
     MaterialSpec("bz_icon_pap2_badge", "2d", "<none>", "hud_pap2_diamond", (42, 48, 56), (255, 220, 130), blend_func="Blend", fogable=False),
+    *(MaterialSpec(name, "2d", "<none>", "kino_theatre", (0, 0, 0), (0, 0, 0),
+                   blend_func="Blend", fogable=False) for name in KINO_MATERIALS),
 )
 
 
@@ -5410,13 +5415,67 @@ def _press_collar(across: float, rise: float, cloud: float, grain: float) -> Vec
     return 16 + cloud * 9, 14 + cloud * 8, 21 + cloud * 14
 
 
+def _kino_theatre(size: int) -> bytearray:
+    """A deserted cinema seen from the aisle. Design in screen space before WaW stretches the square map image."""
+    pixels = bytearray()
+    for row in range(size):
+        y = row / size
+        for col in range(size):
+            x = abs(col / size - .5)
+            grain = _hash2(col, row)
+            # Brass arches around a pool of projector light, with gathered velvet wings.
+            radius = math.hypot(x * 1.65, max(.41 - y, 0))
+            light = max(0, 1 - math.hypot(x * 2.9, (y - .43) * 2.2))
+            r, g, b = 18 + light * 130, 29 + light * 138, 35 + light * 134
+            if radius > .51:
+                r, g, b = 13, 17, 20
+                if .515 < radius < .584:
+                    edge = int((radius - .515) * 150) % 4
+                    r, g, b = (139, 98, 53) if edge == 1 else (51, 39, 32)
+                elif .37 < x < .44 and .27 < y < .62:
+                    glow = max(0, 1 - abs(x - .405) * 33) * max(0, 1 - abs(y - .44) * 6)
+                    r, g, b = 22 + glow * 226, 22 + glow * 127, 21 + glow * 39
+            elif x > .24 - (y - .50) ** 2 or y < .18 + .065 * abs(math.sin(x * 22)):
+                fold = (.55 + .44 * math.cos(255 * x + 17 * y * y)) * (1 - y)
+                r, g, b = 44 + 122 * fold, 12 + 24 * fold, 18 + 13 * fold
+            elif y < .32 or y > .59 or x > .18:
+                r, g, b = r * .33, g * .36, b * .38
+            if y > .64:
+                # Steps and rows of seats in perspective.
+                depth = (y - .64) * 3
+                r, g, b = 41 - 22 * depth, 38 - 22 * depth, 34 - 16 * depth
+                if y < .70:
+                    r, g, b = (106, 78, 48) if int(y * 200) % 4 == 0 else (18, 16, 15)
+                for index in range(5):
+                    top = .699 + .025 * index + .009 * index ** 2
+                    width = .034 + .014 * index
+                    if x < width * 1.5:
+                        continue
+                    offset = (x / width) % 1 - .5
+                    lip = top + width * offset ** 2
+                    if y >= lip:
+                        r, g, b = (92, 55, 41) if y < lip + .005 else (22, 13, 15)
+            # The light shaft and suspended dust break the symmetry.
+            beam = max(0, 1 - abs(col / size - .31 - y * .42) / (.016 + .28 * y))
+            haze = beam * max(0, 1 - y * 1.65) * (110 if grain < .993 else 390)
+            shade = max(.18, 1 - x * x * 2 - (y - .47) ** 2)
+            for channel in (r, g, b):
+                pixels.append(min(255, max(0, int((channel + haze) * shade + 12 * grain - 6))))
+            pixels.append(255)
+    return pixels
+
+
 def generate_material_textures(spec: MaterialSpec, tex_dir: Path, size: int = DEFAULT_TEX_SIZE) -> dict[str, str]:
     """Generate deterministic 32-bit TGA textures for one material; return relative asset paths."""
     if spec.material_type == "2d":
         stem = spec.name.removeprefix("mtl_")
         c_file = tex_dir / f"{stem}_c.tga"
-        icon_size = min(size, 64)
-        write_tga_rgba(c_file, icon_size, icon_size, _render_hud_icon_64(spec, size=icon_size))
+        if spec.name in KINO_MATERIALS:
+            side = min(size, 256) if spec.name.startswith("menu_map_") else size
+            write_tga_rgba(c_file, side, side, _kino_theatre(side))
+        else:
+            icon_size = min(size, 64)
+            write_tga_rgba(c_file, icon_size, icon_size, _render_hud_icon_64(spec, size=icon_size))
         return {"colorMap": f"texture_assets\\\\{ASSET_SUBDIR}\\\\{c_file.name}"}
 
     color_buf = bytearray(size * size * 4)

@@ -1,7 +1,7 @@
 """Launch the five-map build. Never load UGX's global overrides on a stock map."""
 import argparse
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 import json
 import os
@@ -160,7 +160,7 @@ def arguments(start, config_name, coordinator=None):
     if coordinator or host_lobby:
         # WaW folds excess +commands into the last dvar. Keep socket and
         # frontend setup here, and put the host's remaining dvars in resume.cfg.
-        settings.update(bz_kino_launch="idle", bz_kino_boot="guest")
+        settings.update(bz_kino_installed=1, bz_kino_launch="idle", bz_kino_boot="guest")
         if host_lobby:
             settings.update(bz_kino_boot="host")
         elif isinstance(coordinator, coop.Host):
@@ -171,8 +171,18 @@ def arguments(start, config_name, coordinator=None):
     if isinstance(coordinator, coop.Host) or start.config or start.excluded or host_lobby:
         args.extend(["+exec", config_name])
     if not coordinator and start.map and not start.lobby:
+        if start.mode != "classic":
+            args.extend(["+set", "ui_autoContinue", "1"])
         args.extend(["+map", start.map])
     return args
+
+
+def has_named_profile(appdata):
+    active = appdata / "players/profiles/active.txt"
+    if not active.is_file():
+        return False
+    name = active.read_bytes().strip()
+    return bool(name) and name != b"$$$"
 
 
 @contextmanager
@@ -180,7 +190,7 @@ def preserve_offline_profile(appdata, private_prefix):
     # WaW writes the temporary $$$ profile when the offline player dismisses
     # Create Online Profile. It cannot be loaded on a fresh map boot.
     active = appdata / "players/profiles/active.txt"
-    saved = active.read_bytes() if private_prefix and active.is_file() else b""
+    saved = active.read_bytes() if private_prefix and has_named_profile(appdata) else b""
     try:
         yield
     finally:
@@ -246,14 +256,26 @@ def stop_prefix(command, private_prefix):
         subprocess.run([server, flag], env=env, timeout=12, check=False)
 
 
-def launch(command, game, logfile, private_prefix, show=None, coordinator=None):
+def _announce(show, start, *, arm=True):
+    if not show:
+        return
+    if getattr(show, "_supports_arm", False):
+        show(start, arm=arm)
+    else:
+        show(start)
+
+
+def launch(command, game, logfile, private_prefix, show=None, coordinator=None, resume_cfg=None):
     guest = isinstance(coordinator, coop.Guest)
     epoch = coordinator.state.epoch if guest else None
+    loading = bool(show and "+map" in command)
+    pending_resume = resume_cfg if (resume_cfg and "+map" in command and not coordinator) else None
+    offset = 0
     with subprocess.Popen(command, cwd=game) as process:
         try:
             while True:
                 try:
-                    return process.wait(timeout=1)
+                    return process.wait(timeout=0.1 if (private_prefix or pending_resume) and not guest else 1)
                 except subprocess.TimeoutExpired:
                     pass
                 if guest:
@@ -264,19 +286,38 @@ def launch(command, game, logfile, private_prefix, show=None, coordinator=None):
                     continue
                 if isinstance(coordinator, coop.Host):
                     coordinator.observe_file(logfile)
-                if private_prefix is None:
+                if private_prefix is None and pending_resume is None:
                     continue
                 with logfile.open("rb") as stream:
-                    stream.seek(max(0, logfile.stat().st_size - 32768))
+                    # Spawn can precede a burst of more than 64 KiB in one frame.
+                    # Keep a small overlap for markers split across writes.
+                    stream.seek(max(0, offset - 64) if (loading or pending_resume) else max(0, logfile.stat().st_size - 32768))
                     tail = stream.read()
+                    offset = stream.tell()
+                if pending_resume and (b"*** CLIENT SPAWN 0" in tail or b"GAUNTLET_EVENT|STAGE_INIT|" in tail):
+                    # Profile reloads on main-menu return re-execute command-line +exec files.
+                    # Clear resume.cfg once the stage has initialized so wiped runs cannot return.
+                    try:
+                        pending_resume.write_text("", encoding="ascii")
+                    except OSError:
+                        pass
+                    pending_resume = None
+                if loading and (b"*** CLIENT SPAWN 0" in tail or b"script compile error" in tail):
+                    _announce(show, None, arm=False)
+                    loading = False
+                if private_prefix is None:
+                    continue
                 if b"quitting..." not in tail or b"Unloaded fastfile code_post_gfx" not in tail:
                     continue
                 if show and not guest:
                     destination = follow(logfile.read_text(encoding="latin1"), logfile.parent.name == "kino")
                     if destination:
-                        show(destination)
+                        if isinstance(coordinator, coop.Host):
+                            destination = replace(destination, lobby=True)
+                        _announce(show, destination, arm=False)
                 try:
-                    return process.wait(timeout=0.6)
+                    # Give a clean Proton exit time to finish. wait() wakes on exit.
+                    return process.wait(timeout=2)
                 except subprocess.TimeoutExpired:
                     stop_prefix(command, private_prefix)
                     process.wait(timeout=10)
@@ -291,6 +332,8 @@ def coordinated_start(start, coordinator):
         state = coordinator.wait_ready()
         print(f"Join {coordinator.address[0]}:{state.game_port} in Find Game > LAN.", flush=True)
         return Start(state.map, state.mode, lobby=True)
+    if isinstance(coordinator, coop.Host):
+        return replace(start, lobby=True)
     return start
 
 
@@ -307,7 +350,7 @@ def run(start, appdata, command, game, logs, private_prefix=None, show=None, coo
         start = coordinated_start(start, coordinator)
         epoch = coordinator.state.epoch if guest else None
         if show:
-            show(start)
+            _announce(show, start, arm=True)
         kino = start.map == KINO
         mod = base / "kino" if kino else base
         logfile = mod / "console.log"
@@ -330,8 +373,16 @@ def run(start, appdata, command, game, logs, private_prefix=None, show=None, coo
             # Only clear it under the dedicated Proton prefix lock.
             if private_prefix is not None:
                 (appdata / "__CoDWaW").unlink(missing_ok=True)
+                # WineD3D can omit skinned surfaces on any map with attached zombie models.
+                args[:0] = ["+set", "r_skinCache", "0"]
+                if not coordinator and not start.lobby and has_named_profile(appdata):
+                    args[:0] = ["+set", "bz_kino_offline", "1"]
             with preserve_offline_profile(appdata, private_prefix):
-                options = {"coordinator": coordinator} if coordinator else {}
+                options = {}
+                if coordinator:
+                    options["coordinator"] = coordinator
+                if config and not coordinator and not start.lobby:
+                    options["resume_cfg"] = cfg
                 code = launch([*command, *args], game, logfile, private_prefix, show, **options)
         if guest and coordinator.state.epoch != epoch:
             if logfile.is_file():
@@ -424,9 +475,10 @@ def start_session(stack):
                           STEAM_COMPAT_INSTALL_PATH=str(game), SteamAppId="10090", SteamGameId="10090",
                           PROTON_USE_WINED3D="1", VK_LOADER_DRIVERS_DISABLE="*")
         os.environ.setdefault("WINE_D3D_CONFIG", "VideoMemorySize=512")
+        # Stay under WaW’s 32-command parser limit even with +exec and +map.
         command = [*_proton_command(steam),
                    str(game / "CoDWaW.exe"), "+set", "fs_homepath", HOME, "+set", "r_fullscreen", "0",
-                   "+set", "r_mode", size, "+set", "vid_xpos", "0", "+set", "vid_ypos", "0",
+                   "+set", "r_mode", size,
                    "+set", "r_aaSamples", "1", "+set", "r_picmip_manual", "1", "+set", "r_picmip", "0",
                    "+set", "r_picmip_bump", "1", "+set", "r_picmip_spec", "1"]
     name = args.map or (KINO if args.coop_host else "")

@@ -27,7 +27,7 @@ KINO_HASHES = {
 }
 RELEASE_FILES = ("mod.ff", "waw_gauntlet.iwd")
 IDENTITY = "release-hashes.json"
-VERSION = "0.26.0"
+VERSION = "0.27.0"
 
 
 def release_identity(manifest):
@@ -56,7 +56,7 @@ def verify_release(release, identity):
         if (version != VERSION or not re.fullmatch(re.escape(VERSION) + r"-[0-9a-f]{7,40}(?:-dirty)?", build_id)
                 or not isinstance(hashes, dict) or set(hashes) != set(RELEASE_FILES)
                 or not all(re.fullmatch("[0-9a-f]{64}", v) for v in hashes.values())):
-            raise ValueError("Invalid 0.26.0 release identity")
+            raise ValueError("Invalid 0.27.0 release identity")
     except (KeyError, TypeError) as exc:
         raise ValueError("Invalid release identity") from exc
     verify(release, hashes)
@@ -103,6 +103,104 @@ def stock_font(game):
             raise ValueError("Missing English WaW lobby font") from exc
 
 
+def patch_sites(source, old, new, count=1):
+    """Fail closed if a verified source no longer has the expected patch sites."""
+    if source.count(old) != count:
+        raise ValueError(f"Unexpected Kino script layout at {old!r}")
+    return source.replace(old, new)
+
+
+def kino_scripts(profile):
+    """Derive Kino-only overrides from the two verified packages."""
+    spawner = "maps/_zombiemode_spawner.gsc"
+    weapons = "maps/_zombiemode_weapons.gsc"
+    loader = "maps/_load.gsc"
+    vote = "maps/ugxm_init.gsc"
+    freezegun = "maps/ugx_freezegun.gsc"
+    callbacks = "clientscripts/_callbacks.csc"
+    with ZipFile(profile / "ugx_mod.iwd") as ugx:
+        spawn = ugx.read(spawner)
+        wall = ugx.read(weapons)
+        load = ugx.read(loader)
+        init = ugx.read(vote)
+    with ZipFile(profile / "ugxm_guns.iwd") as guns:
+        freeze = guns.read(freezegun)
+    with ZipFile(profile / "waw_gauntlet.iwd") as release:
+        client = release.read(callbacks)
+
+    # The adapter submits UGX's normal Classic response. Keep its vote listeners
+    # and rewards, but never draw a second picker or announce a conflicting mode.
+    init = patch_sites(init, b"self openMenu(menu);",
+                       b"if (!IsDefined(level.kino_adapter)) self openMenu(menu);")
+    init = patch_sites(init, b"self update_menu_notify_text();",
+                       b"if (!IsDefined(level.kino_adapter)) self update_menu_notify_text();", 2)
+
+    # UGX leaves the original damage feedback active but comments out its precaches.
+    for call in (b'PrecacheShader( "overlay_low_health" );', b'PrecacheShellShock( "pain" );'):
+        load = patch_sites(load, b"//" + call, call)
+
+    # Both the damage listener and UGX's freeze gun read this before the first freeze.
+    spawn = patch_sites(spawn, b"self.gibbed = false;", b"self.gibbed = false; self.frozen = false;")
+    spawn = patch_sites(spawn, b'&& rise_struct_string == "riser_door"',
+                       b'&& IsDefined(rise_struct_string) && rise_struct_string == "riser_door"')
+    # Intermission kills the remaining zombies without a named attacker.
+    spawn = patch_sites(spawn, b'&& player.targetname == "zombie_to_human"',
+                       b'&& IsDefined(player.targetname) && player.targetname == "zombie_to_human"')
+    # ADS and hip fire share the same Insta-Kill exceptions.
+    spawn = patch_sites(spawn,
+                       b'if(!self.damagweapon == "freezegun_sp" && !self.damagweapon == "freezegun_sp_upgraded" '
+                       b'&& !self.damageweapon == "thunderg")',
+                       b'if(!IsDefined(self.damageweapon) || (self.damageweapon != "freezegun_sp" '
+                       b'&& self.damageweapon != "freezegun_sp_upgraded" && self.damageweapon != "thunderg"))', 2)
+
+    # The Freeze Gun's projectile listener runs on the player with zero damage.
+    # Its per-victim thread already freezes each actor on its own generic_human tree.
+    freeze = patch_sites(freeze, b"self thread freezegun_slowdown(player, amount);", b"")
+    freeze = patch_sites(freeze, b"self useanimtree(#animtree);", b"")
+    # Shatter deletes the actor. Credit a location-independent kill and skip the
+    # ordinary death listener once that entity no longer has a sound origin.
+    freeze = patch_sites(
+        freeze,
+        b'if(isDefined(level.ugxm_powerup_settings["using_custom_powerups"]) '
+        b'&& level.ugxm_powerup_settings["using_custom_powerups"])',
+        b'if(isDefined(level.ugxm_powerup_settings["using_custom_powerups"]) '
+        b'&& level.ugxm_powerup_settings["using_custom_powerups"] && isDefined(player))',
+    )
+    for challenge in (
+        b'player maps\\ugxm_challenges::WeaponChallenge(self, "freezegun_sp", "MOD_FREEZEGUN_NORMAL");',
+        b'player maps\\ugxm_challenges::WeaponChallenge(self, "freezegun_sp", "MOD_FREEZEGUN_SHOOT");',
+    ):
+        freeze = patch_sites(freeze, challenge, b"if(isDefined(player)) " + challenge)
+    freeze = patch_sites(
+        freeze,
+        b'self waittill("death");\r\n\tplayer maps\\_zombiemode_score::player_add_points( "death", type, point , false);',
+        b'self waittill("death");\r\n\tif(!isDefined(player)) return;\r\n\tplayer maps\\_zombiemode_score::player_add_points( "death", type, "none", false);',
+    )
+    death = b'zombie waittill( "death" );'
+    spawn = patch_sites(spawn, death, death + b" if(!IsDefined(zombie) || !IsDefined(zombie.origin)) return;")
+
+    # Kino's wall triggers can lack a display model. Keep the purchase and ammo paths.
+    for trigger, action, count in ((b"weapon_spawns[i]", b"model hide();", 1),
+                                   (b"self", b"model thread weapon_show( player );", 2)):
+        lookup = b'model = getent( ' + trigger + b'.target, "targetname" );'
+        wall = patch_sites(wall, lookup, b"model = undefined; if(IsDefined(" + trigger + b".target)) " + lookup, count)
+        wall = patch_sites(wall, action, b"if(IsDefined(model)) " + action, count)
+
+    # Keep the release's PaP state, dog sounds and three-argument Cryo notetracks.
+    pap = b'if ( system == "bzPapVisual" )'
+    client = patch_sites(client, pap, b"""if ( system == "ugx_powerup_vox" )
+    {
+        PlaySound(clientNum, newState, GetLocalPlayers()[clientNum].origin);
+        return;
+    }
+    """ + pap)
+    effects = b'level notify("effects_init_"+clientNum);'
+    client = patch_sites(client, effects, effects + br"""
+    level thread clientscripts\ugx_mod_vision::main(clientNum);
+    level thread clientscripts\ugx_mod_sounds::firesale_music(clientNum);""")
+    return {vote: init, loader: load, spawner: spawn, weapons: wall, freezegun: freeze, callbacks: client}
+
+
 def install(kino, release, mods, game=None, identity=None):
     kino, release, mods = (p.resolve(strict=True) for p in (kino, release, mods))
     base = mods / "waw_gauntlet"
@@ -131,10 +229,12 @@ def install(kino, release, mods, game=None, identity=None):
             dest = "localized_kinodertoten.ff" if game and name == "mod.ff" else name
             link(kino / name, profile / dest)
         link(release / "mod.ff", profile / ("mod.ff" if game else "localized_kinodertoten.ff"))
+        link(release / "waw_gauntlet.iwd", profile / "waw_gauntlet.iwd")
         if game:
             with ZipFile(profile / LAN_FONT, "x") as archive:
                 archive.writestr(ZipInfo(FONT), stock_font(game))
-        link(release / "waw_gauntlet.iwd", profile / "waw_gauntlet.iwd")
+                for name, data in kino_scripts(profile).items():
+                    archive.writestr(ZipInfo(name), data)
         (profile / IDENTITY).write_text(json.dumps(identity, sort_keys=True), encoding="ascii")
         staged.rename(target)
     return base
@@ -203,7 +303,7 @@ def setup(mods, kit, game):
                                 f"Place kinodertoten.ff directly inside {kino}, then run Setup Kino.cmd again.")
     release = base if base.exists() else kit / "waw_gauntlet"
     if not release.is_dir():
-        raise FileNotFoundError(f"Use the kit with the 0.26.0 release or install it at {base}.")
+        raise FileNotFoundError(f"Use the kit with the 0.27.0 release or install it at {base}.")
     if (base / "kino").exists():
         verify_lan(base, game, kit)
         return base
@@ -222,8 +322,9 @@ def verify_lan(base, game, kit=None):
     verify_release(base, identity)
     verify(profile, {**KINO_HASHES, **identity["sha256"], "localized_kinodertoten.ff": KINO_HASHES["mod.ff"]})
     with ZipFile(profile / LAN_FONT) as archive:
-        if archive.namelist() != [FONT] or archive.read(FONT) != stock_font(game):
-            raise ValueError("The LAN lobby font does not match the installed game.")
+        expected = {FONT: stock_font(game), **kino_scripts(profile)}
+        if archive.namelist() != list(expected) or any(archive.read(n) != data for n, data in expected.items()):
+            raise ValueError("Kino overrides differ from the installed game or release. Repeat setup in a fresh folder.")
 
 
 def main():

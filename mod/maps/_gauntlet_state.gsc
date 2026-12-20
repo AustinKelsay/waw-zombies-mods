@@ -442,8 +442,22 @@ is_valid_guid( player_guid )
 	return guid != "" && guid != "0" && guid != "-1";
 }
 
+is_managed_solo_identity()
+{
+	return GetDvarInt( "bz_kino_managed" ) == 1
+		&& GetDvarInt( "bz_kino_coop_coord" ) != 1
+		&& GetDvarInt( "onlinegame" ) != 1
+		&& GetDvarInt( "systemlink" ) != 1
+		&& GetDvarInt( "splitscreen" ) != 1;
+}
+
 make_guid_key( player_guid )
 {
+	if ( is_managed_solo_identity() )
+	{
+		return "";
+	}
+
 	if ( !is_valid_guid( player_guid ) )
 	{
 		return "";
@@ -458,6 +472,11 @@ make_name_key( player_name )
 	if ( clean == "" )
 	{
 		return "";
+	}
+
+	if ( is_managed_solo_identity() )
+	{
+		return "n_solo";
 	}
 
 	return "n_" + clean;

@@ -86,6 +86,7 @@ kino_accept_mode()
 	{
 		level.ugxm_tips["tips"]["gamemode_classic"] = undefined;
 	}
+	// The host watcher yields for one server frame before listening.
 	wait( 0.1 );
 	players = GetPlayers();
 	if ( players.size > 0 && IsDefined( players[0].ugxm_vote_results ) )
@@ -182,6 +183,13 @@ kino_end()
 	if ( maps\_gauntlet_mode::is_gauntlet_enabled() && ( !IsDefined( level.gauntlet_stage_cleared ) || !level.gauntlet_stage_cleared ) )
 	{
 		maps\_gauntlet_mode::on_end_game();
+		// UGX calls MissionFailed after the scoreboard in Solo. That reloads
+		// the checkpoint, including the Stage and gear we just cleared.
+		if ( !maps\_gauntlet_transition::use_coop_path() )
+		{
+			wait( 8 );
+			maps\_gauntlet_transition::exit_solo( "team_wipe" );
+		}
 	}
 }
 

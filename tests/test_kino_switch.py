@@ -30,6 +30,83 @@ class KinoSwitch(unittest.TestCase):
                     self.assertEqual(call.args[0], [Path(proton).parent / "files/bin/wineserver", flag])
                     self.assertEqual(call.kwargs["env"]["WINEPREFIX"], str(steam / "private/pfx"))
 
+    def test_spawn_before_a_large_log_burst_reveals_the_game_once(self):
+        with TemporaryDirectory() as tmp, patch.object(play.subprocess, "Popen") as popen:
+            folder = Path(tmp)
+            log = folder / "console.log"
+            cfg = folder / "resume.cfg"
+            cfg.write_text('set gauntlet_active "1"\n', encoding="ascii")
+            log.write_bytes(b"*** CLIENT SPAWN 0 " + b"." * 85000)
+            child = popen.return_value.__enter__.return_value
+            child.wait.side_effect = [subprocess.TimeoutExpired("game", 0.1)] * 2 + [0]
+            shown = []
+            self.assertEqual(
+                play.launch(["WaW", "+map", play.KINO], folder, log, folder, shown.append, resume_cfg=cfg),
+                0,
+            )
+            self.assertEqual(shown, [None])
+            self.assertEqual(cfg.read_text(encoding="ascii"), "")
+
+    def test_resume_cfg_cleared_on_windows_after_stage_init(self):
+        with TemporaryDirectory() as tmp, patch.object(play.subprocess, "Popen") as popen:
+            folder = Path(tmp)
+            log = folder / "console.log"
+            cfg = folder / "resume.cfg"
+            cfg.write_text('set gauntlet_active "1"\n', encoding="ascii")
+            log.write_bytes(b"GAUNTLET_EVENT|STAGE_INIT|cycle=1;stage=3\n")
+            child = popen.return_value.__enter__.return_value
+            child.wait.side_effect = [subprocess.TimeoutExpired("game", 0.1), 0]
+            self.assertEqual(
+                play.launch(["WaW", "+map", play.KINO], folder, log, None, None, resume_cfg=cfg),
+                0,
+            )
+            self.assertEqual(cfg.read_text(encoding="ascii"), "")
+
+    def test_coordinated_host_and_guest_args_and_lobby_normalization(self):
+        from extras.kino import coop
+        host = coop.Host(play.Start(play.KINO, "roguelite", lobby=True), 28960, "code123")
+        switched = play.follow(self.session(), False)
+        self.assertFalse(switched.lobby)
+        normalized = play.coordinated_start(switched, host)
+        self.assertTrue(normalized.lobby)
+        guest_args = play.arguments(play.Start(play.KINO, "roguelite", lobby=True), "resume.cfg",
+                                    coordinator=coop.Guest("127.0.0.1:28961", "code123"))
+        self.assertEqual(guest_args[guest_args.index("bz_kino_installed") + 1], "1")
+        self.assertNotIn("ui_autoContinue", guest_args)
+
+    def test_named_profile_validation_rejects_empty_and_temp(self):
+        with TemporaryDirectory() as tmp:
+            app = Path(tmp)
+            self.assertFalse(play.has_named_profile(app))
+            active = app / "players/profiles/active.txt"
+            active.parent.mkdir(parents=True)
+            for bad in (b"", b"   \n", b"$$$\n"):
+                active.write_bytes(bad)
+                self.assertFalse(play.has_named_profile(app))
+            active.write_bytes(b"Player\n")
+            self.assertTrue(play.has_named_profile(app))
+
+    def test_managed_solo_identity_survives_offline_profile_rename(self):
+        from tests.gsc_runtime import GscRuntime
+        rt = GscRuntime(Path(__file__).resolve().parents[1] / "mod")
+        rt.dvars.set("bz_kino_managed", "1")
+        rt.dvars.set("bz_kino_coop_coord", "0")
+        rt.dvars.set("onlinegame", "0")
+        rt.dvars.set("systemlink", "0")
+        rt.dvars.set("splitscreen", "0")
+        rt.call("maps/_gauntlet_state.gsc", "record_player_points", "0", "Unknown Soldier", 7876)
+        self.assertEqual(
+            rt.call("maps/_gauntlet_state.gsc", "get_recorded_player_points", "0", "Player"),
+            7876,
+        )
+        # Co-op / online preserves distinct per-player identities.
+        rt.dvars.set("onlinegame", "1")
+        self.assertEqual(rt.call("maps/_gauntlet_state.gsc", "make_player_key", "0", "Player"), "n_player")
+        self.assertEqual(
+            rt.call("maps/_gauntlet_state.gsc", "make_player_key", "0", "Unknown Soldier"),
+            "n_unknown_20soldier",
+        )
+
     def session(self, **changes):
         values = dict.fromkeys(play.FIELDS, "")
         values.update(run_id="run_4100", current_map=play.KINO, active="1", pending_transition="1",
@@ -102,10 +179,12 @@ class KinoSwitch(unittest.TestCase):
             with self.assertRaises(argparse.ArgumentTypeError):
                 play.resolution(value)
 
-    def test_only_waw_hardware_dialog_is_eligible(self):
+    def test_only_waw_startup_dialogs_are_eligible(self):
         from extras.kino.window import is_settings_dialog
         waw = ("steam_app_10090", "steam_app_10090")
-        self.assertTrue(is_settings_dialog("Set Optimal Settings?", waw))
+        for title in ("Set Optimal Settings?", "Improper Quit Detected", "Run in Safe Mode?"):
+            self.assertTrue(is_settings_dialog(title, waw))
+            self.assertFalse(is_settings_dialog(title, ("other", "other")))
         self.assertFalse(is_settings_dialog("Set Optimal Settings?", ("other", "other")))
         self.assertFalse(is_settings_dialog("Set Optimal Settings?", None))
         self.assertFalse(is_settings_dialog("Create Online Profile", waw))
@@ -130,6 +209,14 @@ class KinoSwitch(unittest.TestCase):
         self.assertLess(source.index('["gamemode_classic"] = undefined'), source.index('"ugxm_vote_host", "start"'))
         self.assertNotIn("setstat", source.lower())
 
+    def test_wipe_exits_solo_only_after_clearing_the_run(self):
+        path = Path(__file__).resolve().parents[1] / "mod/maps/createfx/kinodertoten_fx.gsc"
+        end = path.read_text().split("\nkino_end()\n")[1].split("\n}")[0]
+        self.assertLess(end.index("!level.gauntlet_stage_cleared"), end.index("_gauntlet_mode::on_end_game()"))
+        guard = end.index(r"if ( !maps\_gauntlet_transition::use_coop_path() )")
+        self.assertLess(end.index("_gauntlet_mode::on_end_game()"), guard)
+        self.assertLess(guard, end.index('exit_solo( "team_wipe" )'))
+
     def test_menu_directions_and_modes(self):
         for mode in ("classic", "enhanced", "gauntlet", "roguelite"):
             for name in play.MAPS:
@@ -146,6 +233,8 @@ class KinoSwitch(unittest.TestCase):
                     args = play.arguments(start, "resume.cfg")
                     self.assertIn("mods/waw_gauntlet" + ("/kino" if name == play.KINO else ""), args)
                     self.assertEqual("+map" in args, kind == "solo")
+                    self.assertEqual("ui_autoContinue" in args, kind == "solo" and mode != "classic")
+                    self.assertNotIn("+devmap", args)
         for invalid in ("solo:mak", "coop:kinodertoten", "solo:nazi_zombie_factory;quit"):
             with self.assertRaises(ValueError):
                 play.follow("      dvar set bz_kino_request " + invalid, True)
