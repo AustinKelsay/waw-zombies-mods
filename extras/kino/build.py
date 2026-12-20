@@ -28,7 +28,7 @@ KINO_HASHES = {
 }
 RELEASE_FILES = ("mod.ff", "waw_gauntlet.iwd")
 IDENTITY = "release-hashes.json"
-VERSION = "0.28.0"
+VERSION = "0.29.0"
 
 
 def release_identity(manifest):
@@ -422,7 +422,7 @@ def setup(mods, kit, game):
                                 f"Place kinodertoten.ff directly inside {kino}, then run Setup Kino.cmd again.")
     release = base if base.exists() else kit / "waw_gauntlet"
     if not release.is_dir():
-        raise FileNotFoundError(f"Use the kit with the 0.28.0 release or install it at {base}.")
+        raise FileNotFoundError(f"Use the kit with the {VERSION} release or install it at {base}.")
     if (base / "kino").exists():
         verify_lan(base, game, kit)
         return base

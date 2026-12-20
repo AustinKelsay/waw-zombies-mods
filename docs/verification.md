@@ -4,6 +4,14 @@ This runbook documents how operators and agents run the automated verification q
 
 ---
 
+## v0.29.0 release checks · 20 December 2026
+
+- **Spike 1** — The [solo Kino runs](#kino-directives-and-bounties) exercised Directives, Bounties, payouts, power and traps. Some used forced rolls or accelerated rounds. Offline tests cover guest melee recovery and Acid effect limits. Engine world fire can still flare orange.
+- **Spike 2** — Loopback tests cover private invites, restarts and launcher controls. A local release server exercises SHA-256 checks, Windows kit contents, interrupted installs and rollback. No public release was installed.
+- **Spike 3** — Temporary synthetic Steam prefixes cover legacy detection, repeat installs, backup verification, failed swaps, game and lock conflicts, and protected paths. HTTP tests mock the Steam launch request. Chromium showed the Co-op tab on one screen at 1280×800 and 460×820. Both PDFs were rendered and inspected (45 guide pages and 13 art pages).
+
+The seven targeted modules passed 117 tests. `python3 scripts/verify_e2e.py --offline-only` ran 3,664 tests with zero failures and one skip (PowerShell 7 unavailable). No real Steam prefix or live game was used for Spike 3. Still pending are native Windows setup and updates, Steam protocol launch and an online Kino match, plus two licensed PCs for LAN discovery, password enforcement and guest inventory across map changes. File readiness alone cannot confirm a playable lobby.
+
 ## Quick Commands
 
 ### Native Wayland solo playtest on plebdev-ultra

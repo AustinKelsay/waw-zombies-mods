@@ -186,7 +186,7 @@ class Updates(unittest.TestCase):
         base = build.install(fixture.kino, fixture.release, mods, fixture.root)
         old = (fixture.release / "mod.ff").read_bytes()
         with ZipFile(fixture.release / "waw_gauntlet.iwd") as original:
-            iwd = packed([(n, original.read(n).replace(b"0.28.0", b"1.2.3")) for n in original.namelist()])
+            iwd = packed([(n, original.read(n).replace(b"0.29.0", b"1.2.3")) for n in original.namelist()])
         self.publish([self.files[0], ("waw_gauntlet/waw_gauntlet.iwd", iwd)])
         updater.install(updater.check(self.url, windows=False), self.root, appdata=appdata, game=fixture.root)
         build.verify_lan(base, fixture.root, self.root)
@@ -198,6 +198,8 @@ class Updates(unittest.TestCase):
 class LauncherHTTP(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(gui.steam_sync, "default_mods", return_value=self.root / "steam/mods"))
+        self.enterContext(patch.object(gui.steam_sync, "find_game", return_value=self.root / "steam/game"))
         self.app = gui.Launcher(self.root)
         self.server = self.enterContext(serving(gui.Server(self.app)))
         self.url = f"http://127.0.0.1:{self.server.server_port}"
@@ -238,6 +240,37 @@ class LauncherHTTP(unittest.TestCase):
         self.request("/api/solo", dict(mode="menu", map=play.KINO), 400)
         self.request("/api/host", dict(mode="enhanced", map=play.KINO), 400)
         self.request("/api/solo", dict(mode="roguelite", map=play.KINO, excluded=[play.KINO]), 400)
+
+    def test_steam_preflight_is_read_only(self):
+        with patch.object(coop, "detect_host_endpoints", return_value={}):
+            info = self.request("/api/preflight")
+            self.assertFalse(info["steam"]["ready"])
+            self.assertFalse((self.root / "steam").exists())
+            status = dict(ready=True, version=build.VERSION)
+            with patch.object(gui.steam_sync, "inspect_steam", return_value=status):
+                self.assertEqual(self.request("/api/preflight")["steam"], status)
+        page = self.request("/")
+        self.assertIn("Steam Online Friends", page)
+        self.assertIn("+set fs_game mods/waw_gauntlet/kino +set bz_kino_installed 1 +set bz_kino_mounted 1", page)
+
+    def test_steam_open_only_accepts_authenticated_empty_post(self):
+        with patch.object(gui.webbrowser, "open", return_value=True) as launch, \
+                patch.object(gui.steam_sync, "sync_steam") as write:
+            path = "/api/steam/open"
+            self.request(path, status=404)
+            self.request(path, {}, 403, self.headers | {"X-WaW-Token": "bad"})
+            self.request(path, {"url": "file:///ignored"}, 400)
+            self.request(path + "?args=bad", {}, 400)
+            self.request("/api/steam/apply", {}, 400)
+            self.app.job = "solo"
+            self.request(path, {}, 400)
+            self.app.job = None
+            launch.assert_not_called()
+            self.assertTrue(self.request(path, {})["opened"])
+            launch.assert_called_once_with("steam://rungameid/10090")
+            launch.side_effect = OSError
+            self.assertFalse(self.request(path, {})["opened"])
+            write.assert_not_called()
 
     def test_preflight_launch_and_stop(self):
         with patch.object(coop, "detect_host_endpoints", return_value={}):
@@ -336,7 +369,8 @@ class LauncherHTTP(unittest.TestCase):
         target = Path(os.environ.get("KINO_SCREENSHOTS", self.root))
         target.mkdir(exist_ok=True)
         checks = [dict(label=n, ok=True, fix="") for n in ("WaW 1.7", "Mod + Kino", "Steam runtime", "Tailscale")]
-        self.app.preflight = lambda: dict(checks=checks, windows=False, maps=play.MAP_NAMES, version=build.VERSION)
+        self.app.preflight = lambda: dict(checks=checks, windows=False, maps=play.MAP_NAMES, version=build.VERSION,
+                                          steam=dict(ready=True, version=build.VERSION))
         # Chrome's --window-size can resize only the PNG while JS still sees a
         # 500px minimum. Use its private pipe to assert the actual CSS viewport.
         command = ["sh", "-c", 'exec chromium --headless --remote-debugging-pipe 3<&0 4>&1 </dev/null >/dev/null "$@"',

@@ -56,7 +56,29 @@ footer{padding:20px 28px;border-top:1px solid var(--line);background:#10161755;b
 #status:before{content:'●';margin-right:10px;font-size:12px}
 #stop{color:#ffada6;border-color:#87534e}
 .row{flex-wrap:wrap}
-#coop .primary{margin-top:18px;width:100%}
+#coop{padding:22px 28px}
+#coop h2{margin:0;font-size:21px}
+#coop h2 span,#steamStatus{font-size:14px;font-weight:550;letter-spacing:0;color:var(--gold);margin-left:6px}
+#steamStatus.ready{color:var(--green)}
+#coop p{margin-top:6px}
+#coop .grid{margin-top:14px}
+#hostForm .fields{grid-template-columns:40% minmax(0,1fr)}
+#hostForm select{padding-inline:8px}
+#coop .primary{margin-top:12px;width:100%}
+#joinTip{display:none}
+#steam{margin-top:20px;border-top:1px solid var(--line);padding-top:18px;position:relative}
+#steam p{max-width:74%}
+.options{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;font-size:14px}
+.options button{padding:6px 12px}
+.options code{overflow-wrap:anywhere}
+code{margin-left:5px;user-select:all;color:var(--dim);font-size:13px}
+#openSteam{position:absolute;right:0;top:20px}
+@media(min-width:741px){
+ #coop article:nth-child(2){display:grid;grid-template-columns:1fr auto;align-content:start;gap:0 10px}
+ #coop #join{align-self:end;margin:0}
+ #address{grid-column:1/-1;grid-row:2}
+ #joinTip{display:block;grid-column:1/-1}
+}
 p,.muted{color:var(--dim);font-size:14px}
 p+p{margin-top:10px}
 #address,#sharing,#feedback{color:var(--gold);margin-top:12px}
@@ -70,9 +92,8 @@ a{color:var(--gold)}
 [hidden]{display:none!important}
 @media(max-width:740px){
  main{width:94%;padding:20px 0 12px}
- #hostForm .fields{grid-template-columns:40% minmax(0,1fr)}
  #hostForm select{padding:10px 6px}
- #coop .primary{min-height:44px;padding:9px}
+ #coop .primary{min-height:44px;padding:9px;margin-top:8px}
  .bar .muted{font-size:13px}
  .bar{gap:5px;margin-top:10px}
  .bar button{font-size:13px;padding:5px}
@@ -90,11 +111,22 @@ a{color:var(--gold)}
  .fields{gap:12px}
  footer{align-items:stretch;flex-direction:column;gap:10px}
  h2{font-size:21px;margin-bottom:12px}
- #coop .primary{margin-top:12px}
- #coop article+article{border-top:1px solid var(--line);padding-top:12px}
- #joinTip{margin-top:8px}
- #address{margin-top:8px}
- #coop{padding-bottom:10px}
+ #coop{padding:14px 16px 10px}
+ #coop .grid{margin-top:10px;gap:10px}
+ #coop p{font-size:13px}
+ #coop article:nth-child(2){display:grid;grid-template-columns:1fr auto;gap:0 8px}
+ #coop #join{align-self:end;margin:0;font-size:14px}
+ #address{grid-column:1/-1;grid-row:2}
+ #coop h2{font-size:19px}
+ #steam .row{gap:4px}
+ #steamStatus{font-size:12px}
+ #steam{margin-top:12px;padding-top:12px}
+ #steam p{max-width:none}
+ #openSteam{position:static;width:100%;padding:8px;margin-top:10px}
+ .options{font-size:13px;margin-top:8px}
+ .options button{flex:1;padding:6px}
+ code{margin:0;font-size:12px}
+ .options code{width:100%}
  footer{padding:12px 16px}
  .bar{flex-wrap:wrap}
 }
@@ -108,7 +140,7 @@ a{color:var(--gold)}
 <div id="checks" aria-label="Ready check">Checking setup…</div>
 <nav aria-label="Launcher">
  <button data-panel="solo" aria-pressed="true">Play Solo</button>
- <button data-panel="coop" aria-pressed="false">Private Co-op<span> · 5 maps</span></button>
+ <button data-panel="coop" aria-pressed="false">Co-op<span> · Private &amp; Steam</span></button>
  <button data-panel="setup" aria-pressed="false">Setup &amp; Updates</button>
 </nav>
 <div class="card">
@@ -142,8 +174,11 @@ a{color:var(--gold)}
  <div class="caption"><div class="cap" id="sub">Solo · 5 maps</div><div id="destination">Main Menu</div></div>
  </div>
 </section>
-<section id="coop" class="grid" hidden>
- <article><h2>Host private co-op</h2>
+<section id="coop" hidden>
+ <h2>Private Co-op <span>Tailscale / LAN</span></h2>
+ <p>5-map auto-switch with Kino · One-use invites · Auto-password</p>
+ <div class="grid">
+ <article>
  <div id="hostForm">
   <div class="fields">
    <label>Mode<select id="hostMode"><option value="roguelite">Roguelite</option><option value="gauntlet">Gauntlet</option></select></label>
@@ -158,12 +193,23 @@ a{color:var(--gold)}
   <p id="feedback" role="status"></p>
   <p>One friend per invite, valid for five minutes. Restart hosting to change the lobby password.</p>
  </div></article>
- <article><h2>Join private co-op</h2>
+ <article>
   <label>Paste private invite<input type="password" id="invite" autocomplete="off" spellcheck="false" maxlength="100" placeholder="WAW1-…"></label>
   <p id="address">Check the host address before joining.</p>
   <button class="primary start" id="join" disabled>Join Session</button>
-  <p id="joinTip">Pick the host in Find Game → LAN after each restart. Keep this launcher open across all five maps.</p>
+  <p id="joinTip">Pick the host in Find Game → LAN after each restart.</p>
  </article>
+ </div>
+ <div id="steam">
+  <div class="row"><h2>Steam Online Friends</h2><b id="steamStatus" role="status">Checking…</b></div>
+  <p>Sign in to WaW and invite from your friends list. In Mods, use <b>waw_gauntlet</b> for stock or <b>waw_gauntlet/kino</b> for Kino. Set the Steam launch option first to enable Kino.</p>
+  <div class="options">
+   <button data-option="+set fs_game mods/waw_gauntlet">Copy stock 4 option</button>
+   <button data-option="+set fs_game mods/waw_gauntlet/kino +set bz_kino_installed 1 +set bz_kino_mounted 1">Copy Kino option</button>
+   <code id="optionText" hidden></code>
+  </div>
+  <button class="start" id="openSteam">Open Steam WaW</button>
+ </div>
 </section>
 <section id="setup" class="grid" hidden>
  <article><h2>Five-map setup</h2>
@@ -231,6 +277,10 @@ async function ready() {
   const data = await api('preflight');
   $('version').textContent = 'v' + data.version;
   $('current').textContent = 'Installed · v' + data.version;
+  const steam = data.steam;
+  $('steamStatus').textContent = steam.ready ? 'Ready · v' + steam.version + ' + Kino' : data.windows ? 'Needs setup' : 'Needs sync';
+  $('steamStatus').className = steam.ready ? 'ready' : '';
+  $('steamStatus').title = steam.action || '';
   $('configure').hidden = !data.windows;
   $('guide').textContent = data.windows ? 'Start English Steam WaW once, then close it. Install A-Grand’s kinodertoten_updated in your WaW mods folder.' : 'Use a dedicated Kino profile with English WaW, A-Grand’s map and Proton Experimental.';
   $('checks').replaceChildren();
@@ -288,6 +338,21 @@ async function act(path,data={}) {
 $('launch').onclick = () => act('solo',{mode:$('mode').value,map:$('map').disabled?'':$('map').value,
  excluded:$('rotation').hidden?[]:[...document.querySelectorAll('#exclude :checked')].map(box=>box.value)});
 $('host').onclick = () => act('host',{mode:$('hostMode').value,map:$('hostMap').value});
+for (const button of document.querySelectorAll('[data-option]')) {
+ const label = button.textContent;
+ button.onclick = async () => {
+  $('optionText').hidden = true;
+  try {
+   await navigator.clipboard.writeText(button.dataset.option);
+   button.textContent = 'Copied!';
+   setTimeout(() => button.textContent = label, 1800);
+  } catch {
+   $('optionText').textContent = button.dataset.option;
+   $('optionText').hidden = false;
+  }
+ };
+}
+$('openSteam').onclick = () => act('steam/open');
 $('stop').onclick = () => act('stop');
 $('configure').onclick = () => act('setup');
 $('install').onclick = () => act('update/install');

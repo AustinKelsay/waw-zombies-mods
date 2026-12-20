@@ -15,11 +15,12 @@ import time
 import webbrowser
 
 if __package__:
-    from . import build, coop, play, updater
+    from . import build, coop, play, steam_sync, updater
 else:
     import build
     import coop
     import play
+    import steam_sync
     import updater
 
 HERE = Path(__file__).absolute().parent
@@ -28,11 +29,7 @@ EXCLUDE = dict(zip(("nazi_zombie_prototype", "nazi_zombie_asylum", "nazi_zombie_
                     "nazi_zombie_factory", play.KINO), play.EXCLUSIONS))
 
 
-def check_game(game):
-    with (game / "CoDWaW.exe").open("rb") as stream:
-        if 'versionNumber="1.7.0.0"'.encode('utf-16le') not in stream.read(16 * 1024 * 1024):
-            raise ValueError("Expected Steam WaW 1.7")
-    build.stock_font(game)
+check_game = steam_sync.check_game
 
 
 def host_info(text):
@@ -115,7 +112,8 @@ class Launcher:
         network = next(iter(coop.detect_host_endpoints().values()), "Offline")
         add("Private LAN" if network == "private LAN" else network, network in ("Tailscale", "private LAN"),
             "Connect to Tailscale or home Wi-Fi for co-op.")
-        return dict(checks=checks, windows=self.windows, maps=play.MAP_NAMES, version=self.version)
+        steam = steam_sync.inspect_steam(game=game if self.windows else None)
+        return dict(checks=checks, windows=self.windows, maps=play.MAP_NAMES, version=self.version, steam=steam)
 
     def progress(self, message):
         with self.guard:
@@ -191,6 +189,15 @@ class Launcher:
                 return {}
             if self.job:
                 raise ValueError
+            if path == "/api/steam/open":
+                if body:
+                    raise ValueError
+                try:
+                    opened = webbrowser.open("steam://rungameid/10090")
+                except (OSError, webbrowser.Error):
+                    opened = False
+                self.message = "Sent launch request to Steam" if opened else "Open World at War in Steam."
+                return dict(opened=opened)
             job = path.removeprefix("/api/")
             argv = ["--root", str(self.root)]
             excluded, invite, release = (), None, None

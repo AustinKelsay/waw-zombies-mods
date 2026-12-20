@@ -25,7 +25,7 @@ MIB = 1024 * 1024
 LIMIT = 128 * MIB
 KIT_FILES = ("README.md", "play.py", "build.py", "coop.py", "play.cmd", "Setup Kino.cmd",
              "Play WaW Zombies (Solo).cmd", "Host Kino Co-op.cmd", "Join Kino Co-op.cmd",
-             "gui.py", "updater.py", "ui/index.html", "WaW-Zombies.cmd")
+             "gui.py", "updater.py", "steam_sync.py", "ui/index.html", "WaW-Zombies.cmd")
 
 
 class UpdateError(RuntimeError):
@@ -168,6 +168,13 @@ def plain(path, *, directory=True):
 def lock(root):
     path = root / ".kino.lock"
     plain(path, directory=False)
+    with file_lock(path):
+        yield
+
+
+@contextmanager
+def file_lock(path):
+    """Lock a file after the caller has checked its destination policy."""
     with path.open("a+b") as handle:
         if os.name == "nt":
             import msvcrt

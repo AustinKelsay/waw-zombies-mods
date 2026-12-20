@@ -23,10 +23,10 @@ statechange(clientNum, system, newState)
 level notify("effects_init_"+clientNum);
 level_notify(notify_name, param1, param2) {}
 """)
-        package.writestr("maps/_bz_version.gsc", f'return "0.28.0"; return "{commit}";')
+        package.writestr("maps/_bz_version.gsc", f'return "0.29.0"; return "{commit}";')
     artifacts = {name: {"sha256": hashlib.sha256((folder / name).read_bytes()).hexdigest()}
                  for name in build.RELEASE_FILES}
-    manifest = dict(profile="release", mod="waw_gauntlet", version="0.28.0-" + commit,
+    manifest = dict(profile="release", mod="waw_gauntlet", version="0.29.0-" + commit,
                     artifacts=artifacts, audits={"status": "pass"})
     (folder.parent / "manifest.json").write_text(json.dumps(manifest))
     return manifest
