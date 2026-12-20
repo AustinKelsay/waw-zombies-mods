@@ -33,7 +33,7 @@ from waw_harness import lease as harness_lease
 from waw_harness import menu_rects as harness_menu_rects
 
 MOD_NAME = "waw_gauntlet"
-BZ_BUILD_VERSION = "0.26.0"
+BZ_BUILD_VERSION = "0.27.0"
 BZ_BUILD_COMMIT_RE = re.compile(r"[0-9a-zA-Z_-]+")
 STOCK_MAPS = (
     "nazi_zombie_prototype",
@@ -4849,6 +4849,12 @@ def patch_main_menu_bz(source: str) -> str:
     newline = "\r\n" if "\r\n" in source else "\n"
     text = source
 
+    # The offline profile switch reloads command-line dvars. Never take the
+    # automatic branch when the player explicitly opens Select Online Profile.
+    manual = "setdvar ui_playerProfileAlreadyChosen 0; open player_profile"
+    if "setdvar bz_kino_offline" not in text:
+        text = text.replace(manual, 'setdvar bz_kino_offline "0"; ' + manual)
+
     # 1. Ensure LOCAL_ZOMBIE_RESET resets all 6 bz_*_enabled gates to 0 alongside gauntlet_enabled 0
     if "set bz_enabled 0" not in text:
         reset_re = re.compile(r'(set gauntlet_enabled 0)";')
@@ -4980,6 +4986,19 @@ def _patch_coop_lobby_menu_bz(source: str, filename: str) -> str:
         indent = match.group("indent")
         panel = f"{indent}BZ_COOP_LOBBY_STATUS_PANEL{match.group('args')}"
         text = text[: match.end()] + f"{newline}{panel}" + text[match.end() :]
+    # The two stock lobby macros resolve a missing mapsTable image for external maps.
+    # Draw the thumbnail directly in the same rect, keeping their ownerdraw and veto UI.
+    if "#define MAPIMAGE" in text and "BZ_KINO_LOBBY_PREVIEW" not in text:
+        def gate_image(match):
+            return match[1] + "( " + match[2] + ' ) && dvarString( ui_mapname ) != "kinodertoten" )'
+
+        text, count = re.subn(
+            r'(?m)^([ \t]*GAME_INFO(?:_VETO_COOP)?\( MAPIMAGE,[^\r\n]+?,[^\r\n]+?, )([^\r\n]+) \)',
+            gate_image, text,
+        )
+        if count != 2:
+            raise ValueError(f"Unexpected lobby previews in {filename}")
+        text = text.replace("#define MAPIMAGE", "BZ_KINO_LOBBY_PREVIEW" + newline + "\t\t#define MAPIMAGE", 1)
     return text
 
 
@@ -5136,12 +5155,71 @@ def patch_pause_menu(source: str) -> str:
     return source
 
 
+def patch_player_profile(source: str) -> str:
+    """Take the stock No branch once when a private solo launch finds no online accounts."""
+    if "bz_offline_once" in source:
+        return source
+    anchor = "uiScript openPopupmenuProfileCreateCallback;"
+    if source.count(anchor) != 1:
+        raise ValueError("Unexpected stock Create Online Profile callback")
+    source = source.replace(anchor, anchor + """
+            setdvar bz_offline_once "0";
+            execNowOnDvarIntValue dw_numaccounts 0 "setfromdvar bz_offline_once bz_kino_offline";
+            setdvar bz_kino_offline "0";
+            uiScript openMenuOnDvar bz_offline_once 1 bz_use_offline;
+        """)
+    end = source.rindex("}")
+    return source[:end] + """
+    menuDef
+    {
+        name bz_use_offline
+        rect 0 0 1 1 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP
+        onOpen
+        {
+            close self;
+            uiScript loadDefaultOfflinePlayerProfile;
+            close profile_create_popmenu;
+        }
+    }
+""" + source[end:]
+
+
+def patch_kino_briefing(source: str) -> str:
+    """Solo renders a cinematic instead of $levelBriefing. Kino has no Bink movie."""
+    if "loadscreen_kinodertoten" in source:
+        return source
+    matches = list(re.finditer(r"\bownerdraw\s+UI_CINEMATIC\b[^{}]*}", source))
+    if len(matches) != 1:
+        raise ValueError("Unexpected stock briefing cinematic")
+    end = matches[0].end()
+    return source[:end] + """
+        itemDef
+        {
+            style WINDOW_STYLE_SHADER
+            rect FULLSCREEN_WIDE
+            background "loadscreen_kinodertoten"
+            visible when( dvarString( mapname ) == "kinodertoten" );
+            decoration
+        }
+""" + source[end:]
+
+
 def apply_bz_menu_patches(stage_dir: Path, tools_root: Path | None = None) -> list[Path]:
     """Apply Base Zombies Solo/Co-op menu patches to staged stock menus and validate braces."""
     import verify_hud_menus
 
     out_ui = stage_dir / "ui"
     if tools_root is not None:
+        profiles = tools_root / "raw/ui/playerprofile.menu"
+        patched = patch_player_profile(profiles.read_text(encoding="latin1"))
+        if errors := verify_hud_menus.validate_menu_braces(patched, filename=profiles.name):
+            raise ValueError(f"Invalid profile menu: {errors}")
+        (out_ui / profiles.name).write_text(patched, encoding="latin1")
+        briefing = tools_root / "raw/ui/briefing.menu"
+        source = patch_kino_briefing(briefing.read_text(encoding="latin1"))
+        if errors := verify_hud_menus.validate_menu_braces(source, filename=briefing.name):
+            raise ValueError(f"Invalid Kino briefing: {errors}")
+        (out_ui / briefing.name).write_text(source, encoding="latin1")
         stock_pause = tools_root / "raw/ui/objective_info.menu"
         (out_ui / stock_pause.name).write_text(
             patch_pause_menu(stock_pause.read_text(encoding="latin1")), encoding="latin1"
@@ -5584,7 +5662,7 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
         raw_mat_dir = tools_root / "raw" / "materials"
         linked_materials = [
             mat
-            for mat in (*bz_models.EFFECT_MATERIALS, *bz_models.HUD_ICON_MATERIALS)
+            for mat in (*bz_models.EFFECT_MATERIALS, *bz_models.HUD_ICON_MATERIALS, *bz_models.KINO_MATERIALS)
             if (raw_mat_dir / mat).is_file()
         ]
         if staged_weapons:

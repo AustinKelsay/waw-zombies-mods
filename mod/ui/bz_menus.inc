@@ -15,6 +15,7 @@
 	setdvar credits "0"; \
 	setdvar credits_active "0"; \
 	GAUNTLET_CLEAR_RUN_STATE_EXEC \
+	setdvar gauntlet_enabled "0"; \
 	exec "set onlinegame 0; set systemlink 0; set splitscreen 0; set arcademode 0; set zombiemode 1; set gauntlet_enabled 0; set gauntlet_roguelite 0; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 1";
 
 #define BZ_LAUNCH_NAZI_ZOMBIE_PROTOTYPE \
@@ -82,8 +83,8 @@
 	WAW_FRONTEND_RULE( bz_lobby_banner_bg, px (py - 5) pw 1 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, BZ_LOBBY_ENHANCED_VISIBLE ) \
 	WAW_FRONTEND_TEXT( bz_lobby_title, px py pw 18 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text "ENHANCED MODE", TEXTSIZE_DEFAULT, COLOR_TITLE, BZ_LOBBY_ENHANCED_VISIBLE ) \
 	WAW_FRONTEND_TEXT( bz_lobby_status_text, px (py + 19) pw 18 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text "Perks, classes, gear and Companions.", TEXTSIZE_SMALL, COLOR_TEXT, BZ_LOBBY_ENHANCED_VISIBLE ) \
-	WAW_FRONTEND_TEXT( bz_lobby_kino_map, px (py + 38) pw 18 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text "Kino der Toten", TEXTSIZE_SMALL, COLOR_FOCUSED, when( dvarInt( bz_kino_installed ) == 1 && dvarInt( bz_enabled ) == 1 && dvarString( ui_mapname ) == "kinodertoten" ); ) \
-	WAW_FRONTEND_TEXT( bz_lobby_build_text, -66 -22 155 16 HORIZONTAL_ALIGN_CENTER VERTICAL_ALIGN_BOTTOM, text "BUILD: 0.26.0-dev", TEXTSIZE_SMALL, COLOR_TEXT, 1 )
+	WAW_FRONTEND_TEXT( bz_lobby_kino_map, GAMEINFO_ORIGIN 110 16 CHOICE_HORIZONTAL_ALIGN VERTICAL_ALIGN_TOP, origin 96 141 text "Kino der Toten", TEXTSIZE_SMALL, COLOR_FOCUSED, when( dvarInt( bz_kino_installed ) == 1 && dvarInt( bz_enabled ) == 1 && dvarString( ui_mapname ) == "kinodertoten" ); ) \
+	WAW_FRONTEND_TEXT( bz_lobby_build_text, -66 -22 155 16 HORIZONTAL_ALIGN_CENTER VERTICAL_ALIGN_BOTTOM, text "BUILD: 0.27.0-dev", TEXTSIZE_SMALL, COLOR_TEXT, 1 )
 
 // Leave space for GAUNTLET ROGUELITE and its shadow on the 640-wide menu canvas.
 #define WAW_SOLO_SUMMARY_VIS( itemIndex, summary, condition ) \
@@ -100,8 +101,12 @@
 	CHOICE_POPMENU_TITLE_VIS( textArg, when( dvarString( language ) != "german" && NOT_CHEAT_CONDITION ) name "image_"p_id group "map_image_group" rect 0 -55 275 164 HORIZONTAL_ALIGN_CENTER VERTICAL_ALIGN_CENTER forecolor MENU_GOLD ) \
 	CHOICE_POPMENU_SUBTITLE_ALIGN_VIS( pdesc, ITEM_ALIGN_LEFT, when( dvarString( language ) != "german" && NOT_CHEAT_CONDITION ) name "image_"p_id group "map_image_group" rect 0 56 275 164 HORIZONTAL_ALIGN_CENTER VERTICAL_ALIGN_CENTER )
 
-// Kino has no stock loadscreen shader or campaign index. Show only its own text on focus.
+// Kino has no campaign index. Keep its image and description in the same focus group.
 #define BZ_KINO_LEVEL_VISIBLE when( dvarInt( bz_kino_installed ) == 1 && dvarString( language ) != "german" && NOT_CHEAT_CONDITION )
 #define BZ_KINO_LEVEL_PREVIEW \
+	PREPROC_SHADER_DRAW_ALIGNED_VIS( 0 -160 275 164 HORIZONTAL_ALIGN_CENTER VERTICAL_ALIGN_CENTER, 0 5, "menu_map_kinodertoten", 1 1 1 1, 0, 0, 0 0 0 0, BZ_KINO_LEVEL_VISIBLE name "image_bz_kino" group "map_image_group" ) \
 	CHOICE_POPMENU_TITLE_VIS( "Kino der Toten", BZ_KINO_LEVEL_VISIBLE name "image_bz_kino" group "map_image_group" rect 0 -55 275 164 HORIZONTAL_ALIGN_CENTER VERTICAL_ALIGN_CENTER forecolor MENU_GOLD ) \
 	CHOICE_POPMENU_SUBTITLE_ALIGN_VIS( "Survive the theater. Look for the four Stations in the lobby.", ITEM_ALIGN_LEFT, BZ_KINO_LEVEL_VISIBLE name "image_bz_kino" group "map_image_group" rect 0 56 275 164 HORIZONTAL_ALIGN_CENTER VERTICAL_ALIGN_CENTER )
+
+#define BZ_KINO_LOBBY_PREVIEW \
+	PREPROC_SHADER_DRAW_ALIGNED_VIS( GAMEINFO_ORIGIN GAMEINFO_WIDTH2 GAMEINFO_HEIGHT CHOICE_HORIZONTAL_ALIGN VERTICAL_ALIGN_TOP, 0 20, "menu_map_kinodertoten", 1 1 1 1, 0, 0, 0 0 0 0, when( dvarInt( bz_kino_installed ) == 1 && dvarString( ui_mapname ) == "kinodertoten" ); )

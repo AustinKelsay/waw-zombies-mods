@@ -8,6 +8,7 @@
 	loadMenu { "ui_mp/manage_friends.menu" }
 	loadMenu { "ui/filter.menu" }
 	loadMenu { "ui/main.menu" }
+	loadMenu { "ui/briefing.menu" }
 	loadMenu { "ui/levels.menu" }
 	loadMenu { "ui/pc_gamesetup_coop.menu" }
 	loadMenu { "ui/pc_joinchoosegamemode.menu" }

@@ -142,22 +142,22 @@ class Menus:
             raise AssertionError("Start Map picker is not open")
         inc = self.texts["gauntlet_menus.inc"]
         launch = "BZ_LAUNCH_" + map_name.upper()
-        match = re.search(rf'GAUNTLET_START_MAP_BUTTON\( \w+, \d+, "[^"]+", setup, ({launch}), (.+) \)', inc)
-        if not match or not self.visible(match[2]):
+        match = re.search(rf'GAUNTLET_START_MAP_BUTTON\( \w+, \d+, "[^"]+", setup, ({launch}), (gauntlet_excl_\w+), (.+) \)', inc)
+        if not match or not self.visible(match[3]):
             raise AssertionError(f"No visible launch button for {map_name}")
         macro = next(m for m in _DEFINE.finditer(inc) if m.group(1) == "GAUNTLET_START_MAP_BUTTON")
         action = re.search(r"action \{(.*?)\}", macro.group(3)).group(1)
-        self.run(action.replace("setup", menu.group(1)).replace("launch", match.group(1)))
+        self.run(action.replace("setup", menu.group(1)).replace("launch", match.group(1)).replace("exclusion", match[2]))
         self.opened = ""
 
     def choose_coop_start_map(self, map_name: str) -> None:
         inc = self.texts["gauntlet_menus.inc"]
-        match = re.search(rf'GAUNTLET_COOP_START_MAP_BUTTON\( \w+, \d+, "[^"]+", "{map_name}", (\w+) \)', inc)
-        if not match or not self.visible(match[1]):
+        match = re.search(rf'GAUNTLET_COOP_START_MAP_BUTTON\( \w+, \d+, "[^"]+", "{map_name}", (gauntlet_excl_\w+), (\w+) \)', inc)
+        if not match or not self.visible(match[2]):
             raise AssertionError(f"No visible Co-op Start Map button for {map_name}")
         macro = next(m for m in _DEFINE.finditer(inc) if m.group(1) == "GAUNTLET_COOP_START_MAP_BUTTON")
         action = re.search(r"action \{(.*?)\}", macro.group(3)).group(1)
-        self.run(action.replace("mapName", f'"{map_name}"'))
+        self.run(action.replace("mapName", f'"{map_name}"').replace("exclusion", match[1]))
 
     def open_coop_setup(self) -> None:
         self.run(re.search(r"onOpen\s*\{(.*?)\n\t\t\}", self.texts["pc_gamesetup_coop.menu"], re.S).group(1))
