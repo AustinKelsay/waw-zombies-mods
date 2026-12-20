@@ -244,7 +244,7 @@ switch_map_package( next_map )
 	{
 		return false;
 	}
-	keys = StrTok( "active,run_id,cycle,stage,current_map,announced_map,start_round,target_round,total_rounds,pending_transition,player_points,player_perks,bz_perm,bz_perks,bz_weapons,bz_gear,bz_companions,disconnected_players,spectators,world_state,roguelite_last,directive_last,boons,bounty_last,roguelite", "," );
+	keys = StrTok( "active,run_id,cycle,stage,current_map,announced_map,start_round,target_round,total_rounds,pending_transition,player_points,player_perks,bz_perm,bz_perks,bz_weapons,bz_gear,bz_companions,disconnected_players,spectators,world_state,roguelite_last,directive_last,boons,bounty_last,roguelite,excl_prototype,excl_asylum,excl_sumpf,excl_factory,excl_kino", "," );
 	maps\_gauntlet_log::emit( "KINO_SAVE", "begin" );
 	for ( i = 0; i < keys.size; i++ )
 	{

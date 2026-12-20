@@ -14,10 +14,10 @@ def write_release(folder, commit="abcdef1"):
     (folder / "mod.ff").write_bytes(b"release")
     with ZipFile(folder / "waw_gauntlet.iwd", "w") as package:
         package.writestr(build.CALLBACK, "main() {}")
-        package.writestr("maps/_bz_version.gsc", f'return "0.25.0"; return "{commit}";')
+        package.writestr("maps/_bz_version.gsc", f'return "0.26.0"; return "{commit}";')
     artifacts = {name: {"sha256": hashlib.sha256((folder / name).read_bytes()).hexdigest()}
                  for name in build.RELEASE_FILES}
-    manifest = dict(profile="release", mod="waw_gauntlet", version="0.25.0-" + commit,
+    manifest = dict(profile="release", mod="waw_gauntlet", version="0.26.0-" + commit,
                     artifacts=artifacts, audits={"status": "pass"})
     (folder.parent / "manifest.json").write_text(json.dumps(manifest))
     return manifest

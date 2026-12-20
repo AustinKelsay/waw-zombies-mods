@@ -545,6 +545,10 @@ run_prep_phase( state, stage_info, duration )
 			title_hud SetText( "PREP PHASE: " + remaining + "s" + gear_up );
 		}
 		wait( 1.0 );
+		while ( IsDefined( level.coop_held ) )
+		{
+			wait( 0.05 );
+		}
 	}
 
 	maps\_gauntlet_boons::boon_prep( false );

@@ -123,6 +123,16 @@ format_cycle_order( order )
 }
 
 // Every Stage independently rolls one of the other installed maps.
+// Keep the installed table stable for saves and the four-Stage Cycle.
+exclusion_key( map_name )
+{
+	if ( map_name == "kinodertoten" )
+	{
+		return "gauntlet_excl_kino";
+	}
+	return "gauntlet_excl_" + GetSubStr( map_name, 12 );
+}
+
 roll_next_map( current_map )
 {
 	maps = get_stage_maps();
@@ -138,10 +148,14 @@ roll_next_map( current_map )
 	candidates = [];
 	for ( i = 0; i < maps.size; i++ )
 	{
-		if ( maps[i] != current_map && ( !party || maps[i] != "kinodertoten" ) )
+		if ( maps[i] != current_map && GetDvarInt( exclusion_key( maps[i] ) ) != 1 && ( !party || maps[i] != "kinodertoten" ) )
 		{
 			candidates[candidates.size] = maps[i];
 		}
+	}
+	if ( candidates.size == 0 )
+	{
+		return current_map;
 	}
 	return candidates[RandomIntRange( 0, candidates.size )];
 }
