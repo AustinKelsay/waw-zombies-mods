@@ -8,14 +8,14 @@ from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile
 
 if __package__:
-    from . import build
+    from . import build, updater
 else:
     import build
+    import updater
 
 HERE = Path(__file__).resolve().parent
 DIGEST = "009d6bf7e3b2ddca3d784fa09f90fe54336d5b60f0e0f305c37f400bf83cfd3b"
-FILES = ("README.md", "play.py", "build.py", "coop.py", "play.cmd", "Setup Kino.cmd",
-         "Play WaW Zombies (Solo).cmd", "Host Kino Co-op.cmd", "Join Kino Co-op.cmd")
+FILES = updater.KIT_FILES
 
 
 def package(runtime, output, release=None, *, allow_dirty=False):

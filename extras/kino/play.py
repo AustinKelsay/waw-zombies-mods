@@ -375,7 +375,7 @@ def archive(logfile, destination, coordinator):
     logfile.unlink()
 
 
-def launch(command, game, logfile, private_prefix, show=None, coordinator=None, resume_cfg=None):
+def launch(command, game, logfile, private_prefix, show=None, coordinator=None, resume_cfg=None, control=None):
     guest = isinstance(coordinator, coop.Guest)
     epoch = coordinator.state.epoch if guest else None
     loading = bool(show)
@@ -396,6 +396,9 @@ def launch(command, game, logfile, private_prefix, show=None, coordinator=None, 
     with subprocess.Popen(command, cwd=game, **display_env) as process:
         try:
             while True:
+                if control and control.stop.is_set():
+                    stop_game(process, command, private_prefix, **display_env)
+                    return 0
                 try:
                     timeout = 0.1 if private_prefix or pending_resume else 1
                     return process.wait(timeout=coordinator.delay if guest else timeout)
@@ -407,13 +410,15 @@ def launch(command, game, logfile, private_prefix, show=None, coordinator=None, 
                     except (OSError, ValueError, coop.HTTPException):
                         continue
                     if state and state.epoch > epoch:
+                        if control:
+                            control.progress("Switching maps…")
                         print(f"Following host to {MAP_NAMES[state.map]}. Waiting for the lobby...", flush=True)
                         _announce(show, Start(state.map, state.mode, lobby=True, status="waiting"), arm=False)
                         stop_game(process, command, private_prefix, **display_env)
                         return 0
                     if not loading and not pending_resume:
                         continue
-                if isinstance(coordinator, coop.Host):
+                if isinstance(coordinator, coop.Host) and not control:
                     host_controls(coordinator)
                 if not logfile.is_file():
                     continue
@@ -462,9 +467,9 @@ def launch(command, game, logfile, private_prefix, show=None, coordinator=None, 
                 stop_game(process, command, private_prefix, **display_env)
 
 
-def coordinated_start(start, coordinator):
+def coordinated_start(start, coordinator, control=None):
     if isinstance(coordinator, coop.Guest):
-        state = coordinator.wait_ready()
+        state = coordinator.wait_ready(stop=control.stop) if control else coordinator.wait_ready()
         print(f"{state.mode} on {MAP_NAMES[state.map]}. Join {coordinator.address[0]}:{state.game_port} "
               "in Find Game > LAN.", flush=True)
         return Start(state.map, state.mode, lobby=True, status="guest")
@@ -515,7 +520,7 @@ def clean_resumes(base):
             tmp.rmdir()
 
 
-def run(start, appdata, command, game, logs, private_prefix=None, show=None, coordinator=None, kit=None):
+def run(start, appdata, command, game, logs, private_prefix=None, show=None, coordinator=None, kit=None, control=None):
     logs.mkdir(exist_ok=True, parents=True)
     session = Path(mkdtemp(prefix=datetime.now().strftime("%Y%m%d-%H%M%S-"), dir=logs))
     print("Session logs:", session, flush=True)
@@ -527,7 +532,15 @@ def run(start, appdata, command, game, logs, private_prefix=None, show=None, coo
     index = 0
     guest = isinstance(coordinator, coop.Guest)
     while start:
-        start = coordinated_start(start, coordinator)
+        if control and control.stop.is_set():
+            return 0
+        if control and index:
+            control.progress("Switching maps…")
+        start = coordinated_start(start, coordinator, control)
+        if control:
+            if control.stop.is_set():
+                return 0
+            control.progress("Playing · " + MAP_NAMES.get(start.map, "Main menu"))
         epoch = coordinator.state.epoch if guest else None
         if show:
             _announce(show, start, arm=True)
@@ -563,7 +576,7 @@ def run(start, appdata, command, game, logs, private_prefix=None, show=None, coo
             if (private_prefix or start.lobby) and has_named_profile(appdata):
                 args[:0] = ["+set", "bz_kino_offline", "1"]
             with preserve_offline_profile(appdata, private_prefix):
-                options = {}
+                options = {"control": control} if control else {}
                 if coordinator:
                     options["coordinator"] = coordinator
                 if config and (coordinator or not start.lobby):
@@ -575,6 +588,8 @@ def run(start, appdata, command, game, logs, private_prefix=None, show=None, coo
                 finally:
                     if logfile.is_file() and not logfile.is_symlink():
                         archive(logfile, saved, coordinator)
+        if control and control.stop.is_set():
+            return 0
         if guest and coordinator.state.epoch > epoch:
             continue
         if not saved.is_file():
@@ -589,6 +604,8 @@ def run(start, appdata, command, game, logs, private_prefix=None, show=None, coo
             else:
                 coordinator.close()
                 coordinator = None
+                if control:
+                    control.connected(None)
                 print("Private co-op ended. Starting Solo.", flush=True)
     return 0
 
@@ -616,7 +633,7 @@ def main():
         return start_session(stack)
 
 
-def start_session(stack):
+def start_session(stack, argv=None, *, control=None, excluded=(), invite=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent)
     parser.add_argument("--game", type=Path)
@@ -631,11 +648,13 @@ def start_session(stack):
     parser.add_argument("--coord-port", type=coop.port, default=28961)
     parser.add_argument("--game-port", type=coop.port, default=28960)
     parser.add_argument("--bind", help="Local Tailscale or private LAN IPv4")
-    if any(arg.split("=")[0] == "--token" for arg in sys.argv[1:]):
+    if argv is None:
+        argv = sys.argv[1:]
+    if any(arg.split("=")[0] == "--token" for arg in argv):
         parser.error("--token retired. Run --coop-join and paste a fresh invite at the prompt.")
-    if any("WAW1-" in arg for arg in sys.argv[1:]):
+    if any("WAW1-" in arg for arg in argv):
         parser.error("Keep invites off the command line. Paste a new invite at the --coop-join prompt.")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.coop_host and args.mode == "enhanced":
         parser.error("Coordinated runs require --mode gauntlet or --mode roguelite.")
     root = args.root.resolve()
@@ -681,11 +700,14 @@ def start_session(stack):
     mode = args.mode
     if mode == "menu" and name:
         mode = "gauntlet" if args.coop_host else "enhanced"
-    start = Start(name, mode, lobby=args.coop or args.coop_host)
+    start = Start(name, mode, lobby=args.coop or args.coop_host, excluded=excluded)
     show = coordinator = None
     if os.name != "nt":
         import fcntl
-        from window import game_window
+        if __package__:
+            from .window import game_window
+        else:
+            from window import game_window
         if prefix.is_symlink() or (prefix / "pfx").is_symlink() or not (root / ".kino-private").is_file():
             parser.error("Use a dedicated Kino playtest profile.")
         lock = stack.enter_context((root / ".kino.lock").open("a"))
@@ -696,25 +718,32 @@ def start_session(stack):
     if args.coop_host:
         address, label = host_address(args.bind)
         if label == "shared address space":
+            if control:
+                raise ValueError("Confirm Tailscale or use a private LAN")
             print("Tailscale unconfirmed. Verify this adapter before sharing an invite.")
         coordinator = coop.Host(start, args.game_port)
         stack.enter_context(coordinator.serve(address, args.coord_port))
         print(f"Hosting on {label} {address}. Allow friends on TCP {args.coord_port} "
               f"and UDP {args.game_port} through the private firewall.")
-        if sys.stdin.isatty():
+        if control:
+            coordinator.issue_invite()
+            control.connected(coordinator, label)
+        elif sys.stdin.isatty():
             print("In this window, type I then Enter for another invite, X to cancel the unused invite, "
                   "or R to revoke all guests.")
-        if share_invite(coordinator):
+        if not control and share_invite(coordinator):
             start = replace(start, status="copied")
     elif args.coop_join:
-        coordinator = join()
+        coordinator = coop.Guest(invite) if control else join()
         stack.callback(coordinator.close)
+        if control:
+            control.connected(coordinator)
         print("Authenticated. Waiting for the host lobby...", flush=True)
     if prefix:
         show = stack.enter_context(game_window(size))
         if show:
             command[command.index("r_fullscreen") + 1] = "1"
-    return run(start, appdata, command, game, root / "sessions", prefix, show, coordinator, root)
+    return run(start, appdata, command, game, root / "sessions", prefix, show, coordinator, root, control)
 
 
 def cli():

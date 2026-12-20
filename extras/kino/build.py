@@ -51,13 +51,13 @@ def read_identity(release):
     return release_identity(json.loads((release.parent / "manifest.json").read_bytes()))
 
 
-def verify_release(release, identity):
+def verify_release(release, identity, *, version=VERSION):
     try:
-        version, build_id, hashes = identity["version"], identity["build"], identity["sha256"]
-        if (version != VERSION or not re.fullmatch(re.escape(VERSION) + r"-[0-9a-f]{7,40}(?:-dirty)?", build_id)
+        actual, build_id, hashes = identity["version"], identity["build"], identity["sha256"]
+        if (actual != version or not re.fullmatch(re.escape(version) + r"-[0-9a-f]{7,40}(?:-dirty)?", build_id)
                 or not isinstance(hashes, dict) or set(hashes) != set(RELEASE_FILES)
                 or not all(re.fullmatch("[0-9a-f]{64}", v) for v in hashes.values())):
-            raise ValueError("Invalid 0.28.0 release identity")
+            raise ValueError("Invalid release identity")
     except (KeyError, TypeError) as exc:
         raise ValueError("Invalid release identity") from exc
     verify(release, hashes)
@@ -319,7 +319,7 @@ def kino_scripts(profile):
             **kino_map_scripts(profile)}
 
 
-def install(kino, release, mods, game=None, identity=None):
+def install(kino, release, mods, game=None, identity=None, *, version=VERSION, copy_release=False):
     kino, release, mods = (p.resolve(strict=True) for p in (kino, release, mods))
     base = mods / "waw_gauntlet"
     # A player may already have this exact build installed. Add only the
@@ -331,14 +331,15 @@ def install(kino, release, mods, game=None, identity=None):
     verify(kino, KINO_HASHES)
     if identity is None:
         identity = read_identity(release)
-    verify_release(release, identity)
+    verify_release(release, identity, version=version)
+    deploy = shutil.copyfile if copy_release else link
     with TemporaryDirectory(dir=target.parent) as tmp:
         staged = Path(tmp) / target.name
         staged.mkdir()
         profile = staged
         if not existing:
             for name in RELEASE_FILES:
-                link(release / name, staged / name)
+                deploy(release / name, staged / name)
             profile = staged / "kino"
             profile.mkdir()
         # The frontend reads mod.ff before loading the map. For LAN, mount
@@ -346,8 +347,8 @@ def install(kino, release, mods, game=None, identity=None):
         for name in KINO_HASHES:
             dest = "localized_kinodertoten.ff" if game and name == "mod.ff" else name
             link(kino / name, profile / dest)
-        link(release / "mod.ff", profile / ("mod.ff" if game else "localized_kinodertoten.ff"))
-        link(release / "waw_gauntlet.iwd", profile / "waw_gauntlet.iwd")
+        deploy(release / "mod.ff", profile / ("mod.ff" if game else "localized_kinodertoten.ff"))
+        deploy(release / "waw_gauntlet.iwd", profile / "waw_gauntlet.iwd")
         if game:
             with ZipFile(profile / LAN_FONT, "x") as archive:
                 archive.writestr(ZipInfo(FONT), stock_font(game))
@@ -437,7 +438,14 @@ def verify_lan(base, game, kit=None):
     identity = json.loads((profile / IDENTITY).read_bytes())
     if kit and (kit / IDENTITY).is_file() and identity != json.loads((kit / IDENTITY).read_bytes()):
         raise ValueError("Installed release differs from the Windows kit")
-    verify_release(base, identity)
+    version = VERSION
+    if os.name != "nt" and kit and (kit / IDENTITY).is_file():
+        # Standalone releases update the mod, keeping the local launcher.
+        version = identity["version"]
+        if (not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
+                or tuple(map(int, version.split("."))) < tuple(map(int, VERSION.split(".")))):
+            raise ValueError("Unsupported standalone release")
+    verify_release(base, identity, version=version)
     verify(profile, {**KINO_HASHES, **identity["sha256"], "localized_kinodertoten.ff": KINO_HASHES["mod.ff"]})
     with ZipFile(profile / LAN_FONT) as archive:
         expected = {FONT: stock_font(game), **kino_scripts(profile)}

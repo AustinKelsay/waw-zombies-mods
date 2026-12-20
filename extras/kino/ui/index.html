@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:,">
+<title>WaW Zombies</title>
+<style nonce="@NONCE@">
+*{box-sizing:border-box}
+:root{--gold:#f6c571;--dim:#adb9b7;--line:#394343;--green:#94dfb1}
+body{margin:0;background:radial-gradient(ellipse at 68% 0,#22302f,transparent 72%),#0c1011;color:#f0f0e9;font:16px/1.45 system-ui,sans-serif;min-height:100vh}
+main{width:min(968px,92%);margin:0 auto;padding:clamp(20px,6vh,66px) 0 28px}
+header,.row,footer,nav,.brand,.bar{display:flex;align-items:center;gap:12px}
+header,footer,.bar{justify-content:space-between}
+h1,h2,p{margin:0}
+h1,h2{letter-spacing:-.04em;line-height:1.1}
+h1{font-size:clamp(26px,4vw,38px);font-weight:850}
+h2{font-size:24px;margin-bottom:18px}
+.brand svg{width:46px}
+small,.cap,summary{font:600 12px/1.5 ui-monospace,monospace;letter-spacing:.09em;text-transform:uppercase;color:var(--dim)}
+small{border:1px solid var(--line);padding:4px 8px;border-radius:4px}
+button,select,input{font:inherit;border-radius:6px;color:inherit;background:#252d2d;border:1px solid #475452;padding:11px 16px}
+button,summary,select,label{cursor:pointer}
+button{font-weight:650}
+button:hover:enabled,select:hover:enabled{border-color:var(--gold);color:var(--gold)}
+:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+button:disabled,select:disabled{opacity:.52;cursor:default}
+select,input[type=password]{display:block;width:100%;margin-top:6px;background:#101617}
+input[type=checkbox]{accent-color:var(--gold);width:17px;height:17px;margin:0}
+label{font-weight:550;font-size:15px}
+.primary{background:var(--gold);color:#211b12;border-color:transparent;min-height:48px}
+.primary:hover:enabled{background:#ffdc9c;color:#141915}
+#checks{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;padding:15px 18px;margin:24px 0 22px;background:#161e1fd9;border:1px solid var(--line);border-radius:8px;font-size:14px}
+#checks b{font-weight:600}
+#checks b:before{content:'✓';color:var(--green);margin-right:9px}
+#checks b.warn:before{content:'!';color:var(--gold)}
+#checks p{font-size:13px;color:var(--gold);margin-top:3px}
+nav{gap:26px}
+nav button{background:none;border:0;border-bottom:3px solid transparent;border-radius:0;color:var(--dim);padding:11px 2px}
+nav [aria-pressed=true]{color:var(--gold);border-color:currentColor}
+.card{background:#192122;border:1px solid var(--line);border-radius:0 10px 10px 10px;box-shadow:0 20px 48px #0003}
+section{padding:28px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:32px}
+#solo{grid-template-columns:1.15fr 1fr;min-height:296px}
+.fields{display:grid;gap:16px}
+#tip,#joinTip,details{margin-top:16px}
+summary{color:var(--gold)}
+#exclude{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:12px}
+#exclude label{display:flex;align-items:center;gap:7px;font-size:14px}
+.art{background:linear-gradient(#cf995b,#665647);position:relative;min-height:210px;border-radius:6px;overflow:hidden}
+.art svg{position:absolute;width:100%;height:100%}
+.caption{position:absolute;inset:auto 0 0;padding:20px;background:linear-gradient(transparent,#090f10dc);font-size:24px;font-weight:750;letter-spacing:-.03em}
+.caption .cap{color:var(--gold)}
+footer{padding:20px 28px;border-top:1px solid var(--line);background:#10161755;border-radius:0 0 10px 10px}
+#status{font-size:15px;color:var(--green);overflow-wrap:anywhere}
+#status:before{content:'●';margin-right:10px;font-size:12px}
+#stop{color:#ffada6;border-color:#87534e}
+.row{flex-wrap:wrap}
+#coop .primary{margin-top:18px;width:100%}
+p,.muted{color:var(--dim);font-size:14px}
+p+p{margin-top:10px}
+#address,#sharing,#feedback{color:var(--gold);margin-top:12px}
+#controls{margin-top:14px}
+#controls button{font-size:14px;padding:9px 12px}
+#notes{white-space:pre-wrap;overflow-wrap:anywhere;max-height:140px;overflow:auto}
+#setup p{margin:12px 0}
+a{color:var(--gold)}
+.bar{margin-top:16px}
+.bar button{font-size:14px;background:none;color:var(--dim);padding:6px 10px}
+[hidden]{display:none!important}
+@media(max-width:740px){
+ main{width:94%;padding:20px 0 12px}
+ #hostForm .fields{grid-template-columns:40% minmax(0,1fr)}
+ #hostForm select{padding:10px 6px}
+ #coop .primary{min-height:44px;padding:9px}
+ .bar .muted{font-size:13px}
+ .bar{gap:5px;margin-top:10px}
+ .bar button{font-size:13px;padding:5px}
+ .caption{background:linear-gradient(transparent,#090f10ed 90%)}
+ .brand svg{width:33px}
+ #checks{grid-template-columns:1fr 1fr;padding:12px;gap:8px;margin:18px 0 10px}
+ nav{gap:0;justify-content:space-between}
+ nav button{font-size:clamp(12px,3.15vw,15px)}
+ nav span{display:none}
+ .grid,#solo{grid-template-columns:1fr;gap:14px}
+ section,footer{padding:16px}
+ #solo{min-height:0}
+ .art{min-height:112px;grid-row:1}
+ .caption{font-size:20px;padding:12px}
+ .fields{gap:12px}
+ footer{align-items:stretch;flex-direction:column;gap:10px}
+ h2{font-size:21px;margin-bottom:12px}
+ #coop .primary{margin-top:12px}
+ #coop article+article{border-top:1px solid var(--line);padding-top:12px}
+ #joinTip{margin-top:8px}
+ #address{margin-top:8px}
+ #coop{padding-bottom:10px}
+ footer{padding:12px 16px}
+ .bar{flex-wrap:wrap}
+}
+</style>
+<main>
+<header>
+ <div class="brand"><svg viewBox="0 0 52 50" aria-hidden="true" fill="#ee7358">
+ <path d="M9 3l5 1-5 41-4-3zm10-2 6 4-6 40-4-1zm11 3 6-2-6 45-5-5zm12-1 4 4-5 39-5-4zM0 34l51-24-2 6L2 40z"/></svg>
+ <h1>WaW Zombies</h1></div><small id="version">Local</small>
+</header>
+<div id="checks" aria-label="Ready check">Checking setup…</div>
+<nav aria-label="Launcher">
+ <button data-panel="solo" aria-pressed="true">Play Solo</button>
+ <button data-panel="coop" aria-pressed="false">Private Co-op<span> · 5 maps</span></button>
+ <button data-panel="setup" aria-pressed="false">Setup &amp; Updates</button>
+</nav>
+<div class="card">
+<section id="solo" class="grid">
+ <article>
+ <div class="fields">
+  <label>Mode<select id="mode"><option value="menu">Main Menu</option><option value="roguelite">Roguelite</option><option value="gauntlet">Gauntlet</option><option value="enhanced">Enhanced</option></select></label>
+  <label>Start map<select id="map" disabled><option>Choose in game</option></select></label>
+ </div>
+ <details id="rotation" hidden><summary>Exclude maps from rotation</summary><div id="exclude"></div></details>
+ <p id="tip">Choose a mode and map here or open the main menu.</p>
+ </article>
+ <div class="art">
+ <svg viewBox="0 0 420 250" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+ <defs>
+  <linearGradient id="dusk" x2="0" y2="1"><stop stop-color="#5f7472"/><stop offset=".52" stop-color="#edb778"/><stop offset="1" stop-color="#cf7553"/></linearGradient>
+  <path id="tree" d="M0 0l-9 30 5-3-12 25 10-4-15 25 18-6-1 12h8L3 67l18 5-14-22 10 3L5 27l6 3z"/>
+  <g id="pines"><use href="#tree"/><use href="#tree" transform="translate(22 9) scale(.92)"/><use href="#tree" transform="translate(40 -20) scale(1.3)"/><use href="#tree" transform="translate(64 4)"/></g>
+ </defs>
+ <path fill="url(#dusk)" d="M0 0H420V250H0z"/>
+ <circle cx="255" cy="96" r="49" fill="#ffe3a4"/>
+ <path fill="#364746" opacity=".37" d="M0 45l85 6 99 17-120-7L0 68zm420 19-67 7-139 16 139-4 67 11zM0 154l68-46 34 16 15-9 69 35 48-18 39 17 94-47 53 15v134H0z"/>
+ <g fill="#384644"><use href="#pines" x="15" y="108"/><use href="#pines" x="96" y="125"/><use href="#pines" x="169" y="142"/><use href="#pines" x="255" y="130"/><use href="#pines" x="338" y="109"/></g>
+ <g fill="#192527"><use href="#pines" transform="translate(-24 62) scale(1.75)"/><use href="#pines" transform="translate(355 55) scale(1.9)"/>
+ <path d="M0 176l135-10 42 17 73-14 88 10 82-29v104H0zM273 83l32-14 30 15h-8v22h10v5h-67v-5h9V84z"/>
+ <path stroke="#192527" stroke-width="5" d="M286 108l-12 79m45-79 12 80m-47-73 43 54m-6-54-44 52"/>
+ <path stroke="#192527" stroke-width="2" fill="none" d="M304 75V32m-9 11h18m-15 5h12M112 174l2-86m-13 11h26m-22 7h20M0 97q60 34 114 2 69 55 161 9"/>
+ <path fill="#ffce7b" d="M284 86h9v11h-9zm13 0h10v11h-10zm14 0h11v11h-11z"/>
+ <path d="M161 60q7-1 13 3 2-6 13-8-8 4-12 13zM136 78l9 2 7-5-6 9zM203 38l7 3 9-4-9 8z"/></g>
+ </svg>
+ <div class="caption"><div class="cap" id="sub">Solo · 5 maps</div><div id="destination">Main Menu</div></div>
+ </div>
+</section>
+<section id="coop" class="grid" hidden>
+ <article><h2>Host private co-op</h2>
+ <div id="hostForm">
+  <div class="fields">
+   <label>Mode<select id="hostMode"><option value="roguelite">Roguelite</option><option value="gauntlet">Gauntlet</option></select></label>
+   <label>Start map<select id="hostMap"></select></label>
+  </div>
+  <button class="primary start" id="host">Start Hosting</button>
+ </div>
+ <div id="hosting" hidden>
+  <p id="sharing"></p>
+  <button id="copy" class="primary">Copy Private Invite</button>
+  <div id="controls" class="row"><button id="new">New Invite</button><button id="cancel">Cancel Unused</button><button id="revoke">Revoke All</button></div>
+  <p id="feedback" role="status"></p>
+  <p>One friend per invite, valid for five minutes. Restart hosting to change the lobby password.</p>
+ </div></article>
+ <article><h2>Join private co-op</h2>
+  <label>Paste private invite<input type="password" id="invite" autocomplete="off" spellcheck="false" maxlength="100" placeholder="WAW1-…"></label>
+  <p id="address">Check the host address before joining.</p>
+  <button class="primary start" id="join" disabled>Join Session</button>
+  <p id="joinTip">Pick the host in Find Game → LAN after each restart. Keep this launcher open across all five maps.</p>
+ </article>
+</section>
+<section id="setup" class="grid" hidden>
+ <article><h2>Five-map setup</h2>
+ <p id="guide"></p>
+ <button class="start" id="configure" hidden>Setup Kino</button>
+ <p>For remote co-op, sign in to Tailscale on both PCs. Allow TCP 28961 and UDP 28960 only for trusted friends.</p>
+ <a href="https://github.com/AustinKelsay/waw-zombies-mods/tree/main/extras/kino" target="_blank" rel="noreferrer">Setup guide ↗</a>
+ </article>
+ <article><h2 id="current">Updates</h2>
+ <button id="check">Check for Updates</button>
+ <p id="latest" role="status"></p><p id="notes"></p>
+ <button id="install" class="primary start" hidden>Install Update</button>
+ </article>
+</section>
+<footer><div id="status" role="status">Standing by</div>
+ <button class="primary start" id="launch" disabled>Launch WaW Zombies →</button><button id="stop" hidden>Stop</button></footer>
+</div>
+<div class="bar"><span class="muted">Keep open while playing.</span><div class="row"><button id="refresh">↻ Ready Check</button><button id="exit">Close</button></div></div>
+</main>
+<script nonce="@NONCE@">
+'use strict';
+const $ = id => document.getElementById(id);
+const token = '@TOKEN@';
+let panel = 'solo', busy = false, confirmed = '', maps = {}, previous = null;
+async function api(path, body) {
+ const options = body === undefined ? {} : {method:'POST',headers:{'Content-Type':'application/json','X-WaW-Token':token},body:JSON.stringify(body)};
+ const res = await fetch('/api/' + path, options);
+ if (!res.ok) throw Error('Request refused');
+ return res.json();
+}
+function buttons() {
+ document.querySelectorAll('.start').forEach(b => b.disabled = busy || !Object.keys(maps).length);
+ $('join').disabled ||= !confirmed;
+ $('launch').hidden = panel !== 'solo' || busy;
+}
+for (const tab of document.querySelectorAll('nav button')) tab.onclick = () => {
+ panel = tab.dataset.panel;
+ for (const b of document.querySelectorAll('nav button')) {
+  const active = panel === b.dataset.panel;
+  b.setAttribute('aria-pressed',active);
+  $(b.dataset.panel).hidden = !active;
+ }
+ buttons();
+};
+function selection() {
+ const mode = $('mode').value, menu = mode === 'menu';
+ $('map').disabled = menu;
+ $('map').options[0].hidden = !menu;
+ $('map').selectedIndex = menu ? 0 : Math.max(1,$('map').selectedIndex);
+ const rotation = mode === 'gauntlet' || mode === 'roguelite';
+ $('rotation').hidden = !rotation;
+ $('tip').hidden = rotation;
+ $('tip').textContent = menu ? 'Pick a mode above to start on a specific map.' : 'Play a single map with enhanced perks and weapons.';
+ $('sub').textContent = menu ? 'Solo · 5 maps' : 'Solo · ' + mode;
+ $('destination').textContent = menu ? 'Main Menu' : maps[$('map').value];
+ for (const box of $('exclude').querySelectorAll('input')) {
+  box.disabled = box.value === $('map').value;
+  if (box.disabled) box.checked = false;
+ }
+}
+$('map').onchange = $('mode').onchange = selection;
+async function ready() {
+ $('refresh').disabled = true;
+ try {
+  const data = await api('preflight');
+  $('version').textContent = 'v' + data.version;
+  $('current').textContent = 'Installed · v' + data.version;
+  $('configure').hidden = !data.windows;
+  $('guide').textContent = data.windows ? 'Start English Steam WaW once, then close it. Install A-Grand’s kinodertoten_updated in your WaW mods folder.' : 'Use a dedicated Kino profile with English WaW, A-Grand’s map and Proton Experimental.';
+  $('checks').replaceChildren();
+  for (const check of data.checks) {
+   const item = document.createElement('div'), title = document.createElement('b');
+   title.textContent = check.label;
+   item.append(title);
+   if (!check.ok) {
+    title.className = 'warn';
+    const fix = document.createElement('p');
+    fix.textContent = check.fix;
+    item.append(fix);
+   }
+   $('checks').append(item);
+  }
+  if (!Object.keys(maps).length) {
+   maps = data.maps;
+   for (const [value,name] of Object.entries(maps)) {
+    for (const select of [$('map'),$('hostMap')]) select.add(new Option(name,value));
+    const label = document.createElement('label'), box = document.createElement('input');
+    box.type = 'checkbox';
+    box.value = value;
+    label.append(box,name);
+    $('exclude').append(label);
+   }
+   selection();
+  }
+  buttons();
+ } catch { $('checks').textContent = 'Ready check unavailable. Retry after checking setup.'; }
+ finally { $('refresh').disabled = false; }
+}
+$('refresh').onclick = ready;
+async function poll() {
+ try {
+  const s = await api('status');
+  busy = !!s.job || s.restart;
+  $('status').textContent = s.message;
+  $('exit').disabled = !!s.job;
+  $('stop').hidden = !['solo','host','join'].includes(s.job);
+  $('hostForm').hidden = !!s.host;
+  $('hosting').hidden = !s.host;
+  if (s.host) {
+   $('sharing').textContent = s.network + ' · ' + s.host + ' · ' + s.guests + ' connected';
+   $('copy').disabled = $('cancel').disabled = !s.pending;
+  } else $('feedback').textContent = '';
+  if (previous === 'setup' && !s.job) ready();
+  previous = s.job;
+  buttons();
+ } catch { $('status').textContent = 'Launcher disconnected. Reopen it to continue.'; }
+}
+async function act(path,data={}) {
+ try { await api(path,data); await poll(); }
+ catch { $('status').textContent = 'Request refused. Refresh and try again.'; }
+}
+$('launch').onclick = () => act('solo',{mode:$('mode').value,map:$('map').disabled?'':$('map').value,
+ excluded:$('rotation').hidden?[]:[...document.querySelectorAll('#exclude :checked')].map(box=>box.value)});
+$('host').onclick = () => act('host',{mode:$('hostMode').value,map:$('hostMap').value});
+$('stop').onclick = () => act('stop');
+$('configure').onclick = () => act('setup');
+$('install').onclick = () => act('update/install');
+$('invite').oninput = async () => {
+ const invite = $('invite').value.trim();
+ confirmed = '';
+ buttons();
+ $('address').textContent = 'Paste the full, unexpired invite.';
+ if (!invite) return;
+ try {
+  const info = await api('inspect',{invite});
+  if (invite !== $('invite').value.trim()) return;
+  $('address').textContent = info.ip + ' · ' + info.network;
+  confirmed = invite;
+  buttons();
+ } catch {}
+};
+$('join').onclick = () => {
+ if (!confirmed || confirmed !== $('invite').value.trim()) return;
+ act('join',{invite:confirmed});
+ confirmed = $('invite').value = '';
+ buttons();
+};
+for (const [id,message] of Object.entries({copy:'Invite copied.',new:'Fresh invite ready.',cancel:'Unused invite canceled.',revoke:'Coordinator access revoked.'})) {
+ $(id).onclick = async () => {
+  try {
+   const data = await api('invite/'+id,{});
+   if (id === 'copy') await navigator.clipboard.writeText(data.invite);
+   $('feedback').textContent = message;
+   await poll();
+  } catch { $('feedback').textContent = 'Check clipboard access or create a new invite.'; }
+ };
+}
+$('check').onclick = async () => {
+ $('check').disabled = $('install').hidden = true;
+ $('latest').textContent = 'Checking GitHub Releases…';
+ $('notes').textContent = '';
+ try {
+  const info = await api('update/check');
+  $('latest').textContent = info.message + (info.version?' · v'+info.version:'');
+  $('notes').textContent = info.notes || '';
+  $('install').hidden = !info.available;
+ } catch { $('latest').textContent = 'Couldn’t check for updates.'; }
+ finally { $('check').disabled = false; }
+};
+ready();
+poll();
+const timer = setInterval(poll,1500);
+$('exit').onclick = async () => {
+ try {
+  await api('exit',{});
+  clearInterval(timer);
+  const closed = document.createElement('p');
+  closed.textContent = 'Launcher closed. You can close this tab.';
+  document.querySelector('main').replaceChildren(closed);
+ } catch { $('status').textContent = 'Finish the current session before closing.'; }
+};
+</script>
+</html>

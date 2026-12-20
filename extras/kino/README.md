@@ -4,6 +4,19 @@ The optional launcher adds A-Grand’s Kino der Toten to the four original maps 
 
 In Solo, click a **map name** to start immediately. In Host Setup, select a map and apply the settings. **In Rotation** controls later Stages. Click **Included** to exclude a map or **Excluded** to add it back. Choosing an excluded Start Map adds it back automatically. The host’s choices carry across map switches.
 
+## Open the launcher
+
+On Windows, extract the entire Friend Kit and double-click **WaW-Zombies.cmd**. On Linux, keep the launcher files and the `ui` folder together in your prepared private Kino directory and open the executable **gui.py**. You can also use `python3 gui.py --root /path/to/private-directory`. Keep the launcher running through map changes. **Stop** ends your current session. **Close** shuts down the local launcher.
+
+- **Play Solo** opens the main menu or starts a specific mode and map. For a Gauntlet Run, expand **Exclude maps from rotation** to skip maps after the first Stage.
+- **Private Co-op** lets the host choose a mode and map. Select **Start Hosting**, then **Copy Private Invite**. Send it privately to one friend. Use **New Invite** for the next player. **Cancel Unused** invalidates the pending invite. **Revoke All** ends coordinator access. Restart hosting to change the lobby password. The count shows guests in contact within the last 30 seconds.
+- **Join Session** uses the masked invite. Check the displayed address with the host first. Select the host in **Find Game → LAN** after each restart.
+- **Setup & Updates** includes **Setup Kino** on Windows. Follow the Windows prerequisites below. To update, close WaW, select **Check for Updates**, then **Install Update**. Close and reopen the launcher afterward. Update everyone before your next game.
+
+Updates check the release ZIP against the SHA-256 list published with it on GitHub. Windows replaces the launcher and mod, keeping the embedded Python runtime. Extract a fresh kit for runtime changes. Linux updates the mod in an existing private installation and keeps the local launcher scripts. Updates require a compatible five-map installation or an unconfigured Windows kit. Keep the original A-Grand folder in place.
+
+The previous kit files stay in a new `rollback-*` directory beside the launcher. The previous installed mod stays in a separate `rollback-*` directory under that profile’s `CoDWaW` folder. If interrupted, close WaW and the launcher, move the incomplete files aside and restore both matching backups. Move `ui-index.html` back to `ui/index.html`. Leave players, sessions and the original map alone.
+
 ## Play solo
 
 On Windows, follow the setup steps below, then open **Play WaW Zombies (Solo).cmd**. On Linux, open **WaW Zombies**. With a named local profile and no online accounts, the private Linux launcher chooses offline play automatically. Host and Join use the same shortcut on Windows. You can still use **Select Online Profile** from the main menu. If WaW asks for an online profile, choose **Cancel**, then **No** to play offline. Choose **Solo → Enhanced Mode → Kino der Toten** for a single map, or choose a Gauntlet mode for a longer run.
@@ -23,7 +36,7 @@ At 2560×1440, use your desktop screenshot tool. WaW’s built-in `screenshotJPE
 1. Install English Steam World at War 1.7 and start it once. Exit the game. Each player needs their own copy and the same playtest build.
 2. Install A-Grand’s **kinodertoten_updated** (UGX 1.0.4) separately. Paste `%LOCALAPPDATA%\Activision\CoDWaW\mods\kinodertoten_updated` into Explorer. You should see `kinodertoten.ff` directly inside that folder.
 3. Extract **all** of the Windows kit to a writable folder. Keep the files together. The **Windows Friend Kit** includes the mod, launcher and Python. If you downloaded the smaller helper instead, install the matching 0.28.0 release under `mods` first. Use the same build on every machine. Earlier kits are incompatible.
-4. Double-click **Setup Kino.cmd**. It finds Steam libraries, checks both builds and links the files. If Steam detection fails, drag `CoDWaW.exe` onto Setup and onto the launcher you use to play. If an older build blocks setup, move the old `waw_gauntlet` folder outside `mods` with WaW closed and rerun Setup with the release kit.
+4. Open **WaW-Zombies.cmd** and choose **Setup & Updates → Setup Kino**, or double-click **Setup Kino.cmd**. It finds Steam libraries, checks both builds and links the files. If Steam detection fails, drag `CoDWaW.exe` onto Setup and onto the launcher you use to play. If an older build blocks setup, move the old `waw_gauntlet` folder outside `mods` with WaW closed and rerun Setup with the release kit.
 5. Double-click **Play WaW Zombies (Solo).cmd** for the main menu, or use Host and Join below. If prompted to create an online profile, choose **Cancel**, then **No**. Repeat after a restart.
 
 ## Host and join with one invite
