@@ -23,7 +23,8 @@ if "%~1"=="" (
     %PY% play.py --game "%~f1" %KINO_ACTION%
 )
 if errorlevel 1 (
-    echo Check the instructions in README.md and run Setup Kino.cmd.
+    echo Check README.md for setup and private network help.
+    echo For a failed join, check Tailscale or home Wi-Fi and ask for a fresh invite.
     pause
     exit /b 1
 )

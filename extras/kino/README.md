@@ -24,22 +24,26 @@ At 2560×1440, use your desktop screenshot tool. WaW’s built-in `screenshotJPE
 4. Double-click **Setup Kino.cmd**. It finds Steam libraries, checks both builds and links the files. If Steam detection fails, drag `CoDWaW.exe` onto Setup and onto the launcher you use to play. If an older build blocks setup, move the old `waw_gauntlet` folder outside `mods` with WaW closed and rerun Setup with the release kit.
 5. Double-click **Play WaW Zombies (Solo).cmd** for the main menu, or use Host and Join below. If prompted to create an online profile, choose **Cancel**, then **No**. Repeat after a restart.
 
-## Host and join on a trusted LAN
+## Host and join with one invite
 
-The launchers coordinate WaW restarts across all five maps. **Guests still select the host in WaW after each restart.** Keep the launcher windows open. Everyone must use Host or Join, including players starting on the original maps.
+Use **Tailscale for remote friends** or a **private LAN at home**. For remote play, sign in on both PCs and make sure the devices can reach each other. Everyone needs the same launcher and game build. Keep the launcher windows open across all five maps.
 
-1. **Host** runs **Host Kino Co-op.cmd**. Share your LAN IPv4 address and the printed pairing code privately. On Windows, `ipconfig` shows your IPv4 address. The default is Zombie Gauntlet on Kino. Leave the starting map as selected.
-2. **Guests** run **Join Kino Co-op.cmd**, enter the host IP and pairing code, and wait for the host lobby. Select the host from the LAN list. If necessary, open **Cooperative → Find Game → Source → LAN** and refresh.
-3. **Host** waits until everyone appears in the lobby before choosing **Start Fresh Run**.
-4. Crossing between Kino and any original map closes WaW and starts the right mod on each PC. The host loads the saved Run locally. Guests select the host again, then the host waits for everyone and chooses **Continue Run**. Between original maps, use the usual lobby flow.
+1. **Host** opens **Host Kino Co-op.cmd**. Send the entire `WAW1-` invite privately to one friend. Host tries to copy it to the clipboard. The invite works once for five minutes. The default is Zombie Gauntlet on Kino.
+2. **Friend** opens **Join Kino Co-op.cmd**, pastes the invite once and presses Enter. The paste stays hidden. Check the host address and network shown. When the lobby is ready, check the mode and map, then pick the host in **Cooperative → Find Game → Source → LAN**. Refresh if needed.
+3. **Host** waits until everyone appears before choosing **Start Fresh Run**. For each additional friend, return to the Host window after the previous friend joins and type **I** then Enter. That replaces any unused invite. **X** cancels an unused invite. **R** revokes all coordinator access. Restart Host for a fresh lobby password.
+4. When the Run crosses between Kino and an original map, the launchers restart WaW with the right files. The host restores the Run locally. Guests pick the host again in the LAN list. Wait for everyone before **Continue Run**. Between original maps, use the usual lobby flow.
 
-Use the same LAN segment for WaW discovery. Allow WaW and the launcher on your private network. Defaults are UDP 28960 for WaW and TCP 28961 for coordination. The code authenticates HTTP requests but travels in clear text. It does not authenticate the in-game lobby. Do not expose these ports on the internet. Guests give up after 15 seconds of lost contact or 180 seconds waiting for a lobby. Session logs in `sessions` are private.
+**If joining fails**, check both PCs' clocks and the address printed by Host. Host prefers a Tailscale address, then a private LAN address. At home, use the same LAN segment. If Host chose another adapter, use `--bind` with your home IPv4. Allow the launcher on TCP 28961 and WaW on UDP 28960 only for your friends on that network. Never forward router ports. A successful invite proves that the launchers can talk. WaW's LAN discovery may still fail across a routed network such as Tailscale. Try the same home LAN if the lobby never appears.
+
+Join waits up to three minutes for a ready lobby. During play, a missing or unverified coordinator response leaves WaW running. Join retries automatically. If Host exits entirely, finish or leave your current game yourself and get a fresh invite for the next session.
+
+**Keep the invite and clipboard private.** Anyone who obtains an unused invite can claim it. Only share it with a trusted friend. The launcher authenticates both sides and each update, and masks the lobby password. Map and mode are visible on the LAN. WaW can echo the password in its live `console.log` when changing profiles. The launcher removes password lines when saving logs to `sessions` and removes its temporary config on exit. Keep raw game files and logs private, especially after a crash.
 
 **Manual parties** can use `play.cmd` or `--coop` to open Kino without the coordinator. An unmanaged party stays on its current map package.
 
 ### Playtest limits
 
-Steam WaW 1.7 under Proton reported `Unknown command "connect"` for `+connect 127.0.0.1:29870`. Direct `+map` and `+spdevmap` with system link bound UDP but rejected the local client as a join in progress. The launcher uses WaW’s LAN lobby after profile selection. Ready means the requested socket, party host flags and destination lobby map appeared in the current log. It does not guarantee discovery or gameplay. Single-machine checks cover the lobby, guest LAN scan and forced co-op handoffs. Starting with a second licensed PC, reconnecting and restoring each player's inventory still need a LAN playtest. Starting alone did not progress in the test lobby.
+The launcher uses WaW's LAN browser after profile selection. Steam WaW 1.7 under Proton rejected `+connect` as an unknown command. A ready host has the expected socket, party host flags and map in the game log. One-PC testing confirmed host lobby startup, guest LAN scanning and the generated `g_password` on both sides. WaW cleared the separate guest `password` field during profile selection. Whether WaW enforces the password, discovers a remote lobby, admits a second player and restores both inventories across restarts still needs two licensed PCs. Restrict network access even with the lobby password set.
 
 ## Local installation
 
@@ -62,14 +66,14 @@ python3 play.py --root /path/to/private-directory
 python3 play.py --root /path/to/private-directory --map kinodertoten --mode enhanced
 python3 play.py --root /path/to/private-directory --coop-host
 python3 play.py --root /path/to/private-directory --coop-host --map nazi_zombie_factory --mode roguelite
-python3 play.py --root /path/to/private-directory --coop-join 192.168.1.20:28961
+python3 play.py --root /path/to/private-directory --coop-join
 ```
 
 On Linux the launcher uses the focused Hyprland monitor, then tries Wayland (`wlr-randr`) and X11 (`xrandr`). If those fail, it uses 1280×720. Pass `--resolution 1920x1080` to choose a mode explicitly. Windows keeps WaW’s configured resolution unless you pass the override.
 
 The private launcher clears WaW’s stale crash marker before each start. WaW may also detect a change in CPU speed or graphics hardware. With Python Xlib and XTEST, the private Xwayland window automatically selects **No** on WaW’s English **Set Optimal Settings?** and **Improper Quit Detected** dialogs during startup. If you see it elsewhere, choose **No** to keep your settings.
 
-The host accepts `--bind`, `--game-port`, `--coord-port` and `--token`. The default bind address is `0.0.0.0`. Guests can use `--token` or enter the code when prompted. On Windows substitute `runtime\python.exe` for `python3` and omit `--root`.
+Host accepts `--bind`, `--game-port` and `--coord-port`. For example, use `--coop-host --bind 192.168.1.20` if that is your home adapter. Public and wildcard binds are refused. Join reads the invite at its prompt or from standard input. Never put it on a command line. On Windows substitute `runtime\python.exe` for `python3` and omit `--root`.
 
 ## Build the Windows kit
 

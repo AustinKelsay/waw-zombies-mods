@@ -3,12 +3,13 @@ import argparse
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime
+import getpass
 import json
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
+import sys
 from tempfile import TemporaryDirectory, mkdtemp
 from zipfile import BadZipFile
 
@@ -168,7 +169,7 @@ def arguments(start, config_name, coordinator=None):
     else:
         settings.update(mode_settings(start))
     args = [arg for key, value in settings.items() for arg in ("+set", key, str(value))]
-    if isinstance(coordinator, coop.Host) or start.config or start.excluded or host_lobby:
+    if coordinator or start.config or start.excluded or host_lobby:
         args.extend(["+exec", config_name])
     if not coordinator and start.map and not start.lobby:
         if start.mode != "classic":
@@ -265,6 +266,94 @@ def _announce(show, start, *, arm=True):
         show(start)
 
 
+def host_address(bind):
+    if bind is not None:
+        coop.network(bind)
+        return bind
+    addresses = coop.detect_host_endpoints()
+    if not addresses:
+        raise ValueError("No Tailscale or LAN IPv4. Sign into Tailscale or connect to home Wi-Fi, "
+                         "then retry or specify --bind with your private IPv4.")
+    if coop.network(addresses[0]) != "Tailscale":
+        print("Tailscale not detected. Using LAN for friends at home. For remote play, "
+              "sign into Tailscale on both PCs and restart Host.")
+    return addresses[0]
+
+
+def copy_invite(text):
+    if os.name == "nt":
+        commands = [[str(Path(os.environ["SystemRoot"]) / "System32/clip.exe")]]
+    else:
+        commands = [["wl-copy"], ["xclip", "-selection", "clipboard"]]
+    for cmd in commands:
+        try:
+            subprocess.run(cmd, input=text.encode("ascii"), timeout=2, check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return True
+        except (OSError, subprocess.SubprocessError):
+            continue
+    return False
+
+
+def share_invite(host):
+    token = host.issue_invite()
+    copied = copy_invite(token)
+    if sys.stdout.isatty():
+        print("Invite (private, one friend, five minutes):", token, flush=True)
+    elif not copied:
+        raise RuntimeError("Cannot show the invite in redirected output. Run Host in a terminal.")
+    if copied:
+        print("Invite copied. Paste it privately to your friend.", flush=True)
+
+
+def host_controls(host):
+    # Poll the console from the launch loop. Never read from a pipe or block on input.
+    if not sys.stdin.isatty():
+        return
+    if os.name == "nt":
+        import msvcrt
+        if not msvcrt.kbhit():
+            return
+        key = msvcrt.getwch()
+    else:
+        import select
+        if not select.select([sys.stdin], [], [], 0)[0]:
+            return
+        key = sys.stdin.readline().strip()
+    if key.lower() == "i":
+        share_invite(host)
+    elif key.lower() == "x":
+        host.invalidate()
+        print("Unused invite canceled.", flush=True)
+    elif key.lower() == "r":
+        host.revoke_all()
+        print("All coordinator access revoked. Restart Host to change the lobby password.", flush=True)
+
+
+def join():
+    text = getpass.getpass("Paste invite and press Enter: ") if sys.stdin.isatty() else sys.stdin.readline(128)
+    text = text.strip()
+    address, number = coop.parse_invite(text).address
+    print(f"Joining {address}:{number} via {coop.network(address)}...", flush=True)
+    return coop.Guest(text)
+
+
+def archive(logfile, destination, coordinator):
+    # WaW can echo dvars again on profile changes. Never move a raw log into sessions.
+    sensitive = re.compile(rb"(?i)\b(?:g_password|password)\b|WAW1-|--token")
+    secrets = [coordinator.password.encode("ascii")] if coordinator else []
+    if isinstance(coordinator, coop.Guest):
+        secrets.extend((coordinator.key, coordinator.key.hex().encode()))
+    with logfile.open("rb") as source, destination.open("xb") as output:
+        for line in source:
+            if sensitive.search(line):
+                continue
+            for secret in secrets:
+                line = line.replace(secret, b"[redacted]")
+            output.write(line)
+    logfile.unlink()
+
+
 def launch(command, game, logfile, private_prefix, show=None, coordinator=None, resume_cfg=None):
     guest = isinstance(coordinator, coop.Guest)
     epoch = coordinator.state.epoch if guest else None
@@ -275,13 +364,21 @@ def launch(command, game, logfile, private_prefix, show=None, coordinator=None, 
         try:
             while True:
                 try:
-                    return process.wait(timeout=0.1 if (private_prefix or pending_resume) and not guest else 1)
+                    timeout = 0.1 if private_prefix or pending_resume else 1
+                    return process.wait(timeout=coordinator.delay if guest else timeout)
                 except subprocess.TimeoutExpired:
                     pass
                 if guest:
-                    state = coordinator.poll()
-                    if state and state.epoch != epoch:
+                    try:
+                        state = coordinator.poll()
+                    except (OSError, ValueError, coop.HTTPException):
+                        continue
+                    if state and state.epoch > epoch:
+                        stop_game(process, command, private_prefix)
                         return 0
+                    continue
+                if isinstance(coordinator, coop.Host):
+                    host_controls(coordinator)
                 if not logfile.is_file():
                     continue
                 if isinstance(coordinator, coop.Host):
@@ -309,7 +406,7 @@ def launch(command, game, logfile, private_prefix, show=None, coordinator=None, 
                     continue
                 if b"quitting..." not in tail or b"Unloaded fastfile code_post_gfx" not in tail:
                     continue
-                if show and not guest:
+                if show:
                     destination = follow(logfile.read_text(encoding="latin1"), logfile.parent.name == "kino")
                     if destination:
                         if isinstance(coordinator, coop.Host):
@@ -323,14 +420,15 @@ def launch(command, game, logfile, private_prefix, show=None, coordinator=None, 
                     process.wait(timeout=10)
                     return 0
         finally:
-            if process.poll() is None:
+            if not guest and process.poll() is None:
                 stop_game(process, command, private_prefix)
 
 
 def coordinated_start(start, coordinator):
     if isinstance(coordinator, coop.Guest):
         state = coordinator.wait_ready()
-        print(f"Join {coordinator.address[0]}:{state.game_port} in Find Game > LAN.", flush=True)
+        print(f"{state.mode} on {MAP_NAMES[state.map]}. Join {coordinator.address[0]}:{state.game_port} "
+              "in Find Game > LAN.", flush=True)
         return Start(state.map, state.mode, lobby=True)
     if isinstance(coordinator, coop.Host):
         return replace(start, lobby=True)
@@ -359,13 +457,18 @@ def run(start, appdata, command, game, logs, private_prefix=None, show=None, coo
         if logfile.is_symlink():
             raise ValueError("Unexpected console log link")
         if logfile.exists():
-            shutil.move(logfile, session / f"{index:03}-previous.log")
+            archive(logfile, session / f"{index:03}-previous.log", coordinator)
         print("Starting", start.map or "main menu", start.mode, flush=True)
         with TemporaryDirectory(dir=mod) as tmp:
             cfg = Path(tmp) / "resume.cfg"
             config = lan_config(start) if isinstance(coordinator, coop.Host) else run_config(start)
             if start.lobby and not start.manual_menu and not coordinator:
                 config = lan_config(start, coordinated=False)
+            if coordinator:
+                config += f'set logfile 0\nset g_password "{coordinator.password}"\n'
+                if guest:
+                    config += f'set password "{coordinator.password}"\n'
+                config += "set logfile 2\n"
             if config:
                 cfg.write_text(config, encoding="ascii")
             args = arguments(start, cfg.relative_to(mod).as_posix(), coordinator)
@@ -383,19 +486,20 @@ def run(start, appdata, command, game, logs, private_prefix=None, show=None, coo
                     options["coordinator"] = coordinator
                 if config and not coordinator and not start.lobby:
                     options["resume_cfg"] = cfg
-                code = launch([*command, *args], game, logfile, private_prefix, show, **options)
-        if guest and coordinator.state.epoch != epoch:
-            if logfile.is_file():
-                shutil.move(logfile, session / f"{epoch:03}-guest.log")
+                index += 1
+                saved = session / f"{index:03}-{start.map or 'menu'}.log"
+                try:
+                    code = launch([*command, *args], game, logfile, private_prefix, show, **options)
+                finally:
+                    if logfile.is_file() and not logfile.is_symlink():
+                        archive(logfile, saved, coordinator)
+        if guest and coordinator.state.epoch > epoch:
             continue
-        if not logfile.is_file():
+        if not saved.is_file():
             return code or 1
-        index += 1
-        log = logfile.read_bytes()
-        shutil.move(logfile, session / f"{index:03}-{start.map or 'menu'}.log")
         if code or guest:
             return code
-        start = follow(log.decode("latin1"), kino)
+        start = follow(saved.read_text(encoding="latin1"), kino)
         if start and coordinator:
             coordinator.advance(start)
     return 0
@@ -433,12 +537,15 @@ def start_session(stack):
     role = parser.add_mutually_exclusive_group()
     role.add_argument("--coop", action="store_true", help="Open the original manual Kino party menu")
     role.add_argument("--coop-host", action="store_true", help="Host a coordinated LAN Gauntlet on Kino by default")
-    role.add_argument("--coop-join", nargs="?", const="", metavar="HOST[:PORT]", help="Follow a LAN host")
+    role.add_argument("--coop-join", action="store_true", help="Paste a private co-op invite")
     role.add_argument("--setup", action="store_true", help="Check the Windows game and link the playtest")
     parser.add_argument("--coord-port", type=coop.port, default=28961)
     parser.add_argument("--game-port", type=coop.port, default=28960)
-    parser.add_argument("--bind", default="0.0.0.0")
-    parser.add_argument("--token", type=coop.code, help="LAN pairing code")
+    parser.add_argument("--bind", help="Local Tailscale or private LAN IPv4")
+    if any(arg.split("=")[0] == "--token" for arg in sys.argv[1:]):
+        parser.error("--token retired. Run --coop-join and paste a fresh invite at the prompt.")
+    if any("WAW1-" in arg for arg in sys.argv[1:]):
+        parser.error("Keep invites off the command line. Paste a new invite at the --coop-join prompt.")
     args = parser.parse_args()
     if args.coop_host and args.mode == "enhanced":
         parser.error("Coordinated runs require --mode gauntlet or --mode roguelite.")
@@ -496,16 +603,21 @@ def start_session(stack):
             parser.error("Use a dedicated Kino playtest profile.")
         lock = stack.enter_context((root / ".kino.lock").open("a"))
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    if args.coop_host or args.coop_join is not None:
+    if args.coop_host or args.coop_join:
         print("Choose Cancel, then No if WaW asks to create an online profile.", flush=True)
     if args.coop_host:
-        coordinator = coop.Host(start, args.game_port, args.token)
-        stack.enter_context(coordinator.serve(args.bind, args.coord_port))
-    elif args.coop_join is not None:
-        address = args.coop_join or input("Host IP (or IP:port): ").strip()
-        token = args.token or input("Pairing code: ").strip()
-        coordinator = coop.Guest(address, token, args.coord_port)
-        print("Waiting for the host lobby...", flush=True)
+        address = host_address(args.bind)
+        coordinator = coop.Host(start, args.game_port)
+        stack.enter_context(coordinator.serve(address, args.coord_port))
+        print(f"Hosting on {coop.network(address)} {address}. Allow friends on TCP {args.coord_port} "
+              f"and UDP {args.game_port} through the private firewall.")
+        print("In this window, type I then Enter for another invite, X to cancel the unused invite, "
+              "or R to revoke all guests.")
+        share_invite(coordinator)
+    elif args.coop_join:
+        coordinator = join()
+        stack.callback(coordinator.close)
+        print("Authenticated. Waiting for the host lobby...", flush=True)
     if prefix:
         show = stack.enter_context(game_window(size))
         if show:

@@ -20,6 +20,36 @@ class WindowsKit(unittest.TestCase):
             archive.writestr("python311._pth", b".")
         self.enterContext(patch.object(kit, "DIGEST", hashlib.sha256(self.runtime.read_bytes()).hexdigest()))
 
+    def test_host_and_join_use_prompts_with_embedded_runtime(self):
+        kit.package(self.runtime, self.output)
+        with ZipFile(self.output) as archive:
+            runner = archive.read("play.cmd").decode()
+            self.assertIn(r'runtime\python.exe', runner)
+            for action in ("host", "join"):
+                script = archive.read(action.title() + " Kino Co-op.cmd").decode()
+                self.assertIn(f'"%~1" {action}', script)
+                self.assertIn(f'set "KINO_ACTION=--coop-{action}"', runner)
+                for unsafe in ("--token", "set /p", "0.0.0.0", "WAW1-"):
+                    self.assertNotIn(unsafe, script + runner)
+
+    def test_clipboard_uses_stdin_and_redirected_host_output_is_safe(self):
+        from io import StringIO
+        from unittest.mock import Mock
+        import subprocess
+        from extras.kino import coop
+        host = coop.Host(play.Start(play.KINO, "gauntlet"), 28960)
+        self.enterContext(host.serve("127.0.0.1", 0))
+        with patch("sys.stdout", new_callable=StringIO) as captured, patch.object(subprocess, "run") as copy:
+            play.share_invite(host)
+            token = copy.call_args.kwargs["input"].decode()
+            self.assertNotIn(token, str(copy.call_args.args))
+            self.assertNotIn(token, captured.getvalue())
+            self.assertEqual(coop.Guest(token).password, host.password)
+        with patch("sys.stdout", new=Mock(isatty=lambda: True)) as terminal, \
+                patch.object(subprocess, "run", side_effect=FileNotFoundError):
+            play.share_invite(host)
+            self.assertIn("WAW1-", str(terminal.write.call_args_list))
+
     def test_layout_and_crlf(self):
         kit.package(self.runtime, self.output)
         with ZipFile(self.output) as archive:
