@@ -3,6 +3,7 @@ import hashlib
 import json
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
@@ -42,6 +43,19 @@ class KinoAddon(unittest.TestCase):
         self.release.mkdir()
         for name in build.KINO_HASHES:
             (self.kino / name).write_text("map dependency " + name)
+        pickup = (b'maps/_zombiemode_powerups.gsc\0\npowerup_timeout()\n{\n'
+                  b'wait 15; wait 0.5; wait 0.25; wait 0.1;\n}\0')
+        (self.kino / "mod.ff").write_bytes(bytes(12) + zlib.compress(pickup))
+        map_scripts = (b'maps/dlc3_teleporter.gsc\0thread init_pack_door();\0'
+                       b'clientscripts/dlc3_code.csc\0"misc/fx_zombie_electric_trap"\0')
+        (self.kino / "kinodertoten.ff").write_bytes(bytes(12) + zlib.compress(map_scripts))
+        with ZipFile(self.kino / "kinodertoten.iwd", "w") as archive:
+            archive.writestr("maps/dlc3_code.gsc",
+                             b'elec_barrier_damage()\r\n{ } self.zombie_dmg_trig trigger_off();'
+                             b'clientnotify(self.script_string +"off");')
+            archive.writestr("clientscripts/kinodertoten.csc",
+                             b'level._effect["snow_thick"]\t= LoadFx( "env/weather/fx_snow_blizzard_intense" );'
+                             br'clientscripts\_zombiemode_tesla::init();')
         gate = ('if(!self.damagweapon == "freezegun_sp" && !self.damagweapon == "freezegun_sp_upgraded" '
                 '&& !self.damageweapon == "thunderg")')
         with ZipFile(self.kino / "ugx_mod.iwd", "w") as ugx:
@@ -50,7 +64,19 @@ class KinoAddon(unittest.TestCase):
             ugx.writestr("maps/_zombiemode_spawner.gsc", '\n'.join([
                 'self.gibbed = false;', 'if (ok && player.targetname == "zombie_to_human")', 'if( ok && rise_struct_string == "riser_door")',
                 'zombie waittill( "death" );', gate, 'check_for_instakill();', gate, 'check_for_instakill();']))
+            ugx.writestr("maps/_zombiemode.gsc", "level.zombie_total = max;" + "ai = spawn_zombie( spawn_point );" * 2 +
+                         "round_wait(); level.round_number++;")
+            ugx.writestr("maps/_laststand.gsc", "self.bleedout_time -= 1;\r\n\t\twait( 1 );" * 2)
+            ugx.writestr("maps/_zombiemode_perks.gsc", "thread pap_light_flickeron(true);")
+            ugx.writestr("maps/_utility.gsc", "if(!isdefined(level._exploder_ids[num]))" * 2)
+            ugx.writestr("maps/_zombiemode_score.gsc", "self.score += points; self.score_total += points;")
             ugx.writestr("maps/_zombiemode_weapons.gsc",
+                         'level.zombie_treasure_chest_cost = cost;'
+                         'self setHintString("Press &&1 to buy a Random Weapon [Cost: " + level.zombie_treasure_chest_cost + "]");'
+                         'if( is_player_valid( user ) && user.score >= level.zombie_treasure_chest_cost )'
+                         'minus_to_player_score( level.zombie_treasure_chest_cost );'
+                         'else if ( user.score < level.zombie_treasure_chest_cost )'
+                         'current_cost = level.zombie_treasure_chest_cost;'
                          'model = getent( weapon_spawns[i].target, "targetname" );\nmodel hide();\n'
                          + 'model = getent( self.target, "targetname" );\nmodel thread weapon_show( player );\n' * 2)
         with ZipFile(self.kino / "ugxm_guns.iwd", "w") as guns:
@@ -112,7 +138,30 @@ class KinoAddon(unittest.TestCase):
             callbacks = archive.read("clientscripts/_callbacks.csc")
             for hook in (b"bzPapVisual", b"param1, param2", b"ugx_powerup_vox", b"ugx_mod_vision", b"firesale_music"):
                 self.assertIn(hook, callbacks)
-            self.assertEqual(archive.read("maps/_zombiemode_weapons.gsc").count(b"IsDefined(model)"), 3)
+            self.assertIn(b'IsDefined(GetEnt("pack_door"', archive.read("maps/dlc3_teleporter.gsc"))
+            self.assertIn(b'fx_zombie_electric_trap_loc', archive.read("clientscripts/dlc3_code.csc"))
+            self.assertIn(b"tesla_happy()", archive.read("clientscripts/kinodertoten.csc"))
+            self.assertEqual(archive.read("maps/_laststand.gsc").count(b"level.coop_held"), 2)
+            wave = archive.read("maps/_zombiemode.gsc")
+            self.assertEqual(wave.count(b"level.coop_held"), 4)
+            self.assertLess(wave.index(b"level.kino_wave_total = max;"), wave.index(b"ai = spawn_zombie"))
+            self.assertEqual(archive.read("maps/_zombiemode_powerups.gsc").count(b"level.coop_held"), 4)
+            self.assertIn(b"thread pap_light_flickeron();", archive.read("maps/_zombiemode_perks.gsc"))
+            traps = archive.read("maps/dlc3_code.gsc")
+            self.assertIn(b'self endon("kino_trap_off")', traps)
+            self.assertIn(b'self.zombie_dmg_trig notify("kino_trap_off")', traps)
+            self.assertIn(b'else clientnotify("bridgeoff")', traps)
+            score = archive.read("maps/_zombiemode_score.gsc")
+            self.assertEqual(score.count(b"[[ level.kino_points ]](self, points, event, mod, hit_location)"), 1)
+            self.assertLess(score.index(b"level.kino_points"), score.index(b"self.score += points;"))
+            wall = archive.read("maps/_zombiemode_weapons.gsc")
+            self.assertEqual(wall.count(b"IsDefined(model)"), 3)
+            self.assertEqual(wall.count(b"current_cost = level.zombie_treasure_chest_cost;"), 1)
+            self.assertIn(b"user.score >= current_cost", wall)
+            self.assertIn(b"user.score < current_cost", wall)
+            self.assertIn(b"minus_to_player_score( current_cost )", wall)
+            self.assertIn(b"[[ level.kino_box_cost ]](user, current_cost)", wall)
+            self.assertIn(b"level.kino_refresh_chests = ::set_treasure_chest_cost", wall)
             files = {name: archive.read(name) for name in archive.namelist()}
         build.verify_lan(base, self.root)
         build.verify(self.kino, build.KINO_HASHES)

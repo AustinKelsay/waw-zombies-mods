@@ -125,7 +125,8 @@ directive_pool( map_name, start_round )
 		return pool;
 	}
 	m = ToLower( "" + map_name );
-	if ( m != "nazi_zombie_prototype" && m != "nazi_zombie_asylum" && m != "nazi_zombie_sumpf" && m != "nazi_zombie_factory" )
+	if ( m != "nazi_zombie_prototype" && m != "nazi_zombie_asylum" && m != "nazi_zombie_sumpf" &&
+		m != "nazi_zombie_factory" && m != "kinodertoten" )
 	{
 		return pool;
 	}
@@ -493,6 +494,11 @@ gauntlet_directives_stage_init( state, stage_info )
 	{
 		level.bz_price_pct = 75;
 		level.gauntlet_directive_prep_s = 30;
+		// Repaint already initialized UGX triggers before anyone shops in Prep.
+		if ( IsDefined( level.kino_refresh_chests ) && IsDefined( level.zombie_treasure_chest_cost ) )
+		{
+			[[ level.kino_refresh_chests ]]( level.zombie_treasure_chest_cost );
+		}
 	}
 	if ( directive_active( "marked" ) )
 	{

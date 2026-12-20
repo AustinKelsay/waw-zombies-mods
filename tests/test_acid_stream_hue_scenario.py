@@ -50,6 +50,9 @@ class TestNewOrangeFraction(unittest.TestCase):
         base = _image(20, 20, lambda x, y: (90, 92, 95))
         stream = _image(20, 20, lambda x, y: (60, 220, 90) if 5 <= x < 15 else (90, 92, 95))
         self.assertEqual(hue.new_orange_fraction(base, stream, WHOLE, step=1), 0.0)
+        self.assertEqual(hue.new_colour_fraction(base, stream, hue.is_acid_green, WHOLE, 1), 0.5)
+        self.assertEqual(hue.new_colour_fraction(stream, stream, hue.is_acid_green, WHOLE, 1), 0.0)
+        self.assertFalse(hue.is_acid_green((0,)))
 
     def test_a_black_baseline_from_the_intro_fade_still_counts_the_flare(self) -> None:
         black = _image(10, 10, lambda x, y: (0,), channels=1)

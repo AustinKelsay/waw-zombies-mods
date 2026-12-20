@@ -165,6 +165,20 @@ class MutualPause(unittest.TestCase):
         self.call("stop", "end_game")
         self.assertFalse(self.b.frozen)
 
+    def test_kino_return_trip_takes_then_releases_freeze_during_hold(self):
+        self.vote(self.a)
+        self.vote(self.b)
+        self.b.set_field("teleport_origin", (0, 0, 0))
+        self.call("refresh", 50)
+        self.assertFalse(self.b.coop_frozen)
+        self.assertTrue(self.b.frozen)
+        self.b.set_field("teleport_origin", UNDEFINED)
+        self.b.set_field("frozen", False)  # UGX unfreezes at the mainframe.
+        self.call("refresh", 2050)
+        self.assertTrue(self.b.frozen)
+        self.call("stop", "end_game")
+        self.assertFalse(self.b.frozen)
+
     def test_last_voter_disconnect_with_three_players(self):
         third = FakeEntity("Third", 4)
         self.rt.players.append(third)

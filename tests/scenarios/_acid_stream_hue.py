@@ -8,10 +8,9 @@ Manager, which burns grid cells on the saved ``fire_stage*_burn_time`` dvars and
 ``misc/fx_fire_manager*`` effects. All of these are stock orange fire. Neither path reads the weapon's FX fields or the flametable's
 materials, so the Acid Sprayer's green ``FLAMETABLEFILE`` (ADR-0004) can't recolour them.
 
-Which spray shows it depends on where the stream lands, not on timing. Aimed 60 degrees down, it
-lands at the player's feet and stays green for a whole round (#287's round spray). Aimed 30 degrees
-down, the #287 "glow" aim, it flares orange for about 2-3 s on every map, at almost any heading,
-first spray or not.
+Where the stream lands matters. Even 60 degrees down, the #287 round-spray aim, can flare on
+Der Riese. The #287 glow aim (30 degrees) reliably catches the problem on the first spray and
+after idle. See docs/fx-pressure.md for the control runs with scripted Acid effects disabled.
 
 Each map's run sprays from idle at four headings, aimed 30 degrees down. The first spray is the
 first trigger pull after the weapon is raised; each later heading follows an idle of about 7 s.
@@ -32,7 +31,7 @@ from waw_harness.scenarios import Scenario
 
 ISSUE = "#288"
 WEAPON = "bz_acid_sprayer"
-PITCH = 30  # the #287 glow-frame aim; at 60 (the stream lands at the feet) the flare never shows
+PITCH = 30  # the #287 glow-frame aim
 YAW_OFFSETS = (0, 90, 180, 270)
 IDLE_S = 7.0  # the reported "fresh spray after about 7 s idle"
 HOLD_S = 3.0
@@ -86,10 +85,21 @@ def is_stock_fire_orange(pixel: tuple[int, ...]) -> bool:
     return r >= 150 and r >= g + 25 and g >= b + 30
 
 
+def is_acid_green(pixel: tuple[int, ...]) -> bool:
+    if len(pixel) < 3:
+        return False
+    r, g, b = pixel[:3]
+    return g >= 90 and g >= r + 30 and g >= b + 30
+
+
 def new_orange_fraction(
     baseline: Image, frame: Image, fractions: tuple[float, float, float, float] = STREAM_REGION, step: int = 3
 ) -> float:
-    """Share of sampled pixels that read as stock-fire orange in ``frame`` but not in ``baseline``.
+    return new_colour_fraction(baseline, frame, is_stock_fire_orange, fractions, step)
+
+
+def new_colour_fraction(baseline, frame, matches, fractions=STREAM_REGION, step=3):
+    """Share of sampled pixels that match the colour in ``frame`` but not in ``baseline``.
 
     Per pixel against a same-heading baseline, so warm lamps, rust and wood already in view never count.
     """
@@ -99,7 +109,7 @@ def new_orange_fraction(
     for y in range(y0, min(y1, frame.height, baseline.height), step):
         for x in range(x0, min(x1, frame.width, baseline.width), step):
             total += 1
-            if is_stock_fire_orange(frame.pixel(x, y)) and not is_stock_fire_orange(baseline.pixel(x, y)):
+            if matches(frame.pixel(x, y)) and not matches(baseline.pixel(x, y)):
                 hits += 1
     return hits / total if total else 0.0
 
@@ -173,6 +183,10 @@ def run_for(map_key: str):
                 ctx.wait_event("BZ_EVENT", "ELEM_ACID_PUDDLE", since=cursor, timeout_s=3.0)
                 shares = {name: round(new_orange_fraction(baseline, image), 4) for name, image in frames}
                 common.record(ctx, "new_orange", shares)
+                green = {name: round(new_colour_fraction(baseline, image, is_acid_green), 4)
+                         for name, image in frames if "_hold_" in name}
+                common.record(ctx, "new_green", green)
+                ctx.require("green_stream_" + label, max(green.values()) > 0.002, str(green))
                 sprays[label] = max(shares.values())
                 name, share = max(shares.items(), key=lambda kv: kv[1])
                 if share > worst[0]:

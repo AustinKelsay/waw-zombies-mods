@@ -89,6 +89,9 @@ class PureRules(unittest.TestCase):
         self.assertEqual(_list(self.call("directive_pool", "unknown", 13)), [])
         self.assertEqual(_list(self.call("directive_known_ids")), CORE + ["blackout"])
 
+    def test_kino_pool_includes_native_ammo_drop(self):
+        self.assertEqual(_list(self.call("directive_pool", "KinoDerToten", 13)), CORE + ["blackout"])
+
     def test_blackout_rounds(self):
         self.assertEqual([i for i in range(1, 13) if self.call("blackout_drop_round", i)], [2, 4, 6, 8])
 
@@ -399,6 +402,36 @@ class DirectiveEffects(unittest.TestCase):
     def activate(self, ids):
         self.gsc.level.set_field("gauntlet_test_directive", ids)
         self.gsc.call(DIR_MOD, "gauntlet_directives_stage_init", _state(9, 3), _info())
+
+    def test_kino_bargain_requotes_the_opening_chest_and_preserves_fire_sale(self):
+        prices = []
+
+        def refresh(_self, base):
+            prices.append(self.gsc.call(HOOKS_MOD, "bz_box_cost_modify", UNDEFINED, base))
+
+        self.gsc.level.set_field("kino_refresh_chests", self.gsc.register_py_callback("chests", refresh))
+        self.gsc.level.set_field("zombie_treasure_chest_cost", 950)
+        self.gsc.level.set_field("gauntlet_test_directive", "bargain_bin")
+        self.gsc.call(DIR_MOD, "gauntlet_directives_stage_init", _state(2), _info("kinodertoten"))
+        self.assertEqual(prices, [475])
+        self.assertEqual(self.gsc.call(HOOKS_MOD, "bz_box_cost_modify", self.host, 10), 10)
+        self.assertEqual(self.gsc.level.zombie_treasure_chest_cost, 950)
+
+    def test_kino_blitz_and_guest_headshots_use_one_score_event(self):
+        self.gsc.level.set_field("script", "kinodertoten")
+        self.gsc.level.set_field("gauntlet_test_directive", "blitz,marked")
+        self.gsc.call(DIR_MOD, "gauntlet_directives_stage_init", _state(9, 3), _info("kinodertoten", 8))
+        self.assertEqual(self.gsc.level.gauntlet_spawn_delay_mult, 0.75)
+        self.assertEqual(self.gsc.level.bz_elite_directive, "marked")
+        guest = FakeEntity("Guest", ent_num=1)
+        self.gsc.players.append(guest)
+        self.gsc.level.set_field("gauntlet_test_bounty", "sharpshooter")
+        self.gsc.call(r"maps\_gauntlet_bounties", "bounty_start", 9, 3, 8)
+        for event in ("damage", "damage_ads", "death"):
+            self.assertEqual(self.gsc.call(HOOKS_MOD, "bz_points_modify", guest, 100, event,
+                                           "MOD_RIFLE_BULLET", "head"), 125)
+        self.assertEqual(self.gsc.level.gauntlet_bounty.progress, 1)
+        self.assertEqual(self.gsc.level.gauntlet_bounty.target, 90)
 
     def test_bargain_prices_prompt_debit_and_reset(self):
         self.activate("bargain_bin")

@@ -550,6 +550,24 @@ class TestAcidSprayerWeapon(unittest.TestCase):
         self.assertFalse(bool(z_cluster.get_field("bz_is_frozen")))
         self.assertTrue(z_cluster.get_field("bz_in_damage_dispatch"))
 
+    def test_acid_contact_budget_rolls_across_boundary_and_resets_on_cleanup(self):
+        _, gsc, _ = _setup_elem_new_env()
+
+        def burst(ms, n):
+            for i in range(n):
+                zombie = ElemNewFakeEntity(f"Z{i}", ent_num=30 + i, is_player=False, origin=(0.0, 0.0, 0.0))
+                zombie.set_field("health", 4000)
+                gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_acid_contact_fx", zombie, "splash", ms)
+            return len(gsc.played_fx_on_tag)
+
+        self.assertEqual(burst(5000, 1), 1)
+        self.assertEqual(burst(5449, 3), 4)
+        self.assertEqual(burst(5450, 4), 5)
+        self.assertEqual(burst(5898, 4), 5)
+        self.assertEqual(burst(5899, 4), 8)
+        gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_on_end_game")
+        self.assertEqual(burst(5900, 4), 12)
+
     def test_acid_contact_bursts_share_a_limit_without_skipping_damage(self):
         _, gsc, player = _setup_elem_new_env(map_name="nazi_zombie_factory", pap_enabled=True)
         gsc.sim_time_ms = 5000
@@ -700,7 +718,7 @@ class TestAcidSprayerWeapon(unittest.TestCase):
         self.assertTrue(flash(0, 0))
         self.assertFalse(flash(47, 50))
         for n in range(2, 11):
-            self.assertTrue(flash(94 + (n - 2) * 48, n * 50))
+            self.assertEqual(flash(94 + (n - 2) * 48, n * 50), n <= 4)
         self.assertFalse(flash(0, 550))
         self.assertTrue(flash(0, 600))
 
@@ -711,18 +729,18 @@ class TestAcidSprayerWeapon(unittest.TestCase):
         def take(index, now):
             return gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_take_acid_flash", GscArray([index * 48, 0, 0]), now)
 
-        # Four distinct requests on each of twelve frames. After wrapping,
-        # slot 0 is new and slot 4 is the oldest still inside the window.
-        for i in range(49):
-            self.assertTrue(take(i, 5000 + i // 4 * 50))
-        self.assertEqual(gsc.level.get_field("bz_acid_flashes").size, 48)
-        self.assertFalse(take(48, 5600))
-        self.assertFalse(take(4, 5649))
-        self.assertTrue(take(4, 5650))
-        self.assertEqual(gsc.level.get_field("bz_acid_flashes").size, 48)
+        # Four spread-out streams cannot each flash twice inside 600 ms.
+        for i in range(4):
+            self.assertTrue(take(i, 5000 + i * 50))
+        self.assertFalse(take(4, 5450))
+        self.assertTrue(take(4, 5600))
+        self.assertFalse(take(1, 5649))
+        self.assertTrue(take(1, 5650))
+        self.assertFalse(take(4, 5700))
+        self.assertEqual(gsc.level.get_field("bz_acid_flashes").size, 4)
         gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_on_end_game")
         self.assertEqual(gsc.level.get_field("bz_acid_flashes").size, 0)
-        self.assertTrue(take(48, 5650))
+        self.assertTrue(take(48, 5750))
 
     def test_four_streams_at_two_spots_share_flashes_and_clean_up_at_the_global_cap(self) -> None:
         _, gsc, host = _setup_elem_new_env()

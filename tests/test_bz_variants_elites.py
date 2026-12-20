@@ -92,8 +92,8 @@ class TestEliteSchedule(EliteCase):
 
     def test_skip_reasons(self) -> None:
         reason = lambda *a: self.call("bz_variants_elite_skip_reason", *a)  # noqa: E731
-        # All four Stock Maps (#361); the mode never matters (Gauntlet keys on the round number too).
-        for map_name in (NACHT, VERRUCKT, SHI_NO_NUMA, DER_RIESE):
+        # Gauntlet and Enhanced use the same map and round gates.
+        for map_name in (NACHT, VERRUCKT, SHI_NO_NUMA, DER_RIESE, "kinodertoten"):
             with self.subTest(map=map_name):
                 self.assertEqual(reason(True, 12, map_name, False), "")
                 self.assertEqual(reason(True, 30, map_name, False), "")
@@ -355,6 +355,35 @@ class TestEliteDirector(EliteCase):
                 self.assertFalse(self.call("bz_variants_on_round_start", 12))
         self.assertEqual(self.events("skip"), [{"id": "elite", "event": "skip", "round": "12", "reason": "dog_round"}] * 4)
         self.assertEqual(self.planned(), [])
+
+    def test_kino_marked_waits_for_the_native_quota_even_if_the_first_spawn_already_ran(self):
+        self.level.set_field("script", "kinodertoten")
+        self.level.set_field("kino_adapter", True)
+        self.level.set_field("bz_elite_directive", "marked")
+        self.ordinary_round(8, 1)
+        self.assertTrue(self.call("bz_variants_on_round_start", 8))
+        self.assertEqual(self.planned(), [[8, 1]])
+        self.level.set_field("kino_wave_round", 7)
+        self.level.set_field("kino_wave_total", 16)
+        self.level.set_field("bz_variants_elite_pin", BRUTE)
+
+        def tick(receiver, name, args):
+            if name != "wait":
+                return
+            if self.level.kino_wave_round == 7:
+                self.level.set_field("kino_wave_total", 24)
+                self.level.set_field("kino_wave_round", 8)
+                self.level.set_field("zombie_total", 23)
+            else:
+                self.level.set_field("zombie_total", 12)
+                self.fresh_zombie()
+
+        self.gsc.async_driver = tick
+        self.call("bz_variants_elite_round", 8, 1)
+        plan, = self.events("plan")
+        self.assertEqual((plan["total"], plan["thresholds"]), ("24", "12"))
+        self.assertEqual(self.events("promote")[0]["spawned"], "12")
+        self.assertEqual(self.call("bz_variants_elite_bounty"), 400)
 
     def test_director_promotes_the_next_fresh_zombie_after_mid_round(self) -> None:
         # The test agent's pin_elite brute: the kind is drawn at random otherwise (#362).

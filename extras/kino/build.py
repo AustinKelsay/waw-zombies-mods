@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import zlib
 from pathlib import Path, PureWindowsPath
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile, ZipInfo
@@ -110,10 +111,59 @@ def patch_sites(source, old, new, count=1):
     return source.replace(old, new)
 
 
+def zone_scripts(zone, *names):
+    """Extract only the requested null-terminated scripts from a pinned WaW zone."""
+    payload = zlib.decompress(zone.read_bytes()[12:])
+    for name in names:
+        key = name.encode("ascii") + b"\0"
+        start = payload.index(key) + len(key)
+        yield payload[start:payload.index(b"\0", start)]
+
+
+def kino_map_scripts(profile):
+    """Keep A-Grand's map fixes local to the verified add-on."""
+    door = "maps/dlc3_teleporter.gsc"
+    trap = "clientscripts/dlc3_code.csc"
+    teleporter, client = zone_scripts(profile / "kinodertoten.ff", door, trap)
+    # UGX's legacy pad routine also runs on Kino. Its optional PaP shutter
+    # doesn't exist here. Keep all the initialization around it intact.
+    teleporter = patch_sites(teleporter, b"thread init_pack_door();",
+                             b'if (IsDefined(GetEnt("pack_door", "targetname"))) thread init_pack_door();')
+    # The server's custom electric trap uses the local effect from this map.
+    client = patch_sites(client, b'"misc/fx_zombie_electric_trap"', b'"fx_zombie_electric_trap_loc"')
+    entry = "clientscripts/kinodertoten.csc"
+    with ZipFile(profile / "kinodertoten.iwd") as archive:
+        main = archive.read(entry)
+    # No snow or Tesla tube/rail FX in the map. Keep the Tesla audio listener.
+    main = patch_sites(main, b'level._effect["snow_thick"]\t= LoadFx( "env/weather/fx_snow_blizzard_intense" );', b'')
+    main = patch_sites(main, br'clientscripts\_zombiemode_tesla::init();',
+                       br'level thread clientscripts\_zombiemode_tesla::tesla_happy();')
+    traps = "maps/dlc3_code.gsc"
+    with ZipFile(profile / "kinodertoten.iwd") as archive:
+        server = archive.read(traps)
+    # Each purchase starts a listener on the shared damage trigger. Retire it
+    # when this trap turns off, even if another trap is active at the same time.
+    server = patch_sites(server, b'elec_barrier_damage()\r\n{',
+                         b'elec_barrier_damage()\r\n{ self endon("kino_trap_off");')
+    server = patch_sites(server, b"self.zombie_dmg_trig trigger_off();",
+                         b'self.zombie_dmg_trig notify("kino_trap_off"); self.zombie_dmg_trig trigger_off();')
+    # The zone switches have a target but no script_string. Match the legacy
+    # client's fallback "bridge" start when turning those arcs off.
+    server = patch_sites(server, b'clientnotify(self.script_string +"off");',
+                         b'if (IsDefined(self.script_string)) clientnotify(self.script_string +"off"); '
+                         b'else clientnotify("bridgeoff");')
+    return {door: teleporter, trap: client, entry: main, traps: server}
+
+
 def kino_scripts(profile):
     """Derive Kino-only overrides from the two verified packages."""
     spawner = "maps/_zombiemode_spawner.gsc"
     weapons = "maps/_zombiemode_weapons.gsc"
+    scoring = "maps/_zombiemode_score.gsc"
+    rounds = "maps/_zombiemode.gsc"
+    laststand = "maps/_laststand.gsc"
+    utility = "maps/_utility.gsc"
+    perks = "maps/_zombiemode_perks.gsc"
     loader = "maps/_load.gsc"
     vote = "maps/ugxm_init.gsc"
     freezegun = "maps/ugx_freezegun.gsc"
@@ -121,12 +171,46 @@ def kino_scripts(profile):
     with ZipFile(profile / "ugx_mod.iwd") as ugx:
         spawn = ugx.read(spawner)
         wall = ugx.read(weapons)
+        score = ugx.read(scoring)
+        wave = ugx.read(rounds)
+        revive = ugx.read(laststand)
+        util = ugx.read(utility)
+        vending = ugx.read(perks)
         load = ugx.read(loader)
         init = ugx.read(vote)
     with ZipFile(profile / "ugxm_guns.iwd") as guns:
         freeze = guns.read(freezegun)
     with ZipFile(profile / "waw_gauntlet.iwd") as release:
         client = release.read(callbacks)
+
+    # The power switch calls a zero-argument light animation on the single PaP.
+    vending = patch_sites(vending, b"thread pap_light_flickeron(true);", b"thread pap_light_flickeron();")
+
+    # Publish the actual quota before UGX spawns its first zombie. The
+    # opening barrier's placeholder would schedule every Elite at once.
+    quota = b"level.zombie_total = max;"
+    wave = patch_sites(wave, quota, quota + b" level.kino_wave_total = max; level.kino_wave_round = level.round_number;")
+
+    # UGX's scripts supersede the stock pause patches on this map.
+    hold = b"while (IsDefined(level.coop_held)) { wait(0.05); }"
+    for site, count in ((b"ai = spawn_zombie( spawn_point );", 2), (b"level.round_number++;", 1)):
+        wave = patch_sites(wave, site, hold + b" " + site, count)
+    wave = patch_sites(wave, b"round_wait();", b"round_wait(); " + hold)
+    tick = b"self.bleedout_time -= 1;\r\n\t\twait( 1 );"
+    revive = patch_sites(revive, tick, tick + b" " + hold, 2)
+    # The native pickup workers also own Blackout and Bounty rewards.
+    pickups = "maps/_zombiemode_powerups.gsc"
+    drops, = zone_scripts(profile / "localized_kinodertoten.ff", pickups)
+    start = drops.index(b"\npowerup_timeout()")
+    end = drops.index(b"\n}", start)
+    timeout = patch_sites(drops[start:end], b"wait 15;",
+                          b"for (second = 0; second < 15; second++) { wait 1; " + hold + b" }")
+    for delay in (b"wait 0.5;", b"wait 0.25;", b"wait 0.1;"):
+        timeout = patch_sites(timeout, delay, delay + b" " + hold)
+    drops = drops[:start] + timeout + drops[end:]
+    # The createFX callback can leave the optional client exploder table absent.
+    util = patch_sites(util, b"if(!isdefined(level._exploder_ids[num]))",
+                       b"if(!isdefined(level._exploder_ids) || !isdefined(level._exploder_ids[num]))", 2)
 
     # The adapter submits UGX's normal Classic response. Keep its vote listeners
     # and rewards, but never draw a second picker or announce a conflicting mode.
@@ -179,6 +263,38 @@ def kino_scripts(profile):
     death = b'zombie waittill( "death" );'
     spawn = patch_sites(spawn, death, death + b" if(!IsDefined(zombie) || !IsDefined(zombie.origin)) return;")
 
+    # UGX computes its own kill bonuses and multiplier. Dispatch exactly once
+    # before crediting both totals. Purchases and refunds never count as kills.
+    credit = b"self.score += points;"
+    score = patch_sites(score, credit, b"""if (IsDefined(level.kino_points))
+        points = [[ level.kino_points ]](self, points, event, mod, hit_location);
+    """ + credit)
+
+    # UGX has one hint for the squad, but the Broker discount is personal.
+    # Keep the raw cost for Fire Sale and quote the buyer once for the
+    # affordability check, debit, teddy refund and UGX challenge counter.
+    cost = b"level.zombie_treasure_chest_cost"
+    setter = cost + b" = cost;"
+    wall = patch_sites(wall, setter, setter + b"""
+    if (IsDefined(level.kino_box_cost))
+    {
+        level.kino_refresh_chests = ::set_treasure_chest_cost;
+        cost = [[ level.kino_box_cost ]](undefined, cost);
+    }""")
+    hint = b'self setHintString("Press &&1 to buy a Random Weapon [Cost: " + ' + cost + b' + "]");'
+    wall = patch_sites(wall, hint, b"""hint_cost = level.zombie_treasure_chest_cost;
+    if (IsDefined(level.kino_box_cost))
+        hint_cost = [[ level.kino_box_cost ]](undefined, hint_cost);
+    """ + hint.replace(cost, b"hint_cost"))
+    wall = patch_sites(wall, b"current_cost = level.zombie_treasure_chest_cost;", b"")
+    check = b"if( is_player_valid( user ) && user.score >= " + cost + b" )"
+    wall = patch_sites(wall, check, b"""current_cost = level.zombie_treasure_chest_cost;
+        if (IsDefined(level.kino_box_cost))
+            current_cost = [[ level.kino_box_cost ]](user, current_cost);
+        """ + check.replace(cost, b"current_cost"))
+    for site in (b"user.score < " + cost, b"minus_to_player_score( " + cost + b" );"):
+        wall = patch_sites(wall, site, site.replace(cost, b"current_cost"))
+
     # Kino's wall triggers can lack a display model. Keep the purchase and ammo paths.
     for trigger, action, count in ((b"weapon_spawns[i]", b"model hide();", 1),
                                    (b"self", b"model thread weapon_show( player );", 2)):
@@ -198,7 +314,9 @@ def kino_scripts(profile):
     client = patch_sites(client, effects, effects + br"""
     level thread clientscripts\ugx_mod_vision::main(clientNum);
     level thread clientscripts\ugx_mod_sounds::firesale_music(clientNum);""")
-    return {vote: init, loader: load, spawner: spawn, weapons: wall, freezegun: freeze, callbacks: client}
+    return {vote: init, loader: load, spawner: spawn, weapons: wall, scoring: score, rounds: wave,
+            laststand: revive, pickups: drops, utility: util, perks: vending, freezegun: freeze, callbacks: client,
+            **kino_map_scripts(profile)}
 
 
 def install(kino, release, mods, game=None, identity=None):

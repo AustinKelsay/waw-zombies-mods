@@ -23,6 +23,30 @@ def inspect(log, map_name="kinodertoten"):
     require(any(events(log, "ROUND_START")), "No playable round")
 
 
+def check_blackout_bounty(log):
+    """Solo Stage 2 with Blackout and Untouchable, through the second round."""
+    inspect(log)
+    require("script runtime error" not in log.lower(), "Kino runtime error")
+    stage, = events(log, "STAGE_INIT")
+    require(stage["map"] == "kinodertoten" and stage["stage"] == "2", "Expected Kino Stage 2")
+    first = int(stage["start_round"])
+    rounds = [int(row["round"]) for row in events(log, "ROUND_START")]
+    require(rounds[:2] == [first, first + 1], "Missing second round")
+    roll, = events(log, "DIRECTIVE")
+    require(roll["map"] == stage["map"] and roll["ids"] == "blackout", "Expected a solo Blackout roll")
+    require(set(roll["pool"].split(",")) == {"marked", "blackout", "blitz", "bargain_bin", "headhunter"},
+            "Incomplete Kino Directive pool")
+    effects = [row for row in events(log, "DIRECTIVE_EFFECT") if row.get("id") == "blackout"]
+    require(any(row["event"] == "apply" for row in effects), "Missing Blackout")
+    drops = [row for row in effects if row["event"] == "full_ammo"]
+    require(sum(row.get("ordinal") == "2" and row.get("cap") == "5" for row in drops) == 1 and
+            all(row.get("ordinal") != "1" for row in drops), "Expected one Blackout drop in round two at cap five")
+    paid, = events(log, "BOUNTY_PAID")
+    complete, = events(log, "BOUNTY_COMPLETE")
+    require(complete["id"] == "untouchable" and complete["players"] == "1" and complete["ammo"] == "1" and
+            complete["amount"] == paid["amount"] == "1500", "Missing Bounty reward")
+
+
 def check_route(logs, roguelite=False):
     """Check each leg of the shortened Der Riese → Kino → Nacht test."""
     route = ("nazi_zombie_factory", "kinodertoten", "nazi_zombie_prototype")
@@ -67,6 +91,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("logs", type=Path, nargs="+")
     parser.add_argument("--route", choices=("gauntlet", "roguelite"), help="Check the shortened three-stage run")
+    parser.add_argument("--blackout-bounty", action="store_true", help="Verify solo Stage 2 rewards on Kino")
     parser.add_argument("--shops", action="store_true", help="Require all four UI purchases across logs")
     args = parser.parse_args()
     if args.route:
@@ -76,7 +101,10 @@ def main():
     purchases = set()
     for path in args.logs:
         log = path.read_text(encoding="latin1")
-        inspect(log)
+        if args.blackout_bounty:
+            check_blackout_bounty(log)
+        else:
+            inspect(log)
         for purchase in events(log, "STATION_PURCHASE"):
             if purchase.get("source") == "ui" and purchase.get("status") == "ok":
                 purchases.add(purchase["item"])

@@ -12,6 +12,9 @@ main()
 		return;
 	}
 	level.kino_adapter = true;
+	// UGX owns its score and chest scripts. Publish these only for Enhanced runs.
+	level.kino_points = maps\_bz_hooks::bz_points_modify;
+	level.kino_box_cost = maps\_bz_hooks::bz_box_cost_modify;
 	kino_register_laststand();
 	kino_prepare_entities();
 	maps\_gauntlet_bootstrap::pre_zombiemode_init();
@@ -118,6 +121,8 @@ kino_session()
 		level.round_spawn_func = ::kino_opening_spawn;
 	}
 	kino_prepare_round();
+	level.bz_powerup_force_drop_fn = ::kino_reward_drop;
+	level.bz_powerup_score_hud_fn = maps\_zombiemode_score::set_player_score_hud;
 	level thread maps\_gauntlet_bootstrap::post_zombiemode_init();
 	maps\_bz_hooks::bz_init();
 	level thread kino_end();
@@ -139,6 +144,32 @@ kino_session()
 	// A child runs through its first waittill before the parent resumes.
 	level thread kino_rounds();
 	level.kino_ready = true;
+}
+
+// UGX registers the stock pickup handlers but does not publish the stock
+// build's forced-drop hook. Use its registered model and pickup logic without
+// consuming the next random drop or resetting the round cap.
+kino_reward_drop( origin, name )
+{
+	if ( !IsDefined( origin ) || !IsDefined( level.zombie_powerups ) || !IsDefined( level.zombie_powerups[name] ) )
+	{
+		return undefined;
+	}
+	spec = level.zombie_powerups[name];
+	drop = Spawn( "script_model", origin + ( 0, 0, 40 ) );
+	drop SetModel( spec.model_name );
+	drop.powerup_name = name;
+	drop.hint = spec.hint;
+	if ( IsDefined( spec.fx ) )
+	{
+		drop.fx = spec.fx;
+	}
+	PlaySoundAtPosition( "spawn_powerup", drop.origin );
+	drop PlayLoopSound( "spawn_powerup_loop" );
+	drop thread maps\_zombiemode_powerups::powerup_timeout();
+	drop thread maps\_zombiemode_powerups::powerup_wobble();
+	drop thread maps\_zombiemode_powerups::powerup_grab();
+	return drop;
 }
 
 kino_opening_spawn()

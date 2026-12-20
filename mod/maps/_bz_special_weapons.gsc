@@ -306,7 +306,9 @@ bz_special_sync_war_club_melee_lock( player )
 	// Der Riese's stock wall Bowie bought while the club or Boomerang fills the slot: the Bowie replaces
 	// it here, since the suppressed native melee can no longer reach the MOD_MELEE handoff. Bought over
 	// the knife, it is recorded here too, not at its first hit (#386).
-	if ( bz_elements_enabled() && slot != "bowie" && player HasPerk( "specialty_altmelee" ) )
+	// A transient native perk during Last Stand or spectator setup is not a wall purchase.
+	if ( bz_elements_enabled() && slot != "bowie" && IsAlive( player ) &&
+		!bz_special_player_is_downed( player ) && player HasPerk( "specialty_altmelee" ) )
 	{
 		bz_special_take_stock_bowie( player );
 		slot = "bowie";
@@ -3068,7 +3070,8 @@ bz_special_ensure_boomerang_recovered( player, force_restore )
 // the knuckle crack, or any other moment stock scripts own the player's hands.
 bz_special_melee_swap_blocked( player )
 {
-	if ( IsDefined( player.is_drinking ) )
+	if ( IsDefined( player.is_drinking ) || IsDefined( player.teleport_origin ) ||
+		IsDefined( player.reviveProgressBar ) || IsDefined( player.coop_frozen ) )
 	{
 		return true;
 	}
