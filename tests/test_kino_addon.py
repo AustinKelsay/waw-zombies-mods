@@ -208,6 +208,69 @@ class KinoAddon(unittest.TestCase):
         self.assertEqual(len(list((self.root / "logs").glob("*/*.log"))), 2)
         self.assertEqual(active.read_bytes(), b"Player")
 
+    def test_explicit_solo_closes_host_before_next_launch(self):
+        from extras.kino import coop
+        import socket
+        mods = self.root / "mods"
+        mods.mkdir()
+        base = build.install(self.kino, self.release, mods, self.root)
+        start = play.Start(play.KINO, "gauntlet", lobby=True)
+        host = coop.Host(start, 28960)
+        self.enterContext(host.serve("127.0.0.1", 0))
+        coop.Guest(host.issue_invite())
+        host.issue_invite()
+        launches = []
+
+        def game(command, folder, logfile, prefix, show, **options):
+            launches.append(command)
+            if logfile.parent == base / "kino":
+                self.assertIs(options["coordinator"], host)
+                logfile.write_text("      dvar set bz_kino_request solo:nazi_zombie_factory\n")
+            else:
+                self.assertNotIn("coordinator", options)
+                self.assertEqual(command[-2:], ["+map", "nazi_zombie_factory"])
+                self.assertNotIn("+exec", command)
+                self.assertIsNone(host.pending)
+                self.assertIsNone(host.password)
+                self.assertFalse(host.guests)
+                with self.assertRaises(OSError), socket.create_connection(host.address, timeout=1):
+                    self.fail("coordinator still accepting guests")
+                logfile.write_text("done\n")
+            return 0
+
+        with patch.object(play, "launch", game):
+            result = play.run(start, self.root, ["game"], self.root, self.root / "logs", coordinator=host)
+        self.assertEqual(result, 0)
+        self.assertEqual(len(launches), 2)
+
+    def test_startup_removes_only_abandoned_launcher_configs_in_both_packages(self):
+        from unittest.mock import MagicMock
+        mods = self.root / "mods"
+        mods.mkdir()
+        base = build.install(self.kino, self.release, mods, self.root)
+        stale = [base / "kino-resume-abcdefgh", base / "kino/tmp12345678"]
+        for tmp in stale:
+            tmp.mkdir()
+            (tmp / "resume.cfg").write_text('set logfile 0\nset g_password "old-password"\nset logfile 2\n')
+        unrelated = base / "tmpabcdefgh"
+        unrelated.mkdir()
+        (unrelated / "resume.cfg").write_text("user config")
+        (base / "kino-resume-symlink1").symlink_to(unrelated, target_is_directory=True)
+        empty = base / "kino-resume-00000000"
+        empty.mkdir()
+        lock = MagicMock(LK_NBLCK=2, LK_UNLCK=0)
+        with patch.dict("sys.modules", msvcrt=lock):
+            lock.locking.side_effect = OSError()
+            with self.assertRaises(RuntimeError), play.windows_session(self.root):
+                self.fail("cleanup without the session lock")
+            for tmp in stale:
+                self.assertTrue((tmp / "resume.cfg").is_file())
+            lock.locking.side_effect = None
+            with play.windows_session(self.root):
+                for tmp in [*stale, empty]:
+                    self.assertFalse(tmp.exists())
+                self.assertEqual((unrelated / "resume.cfg").read_text(), "user config")
+
     def test_uncoordinated_lan_opens_host_lobby_after_offline_profile(self):
         mods = self.root / "mods"
         mods.mkdir()

@@ -25,7 +25,10 @@ class KinoSwitch(unittest.TestCase):
         with patch.object(sys, "stdin", StringIO(invite + "\n")), patch.object(sys, "stdout", output):
             guest = play.join()
         host.state = coop.State(play.KINO, "gauntlet", 28960, 1, True)
-        (mod / "console.log").write_text('dvar set G_PASSWORD old-secret\n--token old-secret\nprevious\n')
+        (mod / "console.log").write_text('earlier old-secret and other-key\n'
+                                        'dvar set G_PASSWORD old-secret\n"password" is: "other-key"\n'
+                                        '--token=old-token\nlater old-token\nprevious\n'
+                                        '"g_password" is: "older-pass^7" default: ""\necho older-pass\n')
 
         def fail(command, folder, logfile, *args, **kwargs):
             self.assertNotIn(guest.password, str(command))
@@ -46,8 +49,38 @@ class KinoSwitch(unittest.TestCase):
         archives = "".join(p.read_text() for p in (root / "sessions").rglob("*.log"))
         self.assertIn("previous", archives)
         self.assertIn("checkpoint", archives)
-        for sensitive in ("old-secret", guest.password, invite, guest.key.hex()):
+        for sensitive in ("old-secret", "other-key", "old-token", "older-pass", guest.password, invite, guest.key.hex()):
             self.assertNotIn(sensitive, archives + output.getvalue())
+
+    def test_coop_resume_cleared_while_game_is_open_without_a_backdrop(self):
+        from extras.kino import coop
+        root = Path(self.enterContext(TemporaryDirectory()))
+        host = coop.Host(play.Start(play.KINO, "gauntlet"), 28960)
+        self.enterContext(host.serve("127.0.0.1", 0))
+        guest = coop.Guest(host.issue_invite())
+        guest.poll()
+        cfg = root / "resume.cfg"
+        log = root / "console.log"
+        for peer, role, marker in ((host, "host", "      dvar set party_iamhost 1"),
+                                   (guest, "guest", "Scanning for servers on the local network")):
+            cfg.write_text(f'set gauntlet_run_id "run_23"\nset g_password "{host.password}"\n')
+            log.write_text("starting\n")
+
+            def wait(timeout):
+                if child.wait.call_count == 3:
+                    self.assertEqual(cfg.read_bytes(), b"")
+                    return 0
+                self.assertIn(host.password, cfg.read_text())
+                if child.wait.call_count == 2:
+                    with log.open("a") as stream:
+                        stream.write(marker + "\n")
+                raise subprocess.TimeoutExpired("game", timeout)
+
+            with self.subTest(role=role), patch.object(subprocess, "Popen") as popen:
+                child = popen.return_value.__enter__.return_value
+                child.wait.side_effect = wait
+                play.launch(["game", "+set", "bz_kino_boot", role, "+exec", "resume.cfg"],
+                            root, log, None, coordinator=peer, resume_cfg=cfg)
 
     def test_command_line_secrets_are_rejected_without_echo(self):
         from io import StringIO

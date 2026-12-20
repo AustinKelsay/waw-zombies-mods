@@ -80,8 +80,8 @@
 		WAW_FRONTEND_TEXT( locked_game_type, 230 211 108 16 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text "Nazi Zombies", TEXTSIZE_DEFAULT, COLOR_TEXT, when( dvarInt( gauntlet_enabled ) == 1 || dvarInt( bz_enabled ) == 1 ); )
 		CHOICE_DVAREDIT_VIS( 		2, "@MENU_SERVER_NAME", "sv_hostname", 20, 9, ;, 1 )
 		// Never display or edit the coordinator's generated password in Host Setup.
-		CHOICE_DVAREDIT_VIS( 3, "@MENU_PASSWORD1", "g_password", 12, 9, ;, when( dvarInt( bz_kino_coop_coord ) != 1 ) )
-		CHOICE_DBUTTON_VIS( 3, "Private invite password", when( dvarInt( bz_kino_coop_coord ) == 1 ) )
+		CHOICE_DVAREDIT_VIS( 3, "@MENU_PASSWORD1", "g_password", 12, 9, ;, when( dvarInt( bz_kino_hide_password ) != 1 ) )
+		CHOICE_DBUTTON_VIS( 3, "Private invite password", when( dvarInt( bz_kino_hide_password ) == 1 ) )
 
 	#undef	CHOICE_DVAR_WIDTH_OFFSET
 	#define	CHOICE_DVAR_WIDTH_OFFSET 60

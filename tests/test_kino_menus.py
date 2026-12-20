@@ -104,8 +104,8 @@ class TestKinoMenus(MenuSession):
     def test_only_manual_parties_can_see_or_edit_the_lobby_password(self):
         setup = self.session().texts["pc_gamesetup_coop.menu"]
         password, = (line for line in setup.splitlines() if '"g_password"' in line)
-        self.assertIn("dvarInt( bz_kino_coop_coord ) != 1", password)
-        self.assertIn('"Private invite password", when( dvarInt( bz_kino_coop_coord ) == 1 )', setup)
+        self.assertIn("dvarInt( bz_kino_hide_password ) != 1", password)
+        self.assertIn('"Private invite password", when( dvarInt( bz_kino_hide_password ) == 1 )', setup)
 
     def test_main_menu_host_lan_uses_the_launcher_only_with_kino_installed(self):
         import build_mod

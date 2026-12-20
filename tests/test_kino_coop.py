@@ -180,8 +180,8 @@ class Protocol(unittest.TestCase):
 
     def test_addresses(self):
         candidates = ["172.20.0.2", "8.8.8.8", "100.75.199.47", "0.0.0.0", "127.0.0.1", "169.254.0.1"]
-        with patch.object(coop, "_local_addresses", return_value=candidates):
-            self.assertEqual(coop.detect_host_endpoints(), ["100.75.199.47", "172.20.0.2"])
+        with patch.object(coop, "_local_addresses", return_value=[(ip, False) for ip in candidates]):
+            self.assertEqual(list(coop.detect_host_endpoints()), ["172.20.0.2", "100.75.199.47"])
         for bad in ("0.0.0.0", "example.com", "100.128.0.1", "8.8.8.8", "172.32.0.1", ""):
             with self.assertRaises(ValueError):
                 with coop.Host(play.Start(play.KINO, "gauntlet"), 28960).serve(bad, 0):
@@ -287,19 +287,30 @@ class Protocol(unittest.TestCase):
     def test_windows_hostname_fallback_and_linux_interfaces(self):
         with patch.object(subprocess, "check_output", side_effect=FileNotFoundError), \
                 patch.object(coop.socket, "gethostbyname_ex", return_value=("pc", [], ["10.0.0.5", "100.64.1.2"])):
-            self.assertEqual(coop.detect_host_endpoints(), ["100.64.1.2", "10.0.0.5"])
+            self.assertEqual(play.host_address(None), ("10.0.0.5", "private LAN"))
+            self.assertEqual(play.host_address("100.64.1.2"), ("100.64.1.2", "shared address space"))
         adapters = [{"operstate": status, "addr_info": [{"local": ip}]}
                     for status, ip in (("DOWN", "172.17.0.1"), ("UP", "192.168.0.9"), ("UP", "9.9.9.9"))]
         with patch.object(subprocess, "check_output", side_effect=[b"100.75.199.47\n", json.dumps(adapters)]):
-            self.assertEqual(coop.detect_host_endpoints(), ["100.75.199.47", "192.168.0.9"])
+            self.assertEqual(play.host_address(None), ("100.75.199.47", "Tailscale"))
+
+    def test_shared_address_space_requires_tailscale_evidence(self):
+        adapters = [{"ifname": name, "operstate": "UNKNOWN", "addr_info": [{"local": ip}]}
+                    for name, ip in (("eth0", "100.64.0.1"), ("wlan0", "192.168.1.2"),
+                                     ("tailscale0", "100.64.0.2"), ("utun3", "100.64.0.3"))]
+        with patch.object(subprocess, "check_output", side_effect=[FileNotFoundError(), json.dumps(adapters)]):
+            endpoints = coop.detect_host_endpoints()
+        self.assertEqual(list(endpoints), ["100.64.0.2", "100.64.0.3", "192.168.1.2", "100.64.0.1"])
+        self.assertEqual(list(endpoints.values()), ["Tailscale", "Tailscale", "private LAN", "shared address space"])
+        self.assertEqual(coop.network("100.64.0.2"), "shared address space")  # invite alone
 
     def test_no_wildcard_fallback(self):
         with patch.object(coop, "detect_host_endpoints", return_value=[]):
             with self.assertRaisesRegex(ValueError, "Tailscale"):
                 play.host_address(None)
-        with patch.object(coop, "detect_host_endpoints", return_value=["192.168.1.2"]):
-            self.assertEqual(play.host_address(None), "192.168.1.2")
-            self.assertEqual(play.host_address("10.2.1.9"), "10.2.1.9")
+        with patch.object(coop, "detect_host_endpoints", return_value={"192.168.1.2": "private LAN"}):
+            self.assertEqual(play.host_address(None), ("192.168.1.2", "private LAN"))
+            self.assertEqual(play.host_address("10.2.1.9"), ("10.2.1.9", "private LAN"))
         with patch.object(coop, "CoordinatorServer", side_effect=OSError) as server:
             with self.assertRaisesRegex(OSError, "Cannot listen"):
                 with coop.Host(play.Start(play.KINO, "gauntlet"), 28960).serve("10.0.0.1", 28961):
@@ -311,8 +322,7 @@ class Protocol(unittest.TestCase):
         guest = coop.Guest(host.issue_invite())
         original = guest.poll()
         self.assertEqual(original, host.state)
-        for state in (replace(original, map=play.MAPS[1]), replace(original, mode="enhanced"),
-                      replace(original, game_port=28961)):
+        for state in (replace(original, map=play.MAPS[1]), replace(original, game_port=28961)):
             host.state = state
             self.assertIsNone(guest.poll())
             self.assertEqual(guest.state, original)
@@ -377,10 +387,12 @@ class TwoLaunchers(unittest.TestCase):
                          "kino/waw_gauntlet.iwd", *("kino/" + n for n in play.build.KINO_HASHES)):
                 (base / name).touch()
 
-        def game(command, folder, logfile, prefix, show, coordinator):
+        def game(command, folder, logfile, prefix, show, coordinator, resume_cfg):
             role = command[0]
             index = len(calls[role])
-            config = (logfile.parent / command[-1]).read_text()
+            self.assertEqual(resume_cfg, logfile.parent / command[-1])
+            config = resume_cfg.read_text()
+            self.assertIn("set bz_kino_hide_password 1", config)
             self.assertIn(host.password, config)
             self.assertNotIn(host.password, str(command))
             self.assertNotIn(guest.key.hex(), str(command))
@@ -423,6 +435,30 @@ class TwoLaunchers(unittest.TestCase):
 
 
 class Readiness(unittest.TestCase):
+    def test_lobby_edits_keep_guests_running_and_new_guests_can_join(self):
+        first, second = play.MAPS[1:3]
+        host = coop.Host(play.Start(first, "gauntlet"), 28960)
+        self.enterContext(host.serve("127.0.0.1", 0))
+        host.observe("Opening IP socket: localhost:28960\n      dvar set systemlinkpartyandhost 1\n"
+                     f"      dvar set party_iamhost 1\n      dvar set ui_mapname {first}\n")
+        guest = coop.Guest(host.issue_invite())
+        self.assertTrue(guest.poll().ready)
+        for change, name, mode in (("gauntlet_roguelite 1", first, "roguelite"),
+                                   (f"ui_mapname {second}", second, "roguelite"),
+                                   ("gauntlet_roguelite 0", second, "gauntlet"),
+                                   ("gauntlet_enabled 0", second, "enhanced"),
+                                   ("bz_enabled 0", second, "classic")):
+            host.observe("      dvar set " + change + "\n")
+            with patch.object(subprocess, "Popen") as popen, patch.object(play, "stop_game") as stop:
+                child = popen.return_value.__enter__.return_value
+                child.wait.side_effect = [subprocess.TimeoutExpired("game", 1), 0]
+                play.launch(["game"], Path("."), Path("unused"), None, coordinator=guest)
+                stop.assert_not_called()
+            self.assertEqual(guest.state, coop.State(name, mode, 28960, 1, True))
+        self.assertEqual(coop.Guest(host.issue_invite()).wait_ready(1), guest.state)
+        host.observe("      dvar set ui_mapname kinodertoten\n")
+        self.assertEqual(guest.poll(), coop.State(second, "classic", 28960, 1, False))
+
     def test_departure_and_reentry_in_one_epoch(self):
         host = coop.Host(play.Start(play.KINO, "gauntlet"), 28960)
         ready = ("      dvar set systemlinkpartyandhost 1\n      dvar set party_iamhost 1\n"

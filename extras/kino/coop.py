@@ -26,14 +26,14 @@ def port(value):
     return int(value)
 
 
-TAILSCALE = ipaddress.IPv4Network("100.64.0.0/10")
+SHARED = ipaddress.IPv4Network("100.64.0.0/10")
 LAN = tuple(map(ipaddress.IPv4Network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
 
 
-def network(address):
+def network(address, *, tailscale=False):
     ip = ipaddress.IPv4Address(address)
-    if ip in TAILSCALE:
-        return "Tailscale"
+    if ip in SHARED:
+        return "Tailscale" if tailscale else "shared address space"
     if any(ip in subnet for subnet in LAN):
         return "private LAN"
     if ip.is_loopback:
@@ -44,35 +44,40 @@ def network(address):
 def _local_addresses():
     try:
         output = subprocess.check_output(["tailscale", "ip", "-4"], timeout=2, stderr=subprocess.DEVNULL)
-        yield from output.decode("ascii", "ignore").split()
+        for address in output.decode("ascii", "ignore").split():
+            yield address, True
     except (OSError, subprocess.SubprocessError):
         pass
     try:
         output = subprocess.check_output(["ip", "-j", "-4", "addr", "show", "up"],
                                          timeout=2, stderr=subprocess.DEVNULL)
         for adapter in json.loads(output):
-            if adapter["operstate"] != "DOWN":
+            if adapter.get("operstate") != "DOWN":
                 for entry in adapter["addr_info"]:
-                    yield entry["local"]
+                    yield entry["local"], adapter.get("ifname", "").startswith(("tailscale", "utun"))
         return
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
         pass
     # Windows resolves the local hostname to adapter IPs without iproute2.
     try:
-        yield from socket.gethostbyname_ex(socket.gethostname())[2]
+        for address in socket.gethostbyname_ex(socket.gethostname())[2]:
+            yield address, False
     except OSError:
         pass
 
 
 def detect_host_endpoints():
-    found = []
-    for address in dict.fromkeys(_local_addresses()):
+    """Keep interface evidence with the address, including for an explicit bind."""
+    priority = ("Tailscale", "private LAN", "shared address space")
+    found = {}
+    for address, confirmed in _local_addresses():
         try:
-            if network(address) != "local test":
-                found.append(address)
+            label = network(address, tailscale=confirmed)
         except ValueError:
             continue
-    return sorted(found, key=lambda ip: network(ip) != "Tailscale")
+        if label in priority and found.get(address) != "Tailscale":
+            found[address] = label
+    return dict(sorted(found.items(), key=lambda item: priority.index(item[1])))
 
 
 # WAW1 uses network byte order, fixed-width fields and distinct MAC domains.
@@ -240,7 +245,8 @@ class CoordinatorServer(ThreadingHTTPServer):
 
 
 SOCKET = re.compile(r"Opening IP socket: [^:]+:(\d+)")
-LOBBY_FIELD = re.compile(r"      dvar set (systemlinkpartyandhost|party_iamhost|ui_mapname) (.*)")
+LOBBY_FIELD = re.compile(r"      dvar set (systemlinkpartyandhost|party_iamhost|ui_mapname|"
+                         r"gauntlet_enabled|gauntlet_roguelite|bz_enabled) (.*)")
 DEPARTURE = re.compile(
     r"\s*(?:disconnect(?:ed)?\b|CL_Disconnect\b|Returning to (?:the )?main menu\b|"
     r"Opening menu main\b|Calling Party_StopParty\(\) on lobby|"
@@ -255,6 +261,7 @@ class Host:
         self.lock = threading.Lock()
         self.pending = None
         self.guests = {}
+        self.server = None
         self.reset_log()
 
     def issue_invite(self):
@@ -311,6 +318,9 @@ class Host:
         self.offset = 0
         self.bound_port = None
         self.fields = {}
+        self.gates = dict(gauntlet_enabled=self.state.mode in ("gauntlet", "roguelite"),
+                          gauntlet_roguelite=self.state.mode == "roguelite",
+                          bz_enabled=self.state.mode != "classic")
 
     def advance(self, start):
         self.state = State(start.map, start.mode, self.state.game_port, self.state.epoch + 1, False)
@@ -335,15 +345,35 @@ class Host:
                 self.bound_port = int(match[1])
                 self.fields.clear()
             elif match := LOBBY_FIELD.fullmatch(line):
-                self.fields[match[1]] = match[2]
+                key, value = match.groups()
+                if key in self.gates:
+                    if value in ("0", "1"):
+                        self.gates[key] = value == "1"
+                else:
+                    self.fields[key] = value
             elif DEPARTURE.match(line):
                 self.fields.clear()
-        ready = (self.bound_port == state.game_port and
-                 self.fields == dict(systemlinkpartyandhost="1", party_iamhost="1", ui_mapname=state.map))
-        if state.ready != ready:
-            self.state = replace(state, ready=ready)
-            if ready:
+        name = self.fields.get("ui_mapname")
+        ready = (self.bound_port == state.game_port and self.fields.get("systemlinkpartyandhost") == "1"
+                 and self.fields.get("party_iamhost") == "1" and name in MAPS
+                 and (name == KINO) == (state.map == KINO))
+        if ready:
+            mode = "enhanced" if self.gates["bz_enabled"] else "classic"
+            if self.gates["gauntlet_enabled"]:
+                mode = "roguelite" if self.gates["gauntlet_roguelite"] else "gauntlet"
+            self.state = replace(state, map=name, mode=mode, ready=True)
+            if not state.ready:
                 print("Host lobby ready. Wait for every player before starting.", flush=True)
+        elif state.ready:
+            self.state = replace(state, ready=False)
+
+    def close(self):
+        if self.server:
+            self.server.shutdown()
+            self.server.server_close()
+            self.server = None
+        self.revoke_all()
+        self.password = None
 
     @contextmanager
     def serve(self, bind, coord_port):
@@ -383,17 +413,15 @@ class Host:
         except OSError as exc:
             raise OSError(f"Cannot listen on {bind}:{coord_port}. Check --bind, close other hosts "
                           "or choose another --coord-port. Allow private TCP access.") from exc
-        with server:
-            self.address = server.server_address
-            thread = threading.Thread(target=server.serve_forever, args=(0.1,), daemon=True)
-            thread.start()
-            try:
-                yield server.server_port
-            finally:
-                server.shutdown()
-                thread.join()
-                self.revoke_all()
-                self.password = None
+        self.address = server.server_address
+        thread = threading.Thread(target=server.serve_forever, args=(0.1,), daemon=True)
+        thread.start()
+        self.server = server
+        try:
+            yield server.server_port
+        finally:
+            self.close()
+            thread.join()
 
 
 def post(address, path, packet):
@@ -446,9 +474,12 @@ class Guest:
             packet = post(self.address, "/state", signed(self.key, b"poll", request))
             state = decode(verified(self.key, b"state", packet, request))
             old = self.state
-            if old and (state.epoch < old.epoch or
-                        (state.epoch == old.epoch and state != replace(old, ready=state.ready))):
+            # Lobby edits can change mode and stock map without reloading the package.
+            if old and state.epoch < old.epoch:
                 raise ValueError("Inconsistent epoch")
+            if old and state.epoch == old.epoch:
+                if state.game_port != old.game_port or (state.map == KINO) != (old.map == KINO):
+                    raise ValueError("Package or port changed without a restart")
         except (OSError, HTTPException, ValueError, OverflowError):
             if self.delay == 1:
                 print("No verified host update. Retrying automatically. Any active match stays open.", flush=True)
