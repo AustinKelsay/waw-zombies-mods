@@ -37,14 +37,23 @@ class WindowsKit(unittest.TestCase):
         from unittest.mock import Mock
         import subprocess
         from extras.kino import coop
+        self.enterContext(patch.object(play.os, "name", "posix"))
         host = coop.Host(play.Start(play.KINO, "gauntlet"), 28960)
         self.enterContext(host.serve("127.0.0.1", 0))
         with patch("sys.stdout", new_callable=StringIO) as captured, patch.object(subprocess, "run") as copy:
-            play.share_invite(host)
-            token = copy.call_args.kwargs["input"].decode()
+            self.assertTrue(play.share_invite(host))
+            token = copy.call_args_list[0].kwargs["input"].decode()
+            self.assertEqual(copy.call_args_list[0].args[0], ["wl-copy"])
+            self.assertEqual(copy.call_args.args[0], ["notify-send", "WaW Zombies",
+                                                      "Private co-op invite copied to clipboard"])
+            self.assertNotIn("input", copy.call_args.kwargs)
             self.assertNotIn(token, str(copy.call_args.args))
             self.assertNotIn(token, captured.getvalue())
             self.assertEqual(coop.Guest(token).password, host.password)
+        with patch("sys.stdout", new_callable=StringIO) as captured, \
+                patch.object(subprocess, "run", side_effect=[None, FileNotFoundError]):
+            self.assertTrue(play.share_invite(host))
+            self.assertNotIn("WAW1-", captured.getvalue())
         with patch("sys.stdout", new=Mock(isatty=lambda: True)) as terminal, \
                 patch.object(subprocess, "run", side_effect=FileNotFoundError):
             play.share_invite(host)
@@ -88,7 +97,7 @@ class WindowsKit(unittest.TestCase):
             with self.assertRaises(ValueError):
                 build.verify_release(installed, identity)
             member.write_bytes(original)
-        for changes in ({"version": "0.24.0"}, {"sha256": {}}, {"build": "0.27.0-ffffff1"}):
+        for changes in ({"version": "0.24.0"}, {"sha256": {}}, {"build": "0.28.0-ffffff1"}):
             with self.assertRaises(ValueError):
                 build.verify_release(installed, identity | changes)
         self.runtime.write_bytes(b"bogus")

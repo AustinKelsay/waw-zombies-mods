@@ -79,7 +79,9 @@
 		CHOICE_DBUTTON_VIS( 		1, "@MENU_GAME_TYPE", when( dvarInt( gauntlet_enabled ) == 1 || dvarInt( bz_enabled ) == 1 ) )
 		WAW_FRONTEND_TEXT( locked_game_type, 230 211 108 16 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text "Nazi Zombies", TEXTSIZE_DEFAULT, COLOR_TEXT, when( dvarInt( gauntlet_enabled ) == 1 || dvarInt( bz_enabled ) == 1 ); )
 		CHOICE_DVAREDIT_VIS( 		2, "@MENU_SERVER_NAME", "sv_hostname", 20, 9, ;, 1 )
-		CHOICE_DVAREDIT_VIS( 		3, "@MENU_PASSWORD1", "g_password", 12, 9, ;, 1 )
+		// Never display or edit the coordinator's generated password in Host Setup.
+		CHOICE_DVAREDIT_VIS( 3, "@MENU_PASSWORD1", "g_password", 12, 9, ;, when( dvarInt( bz_kino_coop_coord ) != 1 ) )
+		CHOICE_DBUTTON_VIS( 3, "Private invite password", when( dvarInt( bz_kino_coop_coord ) == 1 ) )
 
 	#undef	CHOICE_DVAR_WIDTH_OFFSET
 	#define	CHOICE_DVAR_WIDTH_OFFSET 60
@@ -215,7 +217,8 @@
 			{
 				play "mouse_click";
 				BZ_COOP_ACCEPT_ACTION
-				uiScript acceptServerSettings;
+				uiScript openMenuOnDvarNot bz_kino_installed 1 bz_accept_stock_settings;
+				execOnDvarIntValue bz_kino_installed 1 "set g_gametype zom";
 				execOnDvarIntValue bz_kino_installed 1 "setfromdvar ui_mapname bz_coop_map; set gauntlet_start_map idle";
 				BZ_KINO_COOP_REQUEST( "bz_coop_map" )
 				close pc_gamesetup_coop;
@@ -242,7 +245,8 @@
 			action
 			{
 				play "mouse_click";
-				uiScript acceptServerSettings;
+				uiScript openMenuOnDvarNot bz_kino_installed 1 bz_accept_stock_settings;
+				execOnDvarIntValue bz_kino_installed 1 "set g_gametype zom";
 				GAUNTLET_COOP_FRESH_LOCK_ACTION
 				BZ_KINO_COOP_REQUEST( "gauntlet_start_map" )
 				close pc_gamesetup_coop;
@@ -269,9 +273,18 @@
 			action
 			{
 				play "mouse_click";
-				exec "set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set arcademode 0; set ui_hostOptions 0; set ui_hostOptionsEnabled 0;";
+				GAUNTLET_COOP_QUEUED_LOCK_ACTION
 				close pc_gamesetup_coop;
 			}
 		}
+	}
+
+	// The stock feeder still points at mak when the five-map picker is
+	// visible. Only read it for stock parties. Classic uses it directly.
+	menuDef
+	{
+		name bz_accept_stock_settings
+		rect 0 0 1 1 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP
+		onOpen { close self; uiScript acceptServerSettings; }
 	}
 }

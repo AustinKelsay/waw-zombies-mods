@@ -125,6 +125,52 @@ class KinoSwitch(unittest.TestCase):
         self.assertEqual(guest_args[guest_args.index("bz_kino_installed") + 1], "1")
         self.assertNotIn("ui_autoContinue", guest_args)
 
+    def test_enhanced_reveal_waits_for_script_spawn_after_engine_spawn(self):
+        with TemporaryDirectory() as tmp, patch.object(play.subprocess, "Popen") as popen:
+            folder = Path(tmp)
+            log = folder / "console.log"
+            log.write_bytes(b"*** CLIENT SPAWN 0\n")
+            shown = []
+
+            def wait(timeout):
+                if shown:
+                    return 0
+                if log.stat().st_size > 30:
+                    self.fail("script spawn never revealed the game")
+                if child.wait.call_count == 2:
+                    with log.open("ab") as stream:
+                        stream.write(b"BZ_EVENT|PLAYER_SPAWN|t=1250\n")
+                raise subprocess.TimeoutExpired("WaW", timeout)
+
+            child = popen.return_value.__enter__.return_value
+            child.wait.side_effect = wait
+            play.launch(["WaW", "+set", "bz_enabled", "1", "+map", play.KINO], folder, log, folder, shown.append)
+            self.assertEqual(child.wait.call_count, 3)
+            self.assertEqual(shown, [None])
+
+    def test_frontend_reveal_waits_for_profile_or_lobby_readiness(self):
+        cases = (
+            ([], b"dvar set ui_playerProfileAlreadyChosen 1"),
+            (["+set", "bz_kino_boot", "host"], b"dvar set party_iamhost 1"),
+            (["+set", "bz_kino_boot", "guest"], b"Scanning for servers on the local network"),
+        )
+        for args, marker in cases:
+            with self.subTest(args=args), TemporaryDirectory() as tmp, patch.object(play.subprocess, "Popen") as popen:
+                folder = Path(tmp)
+                log = folder / "console.log"
+                log.write_bytes(marker + b"\n" + b"." * 70000)
+                child = popen.return_value.__enter__.return_value
+                child.wait.side_effect = [subprocess.TimeoutExpired("game", 0.1)] * 2 + [0]
+                shown = []
+                play.launch(["WaW", *args], folder, log, folder, shown.append)
+                self.assertEqual(shown, [None])
+
+    def test_backdrop_names_the_role_and_clipboard_result(self):
+        from extras.kino import window
+        for status, expected in (("waiting", "Waiting"), ("guest", "Find Game"), ("copied", "INVITE COPIED")):
+            self.assertIn(expected, " ".join(window.loading_text("ROGUELITE", True, status, play.KINO)))
+        self.assertNotIn("COPIED", window.loading_text("ROGUELITE", True, "", play.KINO)[0])
+
     def test_named_profile_validation_rejects_empty_and_temp(self):
         with TemporaryDirectory() as tmp:
             app = Path(tmp)

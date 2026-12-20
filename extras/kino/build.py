@@ -27,7 +27,7 @@ KINO_HASHES = {
 }
 RELEASE_FILES = ("mod.ff", "waw_gauntlet.iwd")
 IDENTITY = "release-hashes.json"
-VERSION = "0.27.0"
+VERSION = "0.28.0"
 
 
 def release_identity(manifest):
@@ -56,7 +56,7 @@ def verify_release(release, identity):
         if (version != VERSION or not re.fullmatch(re.escape(VERSION) + r"-[0-9a-f]{7,40}(?:-dirty)?", build_id)
                 or not isinstance(hashes, dict) or set(hashes) != set(RELEASE_FILES)
                 or not all(re.fullmatch("[0-9a-f]{64}", v) for v in hashes.values())):
-            raise ValueError("Invalid 0.27.0 release identity")
+            raise ValueError("Invalid 0.28.0 release identity")
     except (KeyError, TypeError) as exc:
         raise ValueError("Invalid release identity") from exc
     verify(release, hashes)
@@ -303,7 +303,7 @@ def setup(mods, kit, game):
                                 f"Place kinodertoten.ff directly inside {kino}, then run Setup Kino.cmd again.")
     release = base if base.exists() else kit / "waw_gauntlet"
     if not release.is_dir():
-        raise FileNotFoundError(f"Use the kit with the 0.27.0 release or install it at {base}.")
+        raise FileNotFoundError(f"Use the kit with the 0.28.0 release or install it at {base}.")
     if (base / "kino").exists():
         verify_lan(base, game, kit)
         return base

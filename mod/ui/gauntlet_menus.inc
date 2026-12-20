@@ -160,14 +160,18 @@
 
 // Co-op queued Stage launch: re-asserts the queued map from gauntlet_next_map in the host's UI,
 // beside GSC SetUINextLevel(), so Start Match never falls back to a previous map (#130).
-#define GAUNTLET_COOP_QUEUED_START_ACTION \
+#define GAUNTLET_COOP_QUEUED_LOCK_ACTION \
 	BZ_RESOLVE_KINO_TARGET \
 	execOnDvarStringValue "gauntlet_next_map" nazi_zombie_prototype "set ui_mapname nazi_zombie_prototype"; \
 	execOnDvarStringValue "gauntlet_next_map" nazi_zombie_asylum "set ui_mapname nazi_zombie_asylum"; \
 	execOnDvarStringValue "gauntlet_next_map" nazi_zombie_sumpf "set ui_mapname nazi_zombie_sumpf"; \
 	execOnDvarStringValue "gauntlet_next_map" nazi_zombie_factory "set ui_mapname nazi_zombie_factory"; \
 	execOnDvarStringValue "gauntlet_next_map" kinodertoten "setfromdvar ui_mapname bz_kino_target"; \
-	exec "set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set arcademode 0; set ui_hostOptions 0; set ui_hostOptionsEnabled 0; set gauntlet_lobby_arrival continue_run; gauntlet_run_id; gauntlet_next_map; ui_mapname; party_playerCount";
+	exec "set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set arcademode 0; set ui_hostOptions 0; set ui_hostOptionsEnabled 0;";
+
+#define GAUNTLET_COOP_QUEUED_START_ACTION \
+	GAUNTLET_COOP_QUEUED_LOCK_ACTION \
+	exec "set gauntlet_lobby_arrival continue_run; gauntlet_run_id; gauntlet_next_map; ui_mapname; party_playerCount";
 
 // Co-op lobby arrival restore (#130): after exitLevel() returns a party to the Co-op lobby,
 // stock menu open / resetServerSettings resets ui_mapname to "mak" and ui_gametype to "cmp".
@@ -176,8 +180,8 @@
 #define GAUNTLET_COOP_LOBBY_RESTORE_ACTION \
 	BZ_RESOLVE_KINO_TARGET \
 	execOnDvarIntValue gauntlet_enabled 0 "set gauntlet_start_map idle"; \
-	execOnDvarIntValue bz_enabled 1 "set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set arcademode 0; set ui_hostOptions 0; set ui_hostOptionsEnabled 0; xupdatepartystate"; \
-	execOnDvarIntValue gauntlet_enabled 1 "set waw_game_mode 2; set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set arcademode 0; set ui_hostOptions 0; set ui_hostOptionsEnabled 0; set ui_mapname nazi_zombie_prototype; xupdatepartystate"; \
+	execOnDvarIntValue bz_enabled 1 "set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set arcademode 0; set ui_hostOptions 0; set ui_hostOptionsEnabled 0"; \
+	execOnDvarIntValue gauntlet_enabled 1 "set waw_game_mode 2; set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set arcademode 0; set ui_hostOptions 0; set ui_hostOptionsEnabled 0; set ui_mapname nazi_zombie_prototype"; \
 	execOnDvarIntValue gauntlet_roguelite 1 "set waw_game_mode 3"; \
 	setdvar bz_restore_map "0"; \
 	execNowOnDvarStringValue "bz_lobby_map" nazi_zombie_prototype "set bz_restore_map 1"; \
@@ -185,17 +189,19 @@
 	execNowOnDvarStringValue "bz_lobby_map" nazi_zombie_sumpf "set bz_restore_map 1"; \
 	execNowOnDvarStringValue "bz_lobby_map" nazi_zombie_factory "set bz_restore_map 1"; \
 	execNowOnDvarStringValue "bz_lobby_map" kinodertoten "set bz_restore_map 1"; \
-	execOnDvarIntValue bz_restore_map 1 "setfromdvar ui_mapname bz_lobby_map; set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set bz_lobby_map idle; xupdatepartystate"; \
-	execOnDvarStringValue "gauntlet_start_map" nazi_zombie_prototype "set ui_mapname nazi_zombie_prototype; xupdatepartystate"; \
-	execOnDvarStringValue "gauntlet_start_map" nazi_zombie_asylum "set ui_mapname nazi_zombie_asylum; xupdatepartystate"; \
-	execOnDvarStringValue "gauntlet_start_map" nazi_zombie_sumpf "set ui_mapname nazi_zombie_sumpf; xupdatepartystate"; \
-	execOnDvarStringValue "gauntlet_start_map" nazi_zombie_factory "set ui_mapname nazi_zombie_factory; xupdatepartystate"; \
-	execOnDvarStringValue "gauntlet_start_map" kinodertoten "setfromdvar ui_mapname bz_kino_target; xupdatepartystate"; \
-	execOnDvarStringValue "gauntlet_next_map" nazi_zombie_prototype "set ui_mapname nazi_zombie_prototype; xupdatepartystate"; \
-	execOnDvarStringValue "gauntlet_next_map" nazi_zombie_asylum "set ui_mapname nazi_zombie_asylum; xupdatepartystate"; \
-	execOnDvarStringValue "gauntlet_next_map" nazi_zombie_sumpf "set ui_mapname nazi_zombie_sumpf; xupdatepartystate"; \
-	execOnDvarStringValue "gauntlet_next_map" nazi_zombie_factory "set ui_mapname nazi_zombie_factory; xupdatepartystate"; \
-	execOnDvarStringValue "gauntlet_next_map" kinodertoten "setfromdvar ui_mapname bz_kino_target; xupdatepartystate"; \
+	execOnDvarIntValue bz_restore_map 1 "setfromdvar ui_mapname bz_lobby_map; set ui_gametype zom; set ui_netGametypeName zom; set zombiemode 1; set bz_lobby_map idle"; \
+	execOnDvarStringValue "gauntlet_start_map" nazi_zombie_prototype "set ui_mapname nazi_zombie_prototype"; \
+	execOnDvarStringValue "gauntlet_start_map" nazi_zombie_asylum "set ui_mapname nazi_zombie_asylum"; \
+	execOnDvarStringValue "gauntlet_start_map" nazi_zombie_sumpf "set ui_mapname nazi_zombie_sumpf"; \
+	execOnDvarStringValue "gauntlet_start_map" nazi_zombie_factory "set ui_mapname nazi_zombie_factory"; \
+	execOnDvarStringValue "gauntlet_start_map" kinodertoten "setfromdvar ui_mapname bz_kino_target"; \
+	execOnDvarStringValue "gauntlet_next_map" nazi_zombie_prototype "set ui_mapname nazi_zombie_prototype"; \
+	execOnDvarStringValue "gauntlet_next_map" nazi_zombie_asylum "set ui_mapname nazi_zombie_asylum"; \
+	execOnDvarStringValue "gauntlet_next_map" nazi_zombie_sumpf "set ui_mapname nazi_zombie_sumpf"; \
+	execOnDvarStringValue "gauntlet_next_map" nazi_zombie_factory "set ui_mapname nazi_zombie_factory"; \
+	execOnDvarStringValue "gauntlet_next_map" kinodertoten "setfromdvar ui_mapname bz_kino_target"; \
+	execNowOnDvarIntValue bz_enabled 1 "set bz_restore_map 1"; \
+	execOnDvarIntValue bz_restore_map 1 "xupdatepartystate"; \
 	uiScript closeMenuOnDvar "gauntlet_pending_transition" 1 "popup_unlock"; \
 	uiScript closeMenuOnDvar "gauntlet_pending_transition" 1 "popup_summary"; \
 	uiScript closeMenuOnDvar "gauntlet_pending_transition" 1 "popup_summary_body"; \
@@ -343,11 +349,21 @@
 	WAW_FRONTEND_TEXT( gauntlet_lobby_fresh_status, px (py + 19) pw 18 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text "Cycle 1 / Stage 1 - Start Map in Host Setup", TEXTSIZE_SMALL, COLOR_TEXT, GAUNTLET_FRESH_VISIBLE ) \
 	WAW_FRONTEND_TEXT( gauntlet_lobby_queued_status, px (py + 19) pw 18 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, exp text( dvarString( "gauntlet_lobby_status" ) );, TEXTSIZE_SMALL, COLOR_TEXT, GAUNTLET_QUEUED_VISIBLE )
 
-// PC Host LAN and Find Game, preserving the launcher's mode and pending Run.
+// Host opens the lobby after the launcher's cfg and profile initialization.
+// The guest profile clears password, so copy the same session's g_password
+// after profile selection. Keep the value out of menu commands and archives.
 #define BZ_KINO_LAN_BOOT \
 	execNowOnDvarIntValue ui_playerProfileAlreadyChosen 1 "setfromdvar bz_kino_launch bz_kino_boot"; \
-	execOnDvarStringValue "bz_kino_launch" host "set bz_kino_boot idle; set bz_kino_launch idle; set systemlink 1; set onlinegame 1; exec default_systemlink.cfg; set party_maxplayers 4; set xblive_privatematch 1; set xblive_rankedmatch 0; set party_timerVisible 0; xstartprivateparty; set ui_mptype 0; set sv_privateclients 1; xstartpublicpartyhost; openmenu menu_xboxlive_lobby"; \
-	execOnDvarStringValue "bz_kino_launch" guest "set bz_kino_boot idle; set bz_kino_launch idle; set systemlink 0; set onlinegame 1; set ui_netSource 0; set ui_mptype 0; openmenu pc_join_unranked";
+	execOnDvarStringValue "bz_kino_launch" host "set bz_kino_boot idle; set bz_kino_launch idle; set systemlink 1; set onlinegame 1; exec default_systemlink.cfg; set party_maxplayers 4; set xblive_privatematch 1; set xblive_rankedmatch 0; set party_timerVisible 0; xstartprivateparty; set ui_mptype 0; set sv_privateclients 1; xstartpublicpartyhost; set bz_kino_host_boot 1; openmenu menu_xboxlive_lobby"; \
+	execOnDvarStringValue "bz_kino_launch" guest "set bz_kino_boot idle; set bz_kino_launch idle; set systemlink 0; set onlinegame 1; set ui_netSource 0; set ui_mptype 0; set logfile 0; setfromdvar password g_password; set logfile 2; openmenu pc_join_unranked";
+
+// The launcher menu's Host LAN button matches --coop. Reuse the current
+// process if Kino is mounted, otherwise request the matching package.
+#define BZ_KINO_MANUAL_HOST \
+	BZ_COOP_ACCEPT_ACTION \
+	execOnDvarIntValue bz_kino_mounted 0 "set bz_kino_request coop; quit"; \
+	execNowOnDvarIntValue bz_kino_mounted 1 "set bz_kino_boot host; set bz_lobby_map kinodertoten; set ui_mapname kinodertoten"; \
+	BZ_KINO_LAN_BOOT
 
 // Accepting the already mounted Kino map must not close a live LAN lobby.
 #define BZ_KINO_COOP_REQUEST( selected ) \

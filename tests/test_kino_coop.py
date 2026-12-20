@@ -324,6 +324,19 @@ class Protocol(unittest.TestCase):
 
 
 class TwoLaunchers(unittest.TestCase):
+    def test_host_seeds_zombies_before_lobby_and_preserves_queued_map(self):
+        for target in play.MAPS:
+            for mode, number in (("gauntlet", 2), ("roguelite", 3)):
+                with self.subTest(target=target, mode=mode):
+                    start = play.follow(snapshot(target, roguelite=str(number - 2)), target != play.KINO)
+                    host = coop.Host(start, 28960)
+                    cfg = play.lan_config(play.coordinated_start(start, host))
+                    for key, value in (("ui_gametype", "zom"), ("ui_netGametypeName", "zom"),
+                                       ("waw_game_mode", number), ("gauntlet_start_map", target),
+                                       ("ui_mapname", target), ("gauntlet_next_map", target)):
+                        self.assertIn(f"set {key} {value}\n", cfg)
+                    self.assertIn('set gauntlet_pending_transition "1"', cfg)
+
     def test_guest_only_stops_for_a_new_epoch(self):
         host = coop.Host(play.Start(play.KINO, "gauntlet"), 28960)
         with host.serve("127.0.0.1", 0):

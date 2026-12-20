@@ -66,7 +66,7 @@ class Start:
     mode: str = "menu"
     config: str = ""
     lobby: bool = False
-    manual_menu: bool = False
+    status: str = ""
     excluded: tuple[str, ...] = ()
 
 
@@ -157,7 +157,7 @@ def arguments(start, config_name, coordinator=None):
     mod = MOD + ("/kino" if start.map == KINO else "")
     settings = dict(fs_game="mods/" + mod, logfile=2, developer=0, com_introPlayed=1, com_startupIntroPlayed=1)
     settings["bz_kino_mounted"] = int(start.map == KINO)
-    host_lobby = start.lobby and not start.manual_menu and not coordinator
+    host_lobby = start.lobby and not coordinator
     if coordinator or host_lobby:
         # WaW folds excess +commands into the last dvar. Keep socket and
         # frontend setup here, and put the host's remaining dvars in resume.cfg.
@@ -206,8 +206,11 @@ def run_config(start):
 def lan_config(start, coordinated=True):
     settings = mode_settings(start)
     settings.update(bz_kino_coop_coord=int(coordinated), gauntlet_start_map=start.map)
+    settings.update(ui_mapname=start.map, ui_gametype="zom", ui_netGametypeName="zom",
+                    g_gametype="zom", zombiemode=1, arcademode=0,
+                    waw_game_mode=("classic", "enhanced", "gauntlet", "roguelite").index(start.mode))
     if start.mode in ("classic", "enhanced"):
-        settings.update(bz_lobby_map=start.map, waw_game_mode=int(start.mode == "enhanced"))
+        settings["bz_lobby_map"] = start.map
     if start.config:
         settings["gauntlet_next_map"] = start.map
     return "".join(f"set {key} {value}\n" for key, value in settings.items()) + run_config(start)
@@ -231,7 +234,7 @@ def _proton_bin(command):
     return command[0]
 
 
-def stop_game(process, command, private_prefix):
+def stop_game(process, command, private_prefix, *, env=None):
     """Request WM_CLOSE first. Limit escalation to this child or the locked private prefix."""
     if process.poll() is not None:
         return
@@ -240,7 +243,7 @@ def stop_game(process, command, private_prefix):
     else:
         task = [_proton_bin(command), "runinprefix", "taskkill", "/IM", "CoDWaW.exe"]
     try:
-        subprocess.run(task, timeout=5, check=False)
+        subprocess.run(task, timeout=5, check=False, env=env)
         process.wait(timeout=8)
     except (subprocess.TimeoutExpired, OSError):
         if private_prefix is None:
@@ -302,8 +305,15 @@ def share_invite(host):
         print("Invite (private, one friend, five minutes):", token, flush=True)
     elif not copied:
         raise RuntimeError("Cannot show the invite in redirected output. Run Host in a terminal.")
+    if copied and not sys.stdout.isatty() and os.name != "nt":
+        try:
+            subprocess.run(["notify-send", "WaW Zombies", "Private co-op invite copied to clipboard"],
+                           timeout=2, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError):
+            pass
     if copied:
         print("Invite copied. Paste it privately to your friend.", flush=True)
+    return copied
 
 
 def host_controls(host):
@@ -357,10 +367,22 @@ def archive(logfile, destination, coordinator):
 def launch(command, game, logfile, private_prefix, show=None, coordinator=None, resume_cfg=None):
     guest = isinstance(coordinator, coop.Guest)
     epoch = coordinator.state.epoch if guest else None
-    loading = bool(show and "+map" in command)
+    loading = bool(show)
+    # The engine announces CLIENT SPAWN before shaders and the level finish
+    # initializing. Enhanced maps signal player readiness from the scripts.
+    if "bz_kino_boot" in command:
+        role = command[command.index("bz_kino_boot") + 1]
+        reveal_marker = b"Scanning for servers on the local network" if role == "guest" else b"dvar set party_iamhost 1"
+    elif "+map" not in command:
+        reveal_marker = b"dvar set ui_playerProfileAlreadyChosen 1"
+    elif "bz_enabled" in command and command[command.index("bz_enabled") + 1] == "1":
+        reveal_marker = b"BZ_EVENT|PLAYER_SPAWN|"
+    else:
+        reveal_marker = b"*** CLIENT SPAWN 0"
     pending_resume = resume_cfg if (resume_cfg and "+map" in command and not coordinator) else None
     offset = 0
-    with subprocess.Popen(command, cwd=game) as process:
+    display_env = {"env": show.game_env} if hasattr(show, "game_env") else {}
+    with subprocess.Popen(command, cwd=game, **display_env) as process:
         try:
             while True:
                 try:
@@ -374,9 +396,12 @@ def launch(command, game, logfile, private_prefix, show=None, coordinator=None, 
                     except (OSError, ValueError, coop.HTTPException):
                         continue
                     if state and state.epoch > epoch:
-                        stop_game(process, command, private_prefix)
+                        print(f"Following host to {MAP_NAMES[state.map]}. Waiting for the lobby...", flush=True)
+                        _announce(show, Start(state.map, state.mode, lobby=True, status="waiting"), arm=False)
+                        stop_game(process, command, private_prefix, **display_env)
                         return 0
-                    continue
+                    if not loading:
+                        continue
                 if isinstance(coordinator, coop.Host):
                     host_controls(coordinator)
                 if not logfile.is_file():
@@ -399,10 +424,10 @@ def launch(command, game, logfile, private_prefix, show=None, coordinator=None, 
                     except OSError:
                         pass
                     pending_resume = None
-                if loading and (b"*** CLIENT SPAWN 0" in tail or b"script compile error" in tail):
+                if loading and (reveal_marker in tail or b"script compile error" in tail):
                     _announce(show, None, arm=False)
                     loading = False
-                if private_prefix is None:
+                if private_prefix is None or guest:
                     continue
                 if b"quitting..." not in tail or b"Unloaded fastfile code_post_gfx" not in tail:
                     continue
@@ -421,7 +446,7 @@ def launch(command, game, logfile, private_prefix, show=None, coordinator=None, 
                     return 0
         finally:
             if not guest and process.poll() is None:
-                stop_game(process, command, private_prefix)
+                stop_game(process, command, private_prefix, **display_env)
 
 
 def coordinated_start(start, coordinator):
@@ -429,7 +454,7 @@ def coordinated_start(start, coordinator):
         state = coordinator.wait_ready()
         print(f"{state.mode} on {MAP_NAMES[state.map]}. Join {coordinator.address[0]}:{state.game_port} "
               "in Find Game > LAN.", flush=True)
-        return Start(state.map, state.mode, lobby=True)
+        return Start(state.map, state.mode, lobby=True, status="guest")
     if isinstance(coordinator, coop.Host):
         return replace(start, lobby=True)
     return start
@@ -440,6 +465,8 @@ def run(start, appdata, command, game, logs, private_prefix=None, show=None, coo
     session = Path(mkdtemp(prefix=datetime.now().strftime("%Y%m%d-%H%M%S-"), dir=logs))
     print("Session logs:", session, flush=True)
     base = appdata / "mods" / MOD
+    if isinstance(coordinator, coop.Guest):
+        _announce(show, Start(lobby=True, status="waiting"), arm=False)
     # Verify both packages before offering a map, including Solo launches.
     build.verify_lan(base, game, kit)
     index = 0
@@ -462,7 +489,7 @@ def run(start, appdata, command, game, logs, private_prefix=None, show=None, coo
         with TemporaryDirectory(dir=mod) as tmp:
             cfg = Path(tmp) / "resume.cfg"
             config = lan_config(start) if isinstance(coordinator, coop.Host) else run_config(start)
-            if start.lobby and not start.manual_menu and not coordinator:
+            if start.lobby and not coordinator:
                 config = lan_config(start, coordinated=False)
             if coordinator:
                 config += f'set logfile 0\nset g_password "{coordinator.password}"\n'
@@ -478,8 +505,8 @@ def run(start, appdata, command, game, logs, private_prefix=None, show=None, coo
                 (appdata / "__CoDWaW").unlink(missing_ok=True)
                 # WineD3D can omit skinned surfaces on any map with attached zombie models.
                 args[:0] = ["+set", "r_skinCache", "0"]
-                if not coordinator and not start.lobby and has_named_profile(appdata):
-                    args[:0] = ["+set", "bz_kino_offline", "1"]
+            if (private_prefix or start.lobby) and has_named_profile(appdata):
+                args[:0] = ["+set", "bz_kino_offline", "1"]
             with preserve_offline_profile(appdata, private_prefix):
                 options = {}
                 if coordinator:
@@ -535,7 +562,7 @@ def start_session(stack):
     parser.add_argument("--map", choices=MAPS)
     parser.add_argument("--resolution", type=resolution, metavar="WxH", help="Override the monitor resolution")
     role = parser.add_mutually_exclusive_group()
-    role.add_argument("--coop", action="store_true", help="Open the original manual Kino party menu")
+    role.add_argument("--coop", action="store_true", help="Open a LAN host lobby without private invites")
     role.add_argument("--coop-host", action="store_true", help="Host a coordinated LAN Gauntlet on Kino by default")
     role.add_argument("--coop-join", action="store_true", help="Paste a private co-op invite")
     role.add_argument("--setup", action="store_true", help="Check the Windows game and link the playtest")
@@ -588,13 +615,11 @@ def start_session(stack):
                    "+set", "r_mode", size,
                    "+set", "r_aaSamples", "1", "+set", "r_picmip_manual", "1", "+set", "r_picmip", "0",
                    "+set", "r_picmip_bump", "1", "+set", "r_picmip_spec", "1"]
-    name = args.map or (KINO if args.coop_host else "")
-    if args.coop:
-        name = KINO
+    name = args.map or (KINO if args.coop_host or args.coop else "")
     mode = args.mode
     if mode == "menu" and name:
         mode = "gauntlet" if args.coop_host else "enhanced"
-    start = Start(name, mode, lobby=args.coop or args.coop_host, manual_menu=args.coop)
+    start = Start(name, mode, lobby=args.coop or args.coop_host)
     show = coordinator = None
     if os.name != "nt":
         import fcntl
@@ -611,9 +636,11 @@ def start_session(stack):
         stack.enter_context(coordinator.serve(address, args.coord_port))
         print(f"Hosting on {coop.network(address)} {address}. Allow friends on TCP {args.coord_port} "
               f"and UDP {args.game_port} through the private firewall.")
-        print("In this window, type I then Enter for another invite, X to cancel the unused invite, "
-              "or R to revoke all guests.")
-        share_invite(coordinator)
+        if sys.stdin.isatty():
+            print("In this window, type I then Enter for another invite, X to cancel the unused invite, "
+                  "or R to revoke all guests.")
+        if share_invite(coordinator):
+            start = replace(start, status="copied")
     elif args.coop_join:
         coordinator = join()
         stack.callback(coordinator.close)

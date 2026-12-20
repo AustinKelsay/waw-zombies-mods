@@ -22,10 +22,10 @@ statechange(clientNum, system, newState)
 level notify("effects_init_"+clientNum);
 level_notify(notify_name, param1, param2) {}
 """)
-        package.writestr("maps/_bz_version.gsc", f'return "0.27.0"; return "{commit}";')
+        package.writestr("maps/_bz_version.gsc", f'return "0.28.0"; return "{commit}";')
     artifacts = {name: {"sha256": hashlib.sha256((folder / name).read_bytes()).hexdigest()}
                  for name in build.RELEASE_FILES}
-    manifest = dict(profile="release", mod="waw_gauntlet", version="0.27.0-" + commit,
+    manifest = dict(profile="release", mod="waw_gauntlet", version="0.28.0-" + commit,
                     artifacts=artifacts, audits={"status": "pass"})
     (folder.parent / "manifest.json").write_text(json.dumps(manifest))
     return manifest
@@ -207,6 +207,28 @@ class KinoAddon(unittest.TestCase):
         self.assertEqual(calls[1][-2:], ["+map", "kinodertoten"])
         self.assertEqual(len(list((self.root / "logs").glob("*/*.log"))), 2)
         self.assertEqual(active.read_bytes(), b"Player")
+
+    def test_uncoordinated_lan_opens_host_lobby_after_offline_profile(self):
+        mods = self.root / "mods"
+        mods.mkdir()
+        build.install(self.kino, self.release, mods, self.root)
+        profile = self.root / "players/profiles/active.txt"
+        profile.parent.mkdir(parents=True)
+        profile.write_bytes(b"Player")
+
+        def game(command, folder, logfile, prefix, show):
+            self.assertEqual(command[command.index("bz_kino_boot") + 1], "host")
+            self.assertEqual(command[command.index("bz_kino_offline") + 1], "1")
+            config = (logfile.parent / command[-1]).read_text()
+            self.assertIn("set bz_kino_coop_coord 0", config)
+            self.assertIn("set ui_mapname kinodertoten", config)
+            self.assertNotIn("password", config)
+            logfile.write_text("quitting...\n")
+            return 0
+
+        with patch.object(play, "launch", game):
+            start = play.Start(play.KINO, "enhanced", lobby=True)
+            self.assertEqual(play.run(start, self.root, ["game"], self.root, self.root / "logs", self.root), 0)
 
     def test_incomplete_map_never_offers_the_fifth_option(self):
         mods = self.root / "mods"
