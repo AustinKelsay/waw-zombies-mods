@@ -513,16 +513,11 @@ bz_elem_new_acid_contact_fx( zombie, fx, now )
 	{
 		return;
 	}
-	if ( !IsDefined( level.bz_acid_burst_start ) || now - level.bz_acid_burst_start >= 450 )
-	{
-		level.bz_acid_burst_start = now;
-		level.bz_acid_bursts = 0;
-	}
-	if ( level.bz_acid_bursts >= 4 )
+	// Both direct splash and gas contact spend the same rolling budget.
+	if ( !bz_elem_new_take_burst_fx( "acid_contact", now ) )
 	{
 		return;
 	}
-	level.bz_acid_bursts++;
 	zombie.bz_acid_stream_fx_ms = now;
 	PlayFXOnTag( fx, zombie, bz_elem_new_get_zombie_torso_tag( zombie ) );
 }
@@ -663,7 +658,8 @@ bz_elem_new_find_oldest_player_puddle( player )
 
 // #282: a burst can evict the first puddle before its 600 ms flash window
 // ends. Keep just the position and time of actual flashes, newest first
-// when reading. Four players at one flash per 50 ms frame need 48 slots.
+// when reading. Allow one simultaneous flash per shooter in a full squad
+// but never more than four in ANY 600 ms. Damage and glow are independent.
 bz_elem_new_take_acid_flash( pos, now )
 {
 	slot = level.bz_acid_flash_next;
@@ -679,7 +675,7 @@ bz_elem_new_take_acid_flash( pos, now )
 		{
 			break;
 		}
-		if ( Distance( previous.origin, pos ) < 48 )
+		if ( i == 3 || Distance( previous.origin, pos ) < 48 )
 		{
 			return false;
 		}
@@ -693,7 +689,7 @@ bz_elem_new_take_acid_flash( pos, now )
 	previous = level.bz_acid_flashes[slot];
 	previous.origin = pos;
 	previous.spawn_time = now;
-	level.bz_acid_flash_next = ( slot + 1 ) % 48;
+	level.bz_acid_flash_next = ( slot + 1 ) % 4;
 	return true;
 }
 
@@ -1009,21 +1005,25 @@ bz_elem_new_can_shatter_hit( zombie, ctx )
 // chain arcs stay visible even when a nearby shatter hits the whole train.
 bz_elem_new_take_cryo_fx( kind )
 {
-	if ( !IsDefined( level.bz_cryo_fx_windows ) )
+	return bz_elem_new_take_burst_fx( kind, GetTime() );
+}
+
+bz_elem_new_take_burst_fx( kind, now )
+{
+	if ( !IsDefined( level.bz_burst_fx_windows ) )
 	{
-		level.bz_cryo_fx_windows = [];
+		level.bz_burst_fx_windows = [];
 	}
-	window = level.bz_cryo_fx_windows[kind];
+	window = level.bz_burst_fx_windows[kind];
 	if ( !IsDefined( window ) )
 	{
 		window = SpawnStruct();
 		window.times = [];
 		window.next_slot = 0;
-		level.bz_cryo_fx_windows[kind] = window;
+		level.bz_burst_fx_windows[kind] = window;
 	}
 	// Reuse the oldest of four timestamps. A fixed reset would allow
 	// three late bursts followed immediately by four more.
-	now = GetTime();
 	slot = window.next_slot;
 	if ( IsDefined( window.times[slot] ) && now - window.times[slot] < 450 )
 	{
@@ -2000,7 +2000,7 @@ bz_elem_new_on_end_game()
 	level.bz_acid_puddles = [];
 	level.bz_acid_flashes = [];
 	level.bz_acid_flash_next = 0;
-	level.bz_cryo_fx_windows = [];
+	level.bz_burst_fx_windows = [];
 	level.bz_elem_new_entities = [];
 }
 

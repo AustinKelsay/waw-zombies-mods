@@ -200,7 +200,13 @@ refresh( now )
 		for ( i = 0; i < n; i++ )
 		{
 			p = players[i];
-			if ( !IsDefined( p.coop_frozen ) && can_freeze( p ) )
+			// Kino can start a return trip while paused. UGX takes over the
+			// freeze and releases it at arrival, so acquire it again then.
+			if ( IsDefined( p.teleport_origin ) )
+			{
+				p.coop_frozen = undefined;
+			}
+			else if ( !IsDefined( p.coop_frozen ) && can_freeze( p ) )
 			{
 				p FreezeControls( true );
 				p.coop_frozen = true;

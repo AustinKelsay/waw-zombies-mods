@@ -38,11 +38,17 @@ BOOMERANG_OUT = "MELEE: BOOMERANG (OUT)"
 WALL_ITEM = {"war_club": "war_club", "boomerang": "blade_boomerang", "bowie": "equip_bowie"}
 
 
+STOCK = tuple("nazi_zombie_" + name for name in ("prototype", "asylum", "sumpf", "factory"))
+
+
 class GuestMeleeSlotCase(unittest.TestCase):
     map_name = "nazi_zombie_factory"
 
     def setUp(self) -> None:
-        self.dvars, self.gsc, self.host = _setup_special_env(map_name=self.map_name)
+        self.reset_players(self.map_name)
+
+    def reset_players(self, name):
+        self.dvars, self.gsc, self.host = _setup_special_env(map_name=name)
         self.guest = SpecialFakeEntity("PlayerTwo", ent_num=1, is_player=True)
         self.guest.set_field("score", 50000)
         self.guest.set_pos(120.0, 0.0, 0.0)
@@ -143,6 +149,44 @@ class GuestMeleeSlotCase(unittest.TestCase):
 
 
 class TestGuestMeleeSlotThroughDeathLikeEvents(GuestMeleeSlotCase):
+    def test_guest_retries_a_cancelled_medic_revive_on_each_stock_map(self):
+        for name in STOCK:
+            self.reset_players(name)
+            self.buy(self.host, "war_club")
+            self.dvars.set("bz_classes_enabled", "1")
+            self.host.set_field("bz_class", "medic")
+            for slot in HUD:
+                with self.subTest(map=name, slot=slot):
+                    self.buy(self.guest, slot)
+                    self.down(self.guest)
+                    self.gsc.call(BZ_HOOKS_MOD, "bz_laststand_event", "weapon_handoff",
+                                  self.host, self.host.current_weapon)
+                    self.host.give_weapon("syrette", make_current=True)
+                    self.tick(self.guest)
+                    self.assertEqual(self.slot(self.guest), slot)
+                    self.host.weapons.discard("syrette")
+                    self.host.current_weapon = "thompson"
+                    self.assertEqual(self.gsc.call(BZ_HOOKS_MOD, "bz_laststand_event", "revive_time",
+                                                   self.host, 3.0), 1.5)
+                    self.teammate_revive(self.guest, self.host)
+                    self.assert_ready(self.guest, slot, "medic retry")
+                    self.assert_ready(self.host, "war_club", "helper")
+                    self.melee_press(self.guest, slot)
+
+    def test_transient_altmelee_cannot_replace_saved_gear_in_last_stand_or_spectator(self):
+        for slot in ("boomerang", "war_club"):
+            self.buy(self.guest, slot)
+            self.down(self.guest)
+            self.guest.give_perk("specialty_altmelee")
+            self.tick(self.guest)
+            self.assertEqual(self.slot(self.guest), slot)
+            self.bleed_out(self.guest)
+            self.guest.give_perk("specialty_altmelee")
+            self.tick(self.guest)
+            self.assertEqual(self.slot(self.guest), slot)
+            self.respawn(self.guest)
+            self.assert_ready(self.guest, slot, "after spectator")
+
     def test_each_melee_slot_weapon_survives_a_teammate_revive(self) -> None:
         for slot in ("war_club", "boomerang", "bowie"):
             with self.subTest(slot=slot):
@@ -156,10 +200,10 @@ class TestGuestMeleeSlotThroughDeathLikeEvents(GuestMeleeSlotCase):
                 self.melee_press(self.guest, slot)
 
     def test_each_melee_slot_weapon_survives_a_bleed_out_and_the_round_end_respawn(self) -> None:
-        for map_name in ("nazi_zombie_factory", "nazi_zombie_sumpf"):
+        for map_name in STOCK:
             for slot in ("war_club", "boomerang", "bowie"):
                 with self.subTest(map=map_name, slot=slot):
-                    self.gsc.level.set_field("script", map_name)
+                    self.reset_players(map_name)
                     self.buy(self.guest, slot)
                     self.down(self.guest)
                     self.bleed_out(self.guest)
@@ -421,6 +465,36 @@ class TestKinoLastStand(GuestMeleeSlotCase):
                 self.respawn(p, "kinodertoten")
             self.assert_ready(p, "boomerang", ending)
             self.melee_press(p, "boomerang")
+
+    def test_guest_slots_survive_quick_revive_ii_after_an_interrupted_hold(self):
+        for command in ("buy_perk:quick_revive", "buy_t2:quick_revive"):
+            self.assertTrue(self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.host, "bz_station_perks", command))
+        self.buy(self.host, "bowie")
+        for slot in HUD:
+            with self.subTest(slot=slot):
+                self.buy(self.guest, slot)
+                self.down(self.guest)
+                self.guest.revivetrigger.set_field("beingRevived", 1)
+                self.tick(self.guest)
+                self.guest.revivetrigger.set_field("beingRevived", 0)
+                self.assertEqual(self.slot(self.guest), slot)
+                self.gsc.call("maps/_bz_perks", "bz_perks_apply_revive_completed", self.host, self.guest)
+                self.revive(self.guest, self.host)
+                self.assert_ready(self.host, "bowie", "reviver")
+                self.assert_ready(self.guest, slot, "UGX retry")
+                self.assertEqual(self.guest.bz_invuln_until, self.gsc.sim_time_ms + 2000)
+                self.melee_press(self.guest, slot)
+
+    def test_melee_cannot_borrow_hands_from_transport_pause_or_revive(self):
+        for field in ("teleport_origin", "coop_frozen", "reviveProgressBar"):
+            for slot in ("war_club", "boomerang"):
+                self.buy(self.guest, slot)
+                self.guest.set_field(field, True)
+                action = "war_club_swing" if slot == "war_club" else "boomerang_throw"
+                self.gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_" + action, self.guest)
+                self.assertTrue(self.guest.weapons.isdisjoint({"bz_war_club", "bz_blade_boomerang"}))
+                self.guest.set_field(field, UNDEFINED)
+                self.melee_press(self.guest, slot)
 
     def test_each_slot_survives_ugx_bleedout_for_either_player(self):
         for p in (self.host, self.guest):

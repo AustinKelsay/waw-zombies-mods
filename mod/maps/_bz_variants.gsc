@@ -1782,8 +1782,7 @@ bz_variants_in_playable_area( origin, areas )
 // Elites: ordinary-round Zombie Variants (Base Zombies ADR-0015, #106, tracer #360)
 // ---------------------------------------------------------------------------
 
-// Elites run on all four Stock Maps (#361). They keep the stock "zombie" animname, so Nacht der Untoten and
-// Verruckt need no backport.
+// All five maps use the stock "zombie" animname for eligible actors.
 bz_variants_elite_map( map_name )
 {
 	if ( !IsDefined( map_name ) )
@@ -1791,7 +1790,7 @@ bz_variants_elite_map( map_name )
 		return false;
 	}
 	return map_name == "nazi_zombie_prototype" || map_name == "nazi_zombie_asylum" || map_name == "nazi_zombie_sumpf" ||
-		map_name == "nazi_zombie_factory";
+		map_name == "nazi_zombie_factory" || map_name == "kinodertoten";
 }
 
 // Why a round has no Elites ("" when it may have them). Enhanced Mode, Zombie Gauntlet and Gauntlet Roguelite share
@@ -2248,7 +2247,18 @@ bz_variants_elite_round( round_num, n )
 	level endon( "intermission" );
 
 	zombie_total = 0;
-	if ( IsDefined( level.zombie_total ) )
+	if ( IsDefined( level.kino_adapter ) )
+	{
+		// Kino reserves one zombie during Prep and can decrement the real
+		// quota before this listener runs. Read UGX's initial count once.
+		level endon( "round_over" );
+		while ( !IsDefined( level.kino_wave_round ) || level.kino_wave_round != round_num )
+		{
+			wait( 0.05 );
+		}
+		zombie_total = level.kino_wave_total;
+	}
+	else if ( IsDefined( level.zombie_total ) )
 	{
 		zombie_total = level.zombie_total;
 	}

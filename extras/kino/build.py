@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import zlib
 from pathlib import Path, PureWindowsPath
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile, ZipInfo
@@ -27,7 +28,20 @@ KINO_HASHES = {
 }
 RELEASE_FILES = ("mod.ff", "waw_gauntlet.iwd")
 IDENTITY = "release-hashes.json"
-VERSION = "0.28.0"
+VERSION = "0.29.0"
+
+
+def version_tuple(value):
+    if not isinstance(value, str) or not re.fullmatch(r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}", value):
+        raise ValueError("Expected X.Y.Z")
+    return tuple(map(int, value.split(".")))
+
+
+def supported_version(identity):
+    version = identity["version"]
+    if version_tuple(version) < version_tuple(VERSION):
+        raise ValueError("Unsupported standalone release")
+    return version
 
 
 def release_identity(manifest):
@@ -36,9 +50,9 @@ def release_identity(manifest):
         if (manifest["profile"] != "release" or manifest["mod"] != "waw_gauntlet"
                 or manifest["audits"]["status"] != "pass"):
             raise ValueError("Expected an audited waw_gauntlet release")
-        identity = {"version": VERSION, "build": manifest["version"],
+        identity = {"version": manifest["version"].split("-", 1)[0], "build": manifest["version"],
                     "sha256": {n: manifest["artifacts"][n]["sha256"] for n in RELEASE_FILES}}
-    except (KeyError, TypeError) as exc:
+    except (KeyError, TypeError, AttributeError) as exc:
         raise ValueError("Incomplete release manifest") from exc
     return identity
 
@@ -46,17 +60,20 @@ def release_identity(manifest):
 def read_identity(release):
     bundled = release.parent / IDENTITY
     if bundled.is_file():
-        return json.loads(bundled.read_bytes())
+        identity = json.loads(bundled.read_bytes())
+        if not isinstance(identity, dict):
+            raise ValueError("Invalid release identity")
+        return identity
     return release_identity(json.loads((release.parent / "manifest.json").read_bytes()))
 
 
-def verify_release(release, identity):
+def verify_release(release, identity, *, version=VERSION):
     try:
-        version, build_id, hashes = identity["version"], identity["build"], identity["sha256"]
-        if (version != VERSION or not re.fullmatch(re.escape(VERSION) + r"-[0-9a-f]{7,40}(?:-dirty)?", build_id)
+        actual, build_id, hashes = identity["version"], identity["build"], identity["sha256"]
+        if (actual != version or not re.fullmatch(re.escape(version) + r"-[0-9a-f]{7,40}(?:-dirty)?", build_id)
                 or not isinstance(hashes, dict) or set(hashes) != set(RELEASE_FILES)
                 or not all(re.fullmatch("[0-9a-f]{64}", v) for v in hashes.values())):
-            raise ValueError("Invalid 0.28.0 release identity")
+            raise ValueError("Invalid release identity")
     except (KeyError, TypeError) as exc:
         raise ValueError("Invalid release identity") from exc
     verify(release, hashes)
@@ -110,10 +127,59 @@ def patch_sites(source, old, new, count=1):
     return source.replace(old, new)
 
 
+def zone_scripts(zone, *names):
+    """Extract only the requested null-terminated scripts from a pinned WaW zone."""
+    payload = zlib.decompress(zone.read_bytes()[12:])
+    for name in names:
+        key = name.encode("ascii") + b"\0"
+        start = payload.index(key) + len(key)
+        yield payload[start:payload.index(b"\0", start)]
+
+
+def kino_map_scripts(profile):
+    """Keep A-Grand's map fixes local to the verified add-on."""
+    door = "maps/dlc3_teleporter.gsc"
+    trap = "clientscripts/dlc3_code.csc"
+    teleporter, client = zone_scripts(profile / "kinodertoten.ff", door, trap)
+    # UGX's legacy pad routine also runs on Kino. Its optional PaP shutter
+    # doesn't exist here. Keep all the initialization around it intact.
+    teleporter = patch_sites(teleporter, b"thread init_pack_door();",
+                             b'if (IsDefined(GetEnt("pack_door", "targetname"))) thread init_pack_door();')
+    # The server's custom electric trap uses the local effect from this map.
+    client = patch_sites(client, b'"misc/fx_zombie_electric_trap"', b'"fx_zombie_electric_trap_loc"')
+    entry = "clientscripts/kinodertoten.csc"
+    with ZipFile(profile / "kinodertoten.iwd") as archive:
+        main = archive.read(entry)
+    # No snow or Tesla tube/rail FX in the map. Keep the Tesla audio listener.
+    main = patch_sites(main, b'level._effect["snow_thick"]\t= LoadFx( "env/weather/fx_snow_blizzard_intense" );', b'')
+    main = patch_sites(main, br'clientscripts\_zombiemode_tesla::init();',
+                       br'level thread clientscripts\_zombiemode_tesla::tesla_happy();')
+    traps = "maps/dlc3_code.gsc"
+    with ZipFile(profile / "kinodertoten.iwd") as archive:
+        server = archive.read(traps)
+    # Each purchase starts a listener on the shared damage trigger. Retire it
+    # when this trap turns off, even if another trap is active at the same time.
+    server = patch_sites(server, b'elec_barrier_damage()\r\n{',
+                         b'elec_barrier_damage()\r\n{ self endon("kino_trap_off");')
+    server = patch_sites(server, b"self.zombie_dmg_trig trigger_off();",
+                         b'self.zombie_dmg_trig notify("kino_trap_off"); self.zombie_dmg_trig trigger_off();')
+    # The zone switches have a target but no script_string. Match the legacy
+    # client's fallback "bridge" start when turning those arcs off.
+    server = patch_sites(server, b'clientnotify(self.script_string +"off");',
+                         b'if (IsDefined(self.script_string)) clientnotify(self.script_string +"off"); '
+                         b'else clientnotify("bridgeoff");')
+    return {door: teleporter, trap: client, entry: main, traps: server}
+
+
 def kino_scripts(profile):
     """Derive Kino-only overrides from the two verified packages."""
     spawner = "maps/_zombiemode_spawner.gsc"
     weapons = "maps/_zombiemode_weapons.gsc"
+    scoring = "maps/_zombiemode_score.gsc"
+    rounds = "maps/_zombiemode.gsc"
+    laststand = "maps/_laststand.gsc"
+    utility = "maps/_utility.gsc"
+    perks = "maps/_zombiemode_perks.gsc"
     loader = "maps/_load.gsc"
     vote = "maps/ugxm_init.gsc"
     freezegun = "maps/ugx_freezegun.gsc"
@@ -121,12 +187,46 @@ def kino_scripts(profile):
     with ZipFile(profile / "ugx_mod.iwd") as ugx:
         spawn = ugx.read(spawner)
         wall = ugx.read(weapons)
+        score = ugx.read(scoring)
+        wave = ugx.read(rounds)
+        revive = ugx.read(laststand)
+        util = ugx.read(utility)
+        vending = ugx.read(perks)
         load = ugx.read(loader)
         init = ugx.read(vote)
     with ZipFile(profile / "ugxm_guns.iwd") as guns:
         freeze = guns.read(freezegun)
     with ZipFile(profile / "waw_gauntlet.iwd") as release:
         client = release.read(callbacks)
+
+    # The power switch calls a zero-argument light animation on the single PaP.
+    vending = patch_sites(vending, b"thread pap_light_flickeron(true);", b"thread pap_light_flickeron();")
+
+    # Publish the actual quota before UGX spawns its first zombie. The
+    # opening barrier's placeholder would schedule every Elite at once.
+    quota = b"level.zombie_total = max;"
+    wave = patch_sites(wave, quota, quota + b" level.kino_wave_total = max; level.kino_wave_round = level.round_number;")
+
+    # UGX's scripts supersede the stock pause patches on this map.
+    hold = b"while (IsDefined(level.coop_held)) { wait(0.05); }"
+    for site, count in ((b"ai = spawn_zombie( spawn_point );", 2), (b"level.round_number++;", 1)):
+        wave = patch_sites(wave, site, hold + b" " + site, count)
+    wave = patch_sites(wave, b"round_wait();", b"round_wait(); " + hold)
+    tick = b"self.bleedout_time -= 1;\r\n\t\twait( 1 );"
+    revive = patch_sites(revive, tick, tick + b" " + hold, 2)
+    # The native pickup workers also own Blackout and Bounty rewards.
+    pickups = "maps/_zombiemode_powerups.gsc"
+    drops, = zone_scripts(profile / "localized_kinodertoten.ff", pickups)
+    start = drops.index(b"\npowerup_timeout()")
+    end = drops.index(b"\n}", start)
+    timeout = patch_sites(drops[start:end], b"wait 15;",
+                          b"for (second = 0; second < 15; second++) { wait 1; " + hold + b" }")
+    for delay in (b"wait 0.5;", b"wait 0.25;", b"wait 0.1;"):
+        timeout = patch_sites(timeout, delay, delay + b" " + hold)
+    drops = drops[:start] + timeout + drops[end:]
+    # The createFX callback can leave the optional client exploder table absent.
+    util = patch_sites(util, b"if(!isdefined(level._exploder_ids[num]))",
+                       b"if(!isdefined(level._exploder_ids) || !isdefined(level._exploder_ids[num]))", 2)
 
     # The adapter submits UGX's normal Classic response. Keep its vote listeners
     # and rewards, but never draw a second picker or announce a conflicting mode.
@@ -179,6 +279,38 @@ def kino_scripts(profile):
     death = b'zombie waittill( "death" );'
     spawn = patch_sites(spawn, death, death + b" if(!IsDefined(zombie) || !IsDefined(zombie.origin)) return;")
 
+    # UGX computes its own kill bonuses and multiplier. Dispatch exactly once
+    # before crediting both totals. Purchases and refunds never count as kills.
+    credit = b"self.score += points;"
+    score = patch_sites(score, credit, b"""if (IsDefined(level.kino_points))
+        points = [[ level.kino_points ]](self, points, event, mod, hit_location);
+    """ + credit)
+
+    # UGX has one hint for the squad, but the Broker discount is personal.
+    # Keep the raw cost for Fire Sale and quote the buyer once for the
+    # affordability check, debit, teddy refund and UGX challenge counter.
+    cost = b"level.zombie_treasure_chest_cost"
+    setter = cost + b" = cost;"
+    wall = patch_sites(wall, setter, setter + b"""
+    if (IsDefined(level.kino_box_cost))
+    {
+        level.kino_refresh_chests = ::set_treasure_chest_cost;
+        cost = [[ level.kino_box_cost ]](undefined, cost);
+    }""")
+    hint = b'self setHintString("Press &&1 to buy a Random Weapon [Cost: " + ' + cost + b' + "]");'
+    wall = patch_sites(wall, hint, b"""hint_cost = level.zombie_treasure_chest_cost;
+    if (IsDefined(level.kino_box_cost))
+        hint_cost = [[ level.kino_box_cost ]](undefined, hint_cost);
+    """ + hint.replace(cost, b"hint_cost"))
+    wall = patch_sites(wall, b"current_cost = level.zombie_treasure_chest_cost;", b"")
+    check = b"if( is_player_valid( user ) && user.score >= " + cost + b" )"
+    wall = patch_sites(wall, check, b"""current_cost = level.zombie_treasure_chest_cost;
+        if (IsDefined(level.kino_box_cost))
+            current_cost = [[ level.kino_box_cost ]](user, current_cost);
+        """ + check.replace(cost, b"current_cost"))
+    for site in (b"user.score < " + cost, b"minus_to_player_score( " + cost + b" );"):
+        wall = patch_sites(wall, site, site.replace(cost, b"current_cost"))
+
     # Kino's wall triggers can lack a display model. Keep the purchase and ammo paths.
     for trigger, action, count in ((b"weapon_spawns[i]", b"model hide();", 1),
                                    (b"self", b"model thread weapon_show( player );", 2)):
@@ -198,10 +330,13 @@ def kino_scripts(profile):
     client = patch_sites(client, effects, effects + br"""
     level thread clientscripts\ugx_mod_vision::main(clientNum);
     level thread clientscripts\ugx_mod_sounds::firesale_music(clientNum);""")
-    return {vote: init, loader: load, spawner: spawn, weapons: wall, freezegun: freeze, callbacks: client}
+    return {vote: init, loader: load, spawner: spawn, weapons: wall, scoring: score, rounds: wave,
+            laststand: revive, pickups: drops, utility: util, perks: vending, freezegun: freeze, callbacks: client,
+            **kino_map_scripts(profile)}
 
 
-def install(kino, release, mods, game=None, identity=None):
+def install(kino, release, mods, game=None, identity=None, *, version=VERSION, copy_release=False,
+            link_map=link):
     kino, release, mods = (p.resolve(strict=True) for p in (kino, release, mods))
     base = mods / "waw_gauntlet"
     # A player may already have this exact build installed. Add only the
@@ -213,23 +348,24 @@ def install(kino, release, mods, game=None, identity=None):
     verify(kino, KINO_HASHES)
     if identity is None:
         identity = read_identity(release)
-    verify_release(release, identity)
+    verify_release(release, identity, version=version)
+    deploy = shutil.copyfile if copy_release else link
     with TemporaryDirectory(dir=target.parent) as tmp:
         staged = Path(tmp) / target.name
         staged.mkdir()
         profile = staged
         if not existing:
             for name in RELEASE_FILES:
-                link(release / name, staged / name)
+                deploy(release / name, staged / name)
             profile = staged / "kino"
             profile.mkdir()
         # The frontend reads mod.ff before loading the map. For LAN, mount
         # our menus first and load UGX's fastfile only on entry to Kino.
         for name in KINO_HASHES:
             dest = "localized_kinodertoten.ff" if game and name == "mod.ff" else name
-            link(kino / name, profile / dest)
-        link(release / "mod.ff", profile / ("mod.ff" if game else "localized_kinodertoten.ff"))
-        link(release / "waw_gauntlet.iwd", profile / "waw_gauntlet.iwd")
+            link_map(kino / name, profile / dest)
+        deploy(release / "mod.ff", profile / ("mod.ff" if game else "localized_kinodertoten.ff"))
+        deploy(release / "waw_gauntlet.iwd", profile / "waw_gauntlet.iwd")
         if game:
             with ZipFile(profile / LAN_FONT, "x") as archive:
                 archive.writestr(ZipInfo(FONT), stock_font(game))
@@ -303,7 +439,7 @@ def setup(mods, kit, game):
                                 f"Place kinodertoten.ff directly inside {kino}, then run Setup Kino.cmd again.")
     release = base if base.exists() else kit / "waw_gauntlet"
     if not release.is_dir():
-        raise FileNotFoundError(f"Use the kit with the 0.28.0 release or install it at {base}.")
+        raise FileNotFoundError(f"Use the kit with the {VERSION} release or install it at {base}.")
     if (base / "kino").exists():
         verify_lan(base, game, kit)
         return base
@@ -311,15 +447,23 @@ def setup(mods, kit, game):
     return install(kino, release, mods, game, identity)
 
 
-def verify_lan(base, game, kit=None):
+def verify_lan(base, game, kit=None, *, expected=None):
     profile = base / "kino"
     if not (profile / LAN_FONT).is_file():
         raise ValueError(f"Older solo layout at {profile}. Close WaW, move that folder outside mods "
                          "and repeat setup with this kit.")
     identity = json.loads((profile / IDENTITY).read_bytes())
-    if kit and (kit / IDENTITY).is_file() and identity != json.loads((kit / IDENTITY).read_bytes()):
-        raise ValueError("Installed release differs from the Windows kit")
-    verify_release(base, identity)
+    version = VERSION
+    if expected is not None:
+        version = supported_version(expected)
+    elif kit and (kit / IDENTITY).is_file():
+        expected = read_identity(kit / "waw_gauntlet")
+        if os.name != "nt":
+            # Standalone updates keep the local launcher.
+            version = supported_version(expected)
+    if expected is not None and identity != expected:
+        raise ValueError("Installed release differs from the selected release")
+    verify_release(base, identity, version=version)
     verify(profile, {**KINO_HASHES, **identity["sha256"], "localized_kinodertoten.ff": KINO_HASHES["mod.ff"]})
     with ZipFile(profile / LAN_FONT) as archive:
         expected = {FONT: stock_font(game), **kino_scripts(profile)}

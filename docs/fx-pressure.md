@@ -39,9 +39,17 @@ shows how many recorded puddles supplied both counts. Older logs and
 incomplete lines stay out of those totals. These are script requests.
 Check the game footage and both console logs for what actually appeared.
 
-In the current preview, puddles within 48 units of a floor flash share
+Each player can keep eight active puddles and the squad can keep sixteen.
+A new puddle replaces that player's oldest at the personal cap or the
+oldest remaining puddle at the squad cap. It removes the old glow too.
+
+Puddles within 48 units of a floor flash share
 that flash for 600 ms across players. Skipping a flash leaves the original
 position and timer alone. The timer survives recycling of the first puddle.
+Even when four players sweep separate areas, the squad can request at
+most four floor flashes in any 600 ms. Direct splashes and gas hits
+share a separate limit of four contact bursts in any 450 ms. Staggering
+the bursts across the old timer boundary used to allow seven in 50 ms.
 
 Each player has one puddle timer. The first fire event or held-trigger
 check can place a puddle immediately. Both then wait at least 450 ms
@@ -61,6 +69,39 @@ both a shockwave and spray. Where spray doubles as the shatter, it plays
 once. Direct freeze tags and the arcs between targets have no such limit.
 Freeze and shatter events count gameplay outcomes even if a burst was
 skipped.
+
+## Green stream and orange world fire (#288)
+
+Run `acid_stream_hue_factory` separately from the budget check. It compares
+each view against a fresh baseline, first after raising the weapon and
+then after seven seconds idle between headings. Each hold must add visible
+green. The orange check also samples after release, when lingering fire
+can cover the green stream.
+
+WaW registers world fire separately from the Acid flametable. A gas chunk
+hitting a near-vertical surface (absolute normal Z below 0.3) can play
+`misc/fx_fire_fthrow_vert_short` every 500 ms. Other hits go to the Fire
+Manager's burning cells. The two green tables and the scripted effects
+control neither path. Changing global fire settings can affect Classic or
+crash the game. See [the weapon decision](contexts/base-zombies/docs/adr/0012-mystery-box-weapon-union.md).
+
+On 2026-12-20, isolated Der Riese runs showed green on all four holds.
+Orange reached 11.22% on the first spray and peaked at 17.85% of the
+sampled region 1.8 seconds after releasing a later spray. The limit is 2%.
+The rebuilt test profile also showed green on all four holds and peaked
+at 16.34% orange 1.8 seconds after release.
+
+A disposable override returned an empty effect set from
+`bz_elem_new_resolve_acid_fx` with no zombie contacts. All four headings
+still showed orange at 30 degrees down. One heading also fell below the
+green threshold with the scripted glow disabled. At 60 degrees down the
+control still reached 13.69% orange. Keep #288 open. The evidence rules
+out a delayed scripted swap as the cause of these flares.
+
+The final round-12 solo budget check logged 209 puddles at the eight-puddle
+cap, 209 glows, 106 floor flashes and zero FX limit warnings. The glow was
+visible at 3.30 and 4.35 seconds after release. This does not establish
+how much space remains in a four-player match.
 
 ## Checking the solo baseline
 

@@ -17,6 +17,29 @@ PERKS = r"maps\_bz_perks"
 BRIDGE = r"maps\_bz_gauntlet_bridge"
 
 
+class KinoLogChecks(unittest.TestCase):
+    def test_rejects_partial_rewards_duplicate_payment_and_ugx_errors(self):
+        from tests.scenarios._kino import check_blackout_bounty
+
+        log = """BZ_EVENT|BZ_INIT|map=kinodertoten;perks=1;classes=1;elements=1;pap=1;companions=1
+BZ_EVENT|BUILD_PARITY_ACK|match=1
+GAUNTLET_EVENT|STAGE_INIT|map=kinodertoten;stage=2;start_round=6
+GAUNTLET_EVENT|DIRECTIVE|ids=blackout;pool=headhunter,blitz,bargain_bin,marked,blackout;map=kinodertoten
+GAUNTLET_EVENT|DIRECTIVE_EFFECT|id=blackout;event=apply
+BZ_EVENT|ROUND_START|round=6
+GAUNTLET_EVENT|BOUNTY_PAID|slot=0;amount=1500
+GAUNTLET_EVENT|BOUNTY_COMPLETE|id=untouchable;players=1;amount=1500;ammo=1
+BZ_EVENT|ROUND_START|round=7
+GAUNTLET_EVENT|DIRECTIVE_EFFECT|id=blackout;event=full_ammo;ordinal=2;cap=5
+"""
+        check_blackout_bounty(log)
+        for bad in (log.replace("ammo=1", "ammo=0"), log.replace("cap=5", "cap=4"),
+                    log.replace("round=7", "round=8"), log + "GAUNTLET_EVENT|BOUNTY_PAID|slot=0;amount=1500",
+                    log + "script runtime error: maps/_zombiemode_perks.gsc"):
+            with self.assertRaises(ValueError):
+                check_blackout_bounty(bad)
+
+
 class KinoGameplay(unittest.TestCase):
     def setUp(self):
         self.dvars = FakeDvarStore()
@@ -75,6 +98,41 @@ class KinoGameplay(unittest.TestCase):
             self.assertGreater(min(math.dist(xy, s.origin.to_list()[:2]) for s in stations), 128)
         picked = self.call(ROGUE, "roguelite_pick_spots", spots, 3).to_list()
         self.assertEqual(len({s.zone for s in picked}), 3)
+
+    def test_kino_machine_power_follows_switch_not_open_zone_or_trap(self):
+        flags = GscArray()
+        self.gsc.level.set_field("flag", flags)
+        for flag in ("enter_zone4", "enter_zone8", "teleporter_pad_link_1", "electric_switch_used"):
+            flags.set_item(flag, True)
+        self.assertFalse(self.call(ROGUE, "roguelite_machines_powered"))
+        flags.set_item("electricity_on", True)
+        self.assertTrue(self.call(ROGUE, "roguelite_machines_powered"))
+
+    def test_kino_forced_pickup_keeps_ugx_counter_and_queue(self):
+        from tests.waw_sim import BuiltinRegistry
+
+        def sound(runtime, receiver, method, args, line):
+            return (True, UNDEFINED) if method == "playloopsound" else (False, None)
+
+        self.gsc.registries = (BuiltinRegistry(methods=sound), *self.gsc.registries)
+        adapter = r"maps\createfx\kinodertoten_fx"
+        spec = GscStruct()
+        spec.set_field("model_name", "zombie_ammocan")
+        spec.set_field("hint", "ammo")
+        registry = GscArray()
+        registry.set_item("full_ammo", spec)
+        self.gsc.level.set_field("zombie_powerups", registry)
+        self.gsc.level.set_field("powerup_drop_count", 5)
+        self.gsc.level.set_field("zombie_powerup_index", 3)
+        origin = GscArray([110, 320, 4096])
+        self.assertIs(self.call(adapter, "kino_reward_drop", origin, "absent"), UNDEFINED)
+        drop = self.call(adapter, "kino_reward_drop", origin, "full_ammo")
+        self.assertEqual(drop.powerup_name, "full_ammo")
+        self.assertEqual(drop.origin.to_list(), [110, 320, 4136])
+        self.assertEqual(self.gsc.level.powerup_drop_count, 5)
+        self.assertEqual(self.gsc.level.zombie_powerup_index, 3)
+        self.assertEqual([name.split("::")[-1] for owner, name, _ in self.gsc._threads if owner is drop],
+                         ["powerup_timeout", "powerup_wobble", "powerup_grab"])
 
     def test_kino_supplies_missing_map_entities_and_preserves_active_chest(self):
         pad, closed, open_box = GscStruct(), GscStruct(), GscStruct()

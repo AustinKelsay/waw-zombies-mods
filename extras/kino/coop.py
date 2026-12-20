@@ -261,6 +261,7 @@ class Host:
         self.lock = threading.Lock()
         self.pending = None
         self.guests = {}
+        self.last_seen = {}
         self.server = None
         self.reset_log()
 
@@ -276,10 +277,12 @@ class Host:
     def revoke(self, guest_id):
         with self.lock:
             self.guests.pop(guest_id, None)
+            self.last_seen.pop(guest_id, None)
 
     def revoke_all(self):
         with self.lock:
             self.guests.clear()
+            self.last_seen.clear()
             self.pending = None
 
     def enroll(self, packet):
@@ -295,6 +298,7 @@ class Host:
             key = mac(invite.secret, b"guest", request + guest_id + nonce)
             reply = WELCOME.pack(guest_id, nonce, mask_password(key, self.password.encode()))
             self.guests[guest_id] = key, {}
+            self.last_seen[guest_id] = time.monotonic()
             self.pending = None
             return signed(key, b"welcome", reply, request)
 
@@ -311,6 +315,7 @@ class Host:
             if len(seen) >= 1024:
                 raise ValueError
             seen[nonce] = stamp + SKEW
+            self.last_seen[guest_id] = time.monotonic()
             data = json.dumps(asdict(self.state)).encode("ascii")
             return signed(key, b"state", data, request)
 
@@ -491,11 +496,15 @@ class Guest:
         self.state = state
         return state
 
-    def wait_ready(self, timeout=180):
+    def wait_ready(self, timeout=180, *, stop=None):
         end = time.monotonic() + timeout
         while time.monotonic() < end:
             state = self.poll()
             if state and state.ready:
                 return state
-            time.sleep(min(self.delay, max(0, end - time.monotonic())))
+            delay = min(self.delay, max(0, end - time.monotonic()))
+            if stop is None:
+                time.sleep(delay)
+            elif stop.wait(delay):
+                raise InterruptedError("Stopped waiting for the host")
         raise TimeoutError("No verified lobby after 3 minutes. Check the host, firewall and both clocks.")

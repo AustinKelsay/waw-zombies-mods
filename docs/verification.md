@@ -4,6 +4,14 @@ This runbook documents how operators and agents run the automated verification q
 
 ---
 
+## v0.29.0 release checks · 20 December 2026
+
+- **Spike 1** — The [solo Kino runs](#kino-directives-and-bounties) exercised Directives, Bounties, payouts, power and traps. Some used forced rolls or accelerated rounds. Offline tests cover guest melee recovery and Acid effect limits. Engine world fire can still flare orange.
+- **Spike 2** — Loopback tests cover private invites, restarts and launcher controls. A local release server exercises SHA-256 checks, Windows kit contents, interrupted installs and rollback. No public release was installed.
+- **Spike 3** — Temporary synthetic Steam prefixes cover legacy detection, repeat installs, backup verification, failed swaps, game and lock conflicts, and protected paths. HTTP tests mock the Steam launch request. Chromium showed the Co-op tab on one screen at 1280×800 and 460×820. Both PDFs were rendered and inspected (45 guide pages and 13 art pages).
+
+The seven targeted modules passed 117 tests. `python3 scripts/verify_e2e.py --offline-only` ran 3,664 tests with zero failures and one skip (PowerShell 7 unavailable). No real Steam prefix or live game was used for Spike 3. Still pending are native Windows setup and updates, Steam protocol launch and an online Kino match, plus two licensed PCs for LAN discovery, password enforcement and guest inventory across map changes. File readiness alone cannot confirm a playable lobby.
+
 ## Quick Commands
 
 ### Native Wayland solo playtest on plebdev-ultra
@@ -450,6 +458,44 @@ The December 11, 2026 Blackout checks used the isolated playtest profile.
 | Verrückt | Zombie Gauntlet | Pass. The doorway and barricade remain distinct from the far wall. |
 | Der Riese | Roguelite | Pass. The raised platform edge and the two lit arches remain visible. |
 | Shi No Numa | Zombie Gauntlet | Pass at 1280×720. The hut beams, floor openings and barrel stay visible. Earlier 800×600 runs never cleared the intro, so those frames were discarded. |
+
+### Kino Directives and Bounties
+
+Use a disposable, marked Kino profile with the verified map files. The full
+test profile plus UGX exceeded WaW’s script string limit. On 2026-12-20 we
+used the release profile with a small local test override for selected rolls,
+a four-second Prep and accelerated rounds. A separate release run without
+that override rolled Marked and Sharpshooter in Stage 2 of Roguelite.
+The final release build rolled Bargain Bin and Sharpshooter unforced.
+
+For a solo Stage 2 starting on round 6, force Blackout and Untouchable in
+the local test seam. Clear round 6 without taking damage and capture the
+start of round 7. Run `python3 tests/scenarios/_kino.py --blackout-bounty <log>`.
+Expect one 1,500-point payout, the Bounty ammo and one Blackout Max Ammo
+on round 7 with the cap still five. Check the view from (0, 240, 4100)
+facing the lobby windows at yaw 270. Blackout darkened the far wall while
+the sofas and open aisle stayed visible. From the same spot Blitz changed
+the round 6 spawn delay from 1.54756 to 1.16067 seconds.
+
+The Headhunter run recorded 0.7× arm damage. A Sharpshooter check called
+UGX scoring with damage, aimed damage and a body kill for zero progress,
+then 39 headshot kill events for 39/40. A real M9 headshot finished the
+Bounty and paid once. Under Blitz, a real melee press completed Close
+Quarters at 15/15 after 14 melee kill events through the same score path.
+
+Separate real Use inputs under Bargain Bin powered
+the theatre, bought a 475-point box roll and activated a 1,000-point trap.
+Linking the pad and mainframe took the player to the projection room.
+Pack-a-Punch deducted 5,000, the upgraded M9 returned to the lobby and
+a wall-buy delivered the MP5 for 1,200.
+
+For Marked and Elite Hunter, use Stage 2 starting at round 18. Accelerate
+the spawn interval and clear spawned zombies with player-attributed
+damage. Leave each spawn alive for at least 1.7 seconds. On the rebuilt
+release the native wave had 53 zombies. The Charger, Volatile and Brute
+were promoted at 14, 27 and 40 with `forced=0`. Each paid 400 points.
+The third hit the normal drop cap of three and Elite Hunter still paid
+1,500 plus ammo once. These are solo checks.
 
 ### Map World State (`#128`, Gauntlet ADR-0002)
 
