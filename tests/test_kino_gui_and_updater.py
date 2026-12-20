@@ -2,12 +2,13 @@
 import base64
 from contextlib import contextmanager
 import hashlib
-from http.client import HTTPConnection
+from http.client import HTTPConnection, HTTPMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO, StringIO
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
 import stat
 import subprocess
@@ -15,7 +16,7 @@ import tempfile
 import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from zipfile import ZipFile, ZipInfo
 
 from extras.kino import build, coop, gui, play, updater
@@ -45,6 +46,7 @@ def packed(files):
 class Updates(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(Path, "home", return_value=self.root))
         responses = self.responses = {}
 
         class MockRelease(BaseHTTPRequestHandler):
@@ -77,8 +79,52 @@ class Updates(unittest.TestCase):
             dict(name=name, browser_download_url=self.url + "zip", size=len(data)),
             dict(name="SHA256SUMS.txt", browser_download_url=self.url + "sums")])).encode()
 
+    def configure(self):
+        fixture = self.fixture = fixtures.KinoAddon()
+        self.addCleanup(fixture.doCleanups)
+        fixture.setUp()
+        self.appdata = self.root / gui.PRIVATE_HOME
+        mods = self.appdata / "mods"
+        mods.mkdir(parents=True)
+        self.base = build.install(fixture.kino, fixture.release, mods, fixture.root)
+        (self.root / ".kino-private").touch()
+        with ZipFile(fixture.release / "waw_gauntlet.iwd") as original:
+            iwd = packed([(n, original.read(n).replace(b"0.29.0", b"1.2.3")) for n in original.namelist()])
+        self.files[1] = ("waw_gauntlet/waw_gauntlet.iwd", iwd)
+        self.publish(self.files)
+
     def install(self):
-        updater.install(updater.check(self.url, windows=False), self.root)
+        updater.install(updater.check(self.url, windows=False), self.root,
+                        appdata=self.appdata, game=self.fixture.root)
+
+    def test_https_metadata_requires_github_assets(self):
+        for url in (self.url + "zip", "https://evil.example/zip"):
+            for index in (0, 1):
+                info = json.loads(self.responses["/"].replace(self.url.encode(), b"https://github.com/"))
+                info["assets"][index]["browser_download_url"] = url
+                with self.subTest(url=url, index=index), patch.object(updater, "download", return_value=json.dumps(info)):
+                    with self.assertRaises(ValueError):
+                        updater.check(windows=False)
+        for url in (self.url, "https://evil.example/latest"):
+            with self.assertRaises(ValueError):
+                updater.endpoint(url)
+
+    def test_https_redirect_hosts(self):
+        for host in ("evil.example", "objects.githubusercontent.com", "release-assets.githubusercontent.com"):
+            redirect = Mock(status=302, headers=HTTPMessage())
+            redirect.headers["Location"] = f"https://{host}/asset"
+            asset = Mock(status=200, headers=HTTPMessage())
+            asset.headers["Content-Length"] = "2"
+            asset.read.return_value = b"ok"
+            with self.subTest(host=host), patch.object(updater, "HTTPSConnection") as connect:
+                connect.return_value.getresponse.side_effect = [redirect, asset]
+                if host == "evil.example":
+                    with self.assertRaises(ValueError):
+                        updater.download("https://github.com/file", 10)
+                    self.assertEqual(connect.call_count, 1)
+                else:
+                    self.assertEqual(updater.download("https://github.com/file", 10), b"ok")
+                    self.assertEqual(connect.call_args.args[0], host)
 
     def test_versions_redirects_limits(self):
         self.assertGreater(updater.version("0.10.0"), updater.version("0.9.99"))
@@ -88,15 +134,16 @@ class Updates(unittest.TestCase):
         self.responses["/short"] = b"abc"
         for url in ("http://example.org/", "file:///tmp", self.url + "redirect", self.url + "short", self.url):
             with self.assertRaises(ValueError):
-                updater.download(url, 10)
+                updater.download(url, 10, allow_loopback_http=True)
         self.assertTrue(updater.check(self.url, windows=False).available)
         self.publish(self.files, "WaW-Zombies-1.2.3-Kino-Windows-Kit.zip")
         self.assertTrue(updater.check(self.url, windows=True).available)
 
     def test_install_preserves_player_data(self):
+        self.configure()
         paths = ["sessions/last.log", "players/profiles/active.txt", "kinodertoten_updated/mod.ff", "test/pfx/keep"]
         for name in paths:
-            (self.root / name).parent.mkdir(parents=True)
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
             (self.root / name).write_bytes(b"keep")
         self.install()
         self.assertEqual((self.root / "waw_gauntlet/mod.ff").read_bytes(), b"new")
@@ -104,6 +151,7 @@ class Updates(unittest.TestCase):
             self.assertEqual((self.root / name).read_bytes(), b"keep")
 
     def test_hash_and_unsafe_members(self):
+        self.configure()
         self.responses["/sums"] = b"0" * 64 + b"  waw_gauntlet.zip\n"
         with patch.object(updater, "ZipFile", side_effect=AssertionError), self.assertRaisesRegex(updater.UpdateError, "SHA"):
             self.install()
@@ -116,6 +164,7 @@ class Updates(unittest.TestCase):
         self.assertFalse((self.root / "waw_gauntlet").exists())
 
     def test_busy_links_and_rollback(self):
+        self.configure()
         with patch.object(updater, "game_running", return_value=True), self.assertRaises(RuntimeError):
             self.install()
         with updater.lock(self.root), self.assertRaises((RuntimeError, OSError)):
@@ -139,16 +188,46 @@ class Updates(unittest.TestCase):
         self.assertEqual((target / "mod.ff").read_bytes(), b"old")
         self.assertTrue(list(self.root.glob("rollback-*")))
 
-    def test_windows_kit_and_runtime(self):
+    def windows_release(self, builder='VERSION = "1.2.3"'):
         runtime = self.root / "runtime/python.exe"
         runtime.parent.mkdir()
         runtime.write_bytes(b"embedded")
         hashes = {Path(n).name: hashlib.sha256(d).hexdigest() for n, d in self.files}
         identity = dict(version="1.2.3", build="1.2.3-abcdef1", sha256=hashes)
         source = [*self.files, (build.IDENTITY, json.dumps(identity)), ("runtime/python.exe", b"embedded")]
-        source += [(n, 'VERSION = "1.2.3"' if n == "build.py" else "updated") for n in updater.KIT_FILES]
+        source += [(n, builder if n == "build.py" else "updated") for n in updater.KIT_FILES]
         self.publish(source, "WaW-Zombies-1.2.3-Kino-Windows-Kit.zip")
-        release = updater.check(self.url, windows=True)
+        return updater.check(self.url, windows=True)
+
+    def incoming_builder(self):
+        self.configure()
+        shutil.copytree(self.fixture.kino, self.base.parent / "kinodertoten_updated")
+        source = Path(build.__file__).read_text().replace(f'VERSION = "{build.VERSION}"', 'VERSION = "1.2.3"')
+        source = source.replace("self.frozen = false;", "self.frozen = false; /* incoming */")
+        source += f"\nKINO_HASHES = {build.KINO_HASHES!r}\n"
+        return source
+
+    def test_windows_verification_failure_prevents_swap(self):
+        source = self.incoming_builder() + """
+def verify_lan(base, game, kit):
+    raise ValueError("Rejected by incoming kit")
+"""
+        with self.assertRaisesRegex(ValueError, "Rejected by incoming kit"):
+            updater.install(self.windows_release(source), self.root, appdata=self.appdata, game=self.fixture.root)
+        self.assertFalse((self.root / "build.py").exists())
+        build.verify_lan(self.base, self.fixture.root, self.root)
+
+    def test_windows_upgrade_uses_incoming_overrides(self):
+        release = self.windows_release(self.incoming_builder())
+        updater.install(release, self.root, appdata=self.appdata, game=self.fixture.root)
+        incoming = runpy.run_path(str(self.root / "build.py"))
+        incoming["verify_lan"](self.base, self.fixture.root, self.root)
+        with ZipFile(self.base / "kino" / build.LAN_FONT) as overlay:
+            self.assertIn(b"/* incoming */", overlay.read("maps/_zombiemode_spawner.gsc"))
+
+    def test_windows_kit_and_runtime(self):
+        release = self.windows_release()
+        runtime = self.root / "runtime/python.exe"
         linked = self.root / "gui.py"
         linked.hardlink_to(runtime)
         with self.assertRaises(ValueError):
@@ -162,13 +241,32 @@ class Updates(unittest.TestCase):
         with self.assertRaises(ValueError):
             updater.install(release, self.root)
 
-    def test_gui_installs_only_the_checked_release(self):
+    def test_linux_requires_playable_install_before_download(self):
         (self.root / ".kino-private").touch()
-        app = gui.Launcher(self.root, url=self.url)
+        release = updater.check(self.url, windows=False)
+        before = set(self.root.iterdir())
+        for appdata in (None, self.root / gui.PRIVATE_HOME):
+            with patch.object(updater, "verified_asset") as download, self.assertRaises(updater.UpdateError):
+                updater.install(release, self.root, appdata=appdata)
+            download.assert_not_called()
+            self.assertEqual(set(self.root.iterdir()), before)
+            self.assertEqual(gui.Launcher(self.root).version, build.VERSION)
+        self.configure()
+        (self.base / "kino" / build.LAN_FONT).unlink()
+        before = set(self.root.iterdir())
+        with patch.object(updater, "verified_asset") as download, self.assertRaises(updater.UpdateError):
+            updater.install(release, self.root, appdata=self.appdata, game=self.fixture.root)
+        download.assert_not_called()
+        self.assertEqual(set(self.root.iterdir()), before)
+
+    def test_gui_installs_only_the_checked_release(self):
+        self.configure()
+        app = gui.Launcher(self.root, self.fixture.root, self.url)
         with self.assertRaises(ValueError):
             app.action("/api/update/install", {})
-        self.assertTrue(app.updates()["available"])
-        app.action("/api/update/install", {"url": "file:///ignored"})
+        info = app.updates()
+        self.assertTrue(info["available"])
+        app.action("/api/update/install", {"id": info["id"]})
         for _ in range(200):
             if not app.status()["job"]:
                 break
@@ -177,27 +275,43 @@ class Updates(unittest.TestCase):
         self.assertEqual(app.status()["version"], "1.2.3")
 
     def test_upgrade_real_linked_layout(self):
-        fixture = fixtures.KinoAddon()
-        self.addCleanup(fixture.doCleanups)
-        fixture.setUp()
-        appdata = self.root / "profile"
-        mods = appdata / "mods"
-        mods.mkdir(parents=True)
-        base = build.install(fixture.kino, fixture.release, mods, fixture.root)
+        self.configure()
+        fixture, base = self.fixture, self.base
         old = (fixture.release / "mod.ff").read_bytes()
-        with ZipFile(fixture.release / "waw_gauntlet.iwd") as original:
-            iwd = packed([(n, original.read(n).replace(b"0.29.0", b"1.2.3")) for n in original.namelist()])
-        self.publish([self.files[0], ("waw_gauntlet/waw_gauntlet.iwd", iwd)])
-        updater.install(updater.check(self.url, windows=False), self.root, appdata=appdata, game=fixture.root)
+        self.install()
         build.verify_lan(base, fixture.root, self.root)
         self.assertEqual((fixture.release / "mod.ff").read_bytes(), old)
         self.assertEqual((base / "kino/mod.ff").read_bytes(), b"new")
         build.verify(fixture.kino, build.KINO_HASHES)
 
+    def test_private_upgrade_changes_steam_target(self):
+        self.configure()
+        game = self.fixture.root
+        (game / "CoDWaW.exe").write_bytes('versionNumber="1.7.0.0"'.encode("utf-16le"))
+        mods = self.root / "steam/mods"
+        sync = gui.steam_sync
+        self.enterContext(patch.object(sync, "default_mods", return_value=mods))
+        self.enterContext(patch.object(sync, "find_game", return_value=game))
+        self.enterContext(patch.object(coop, "detect_host_endpoints", return_value={}))
+        sync.sync_steam(release=self.fixture.release, kino=self.fixture.kino)
+        self.assertTrue(gui.Launcher(self.root, game).preflight()["steam"]["ready"])
+        self.install()
+        app = gui.Launcher(self.root, game)
+        status = app.preflight()["steam"]
+        self.assertEqual(status["version"], build.VERSION)
+        self.assertFalse(status["ready"])
+        self.assertIn("--apply", status["action"])
+        sync.sync_steam(release=self.root / play.MOD)
+        status = app.preflight()["steam"]
+        self.assertTrue(status["ready"])
+        self.assertEqual(status["version"], "1.2.3")
+        build.verify_lan(mods / play.MOD, game, self.root)
+
 
 class LauncherHTTP(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(Path, "home", return_value=self.root))
         self.enterContext(patch.object(gui.steam_sync, "default_mods", return_value=self.root / "steam/mods"))
         self.enterContext(patch.object(gui.steam_sync, "find_game", return_value=self.root / "steam/game"))
         self.app = gui.Launcher(self.root)
@@ -221,6 +335,21 @@ class LauncherHTTP(unittest.TestCase):
             return data if path == "/" else json.loads(data)
         finally:
             connection.close()
+
+    def test_update_confirmation_matches_latest_check(self):
+        release = Mock(available=True, version="1.2.3", notes="Notes")
+        with patch.object(updater, "check", return_value=release):
+            first = self.request("/api/update/check")["id"]
+            second = self.request("/api/update/check")["id"]
+        self.assertNotEqual(first, second)
+        path = "/api/update/install"
+        self.request(path, {}, 400)
+        self.request(path, {"id": first}, 400)
+        started = threading.Event()
+        with patch.object(self.app, "work", side_effect=lambda *args: started.set()) as work:
+            self.request(path, {"id": second})
+            self.assertTrue(started.wait(2))
+            self.assertIs(work.call_args.args[-1], release)
 
     def test_http_boundaries(self):
         self.assertEqual(self.server.server_address[0], "127.0.0.1")

@@ -56,7 +56,7 @@ class Launcher:
                         if self.windows else self.root / PRIVATE_HOME)
         self.guard = threading.RLock()
         self.stop = threading.Event()
-        self.job = self.peer = self.release = None
+        self.job = self.peer = self.selection = None
         self.message = "Standing by"
         self.restart = False
         self.version = build.VERSION
@@ -112,7 +112,8 @@ class Launcher:
         network = next(iter(coop.detect_host_endpoints().values()), "Offline")
         add("Private LAN" if network == "private LAN" else network, network in ("Tailscale", "private LAN"),
             "Connect to Tailscale or home Wi-Fi for co-op.")
-        steam = steam_sync.inspect_steam(game=game if self.windows else None)
+        release = self.root / play.MOD if (self.root / build.IDENTITY).is_file() else None
+        steam = steam_sync.inspect_steam(game=game if self.windows else None, release=release)
         return dict(checks=checks, windows=self.windows, maps=play.MAP_NAMES, version=self.version, steam=steam)
 
     def progress(self, message):
@@ -150,11 +151,12 @@ class Launcher:
             release = updater.check(self.url, windows=self.windows, current=self.version)
         except Exception:
             with self.guard:
-                self.release = None
+                self.selection = None
             return dict(available=False, message="Couldn’t verify the release. Check your connection and retry.")
+        selection_id = secrets.token_urlsafe(16)
         with self.guard:
-            self.release = release
-        return dict(version=release.version, notes=release.notes, available=release.available,
+            self.selection = (selection_id, release)
+        return dict(id=selection_id, version=release.version, notes=release.notes, available=release.available,
                     message="Update available" if release.available else "Up to date")
 
     def invite(self, action):
@@ -222,8 +224,10 @@ class Launcher:
                 argv.append("--coop-join")
             elif job == "setup" and self.windows:
                 argv.append("--setup")
-            elif job == "update/install" and self.release and self.release.available:
-                release = self.release
+            elif job == "update/install" and self.selection:
+                selection_id, release = self.selection
+                if body.get("id") != selection_id or not release.available:
+                    raise ValueError
             else:
                 raise ValueError
             self.stop.clear()

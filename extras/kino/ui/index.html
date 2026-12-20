@@ -355,7 +355,6 @@ for (const button of document.querySelectorAll('[data-option]')) {
 $('openSteam').onclick = () => act('steam/open');
 $('stop').onclick = () => act('stop');
 $('configure').onclick = () => act('setup');
-$('install').onclick = () => act('update/install');
 $('invite').oninput = async () => {
  const invite = $('invite').value.trim();
  confirmed = '';
@@ -394,6 +393,13 @@ $('check').onclick = async () => {
   const info = await api('update/check');
   $('latest').textContent = info.message + (info.version?' · v'+info.version:'');
   $('notes').textContent = info.notes || '';
+  $('install').onclick = async () => {
+   try { await api('update/install',{id:info.id}); await poll(); }
+   catch {
+    $('install').hidden = true;
+    $('latest').textContent = 'Check for updates again before installing.';
+   }
+  };
   $('install').hidden = !info.available;
  } catch { $('latest').textContent = 'Couldn’t check for updates.'; }
  finally { $('check').disabled = false; }

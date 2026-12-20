@@ -86,6 +86,23 @@ class SteamSync(unittest.TestCase):
         build.verify_lan(backup, self.game)
         self.assertTrue(self.inspect()["ready"])
 
+    def test_cli_uses_selected_manifest_version(self):
+        release = self.args["release"]
+        fixtures.write_release(release, version="1.2.3")
+        args = ["--steam-mods", str(self.mods), "--game", str(self.game), "--release", str(release)]
+        with redirect_stdout(StringIO()) as out:
+            sync.main(["--apply", *args, "--kino", str(self.args["kino"])])
+        self.assertIn("Installed v1.2.3", out.getvalue())
+        with redirect_stdout(StringIO()) as out:
+            sync.main(["--check", *args])
+        self.assertTrue(json.loads(out.getvalue())["ready"])
+
+    def test_staged_map_can_fall_back_to_copies(self):
+        with patch.object(os, "link", side_effect=OSError("unsupported")):
+            self.apply()
+        self.assertTrue(self.inspect()["ready"])
+        self.assertFalse((self.base / "kino/kinodertoten.ff").is_symlink())
+
     def test_wrong_version_and_game_start_during_sync(self):
         identity = build.read_identity(self.args["release"])
         identity["version"] = "0.23.0"
@@ -96,9 +113,16 @@ class SteamSync(unittest.TestCase):
         self.assertFalse(self.mods.parent.exists())
         path.unlink()
         self.legacy()
-        with patch.object(updater, "game_running", side_effect=[False, True]), self.assertRaises(RuntimeError):
+        checks = iter((False, True))
+
+        def running():
+            self.assertFalse(self.map.exists())
+            self.assertEqual((self.base / "extra/config").read_bytes(), b"custom")
+            return next(checks)
+
+        with patch.object(updater, "game_running", side_effect=running), self.assertRaisesRegex(RuntimeError, "Close WaW"):
             self.apply()
-        self.assertFalse(self.map.exists())
+        self.assertEqual(set(self.mods.iterdir()), {self.base})
         self.assertEqual(self.inspect()["version"], "0.23.0")
 
     def test_map_dependency_cannot_disappear_in_swap(self):

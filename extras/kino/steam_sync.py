@@ -77,7 +77,13 @@ def verify_map(folder):
     build.verify(folder, build.KINO_HASHES)
 
 
-def inspect_steam(steam_mods=None, game=None):
+def selected_release(release):
+    if release is None and (build.HERE / build.IDENTITY).is_file():
+        return build.HERE / MOD
+    return release
+
+
+def inspect_steam(steam_mods=None, game=None, release=None):
     """Read only. Return no local paths or exception text to the launcher."""
     mods = steam_mods or default_mods()
     game = game or find_game()
@@ -86,7 +92,9 @@ def inspect_steam(steam_mods=None, game=None):
     try:
         check_game(game)
         game_ok = True
-        build.verify_lan(base, game)
+        release = selected_release(release)
+        expected = build.read_identity(release) if release else None
+        build.verify_lan(base, game, expected=expected)
         lan_ok = True
     except INVALID:
         pass
@@ -164,6 +172,14 @@ def verified_backup(base, root):
     return dest
 
 
+def link_map(source, dest):
+    # A symlink into the staging directory would break when the map moves.
+    try:
+        os.link(source, dest)
+    except OSError:
+        shutil.copyfile(source, dest)
+
+
 def sync_steam(steam_mods=None, game=None, release=None, kino=None, backup_root=None, *, report=lambda path: None):
     """Return the verified backup path, or None on a first install."""
     if updater.game_running():
@@ -179,10 +195,11 @@ def sync_steam(steam_mods=None, game=None, release=None, kino=None, backup_root=
             or game.resolve().is_relative_to(base)
             or any(p.is_relative_to(game.resolve()) for p in (mods, backups))):
         raise ValueError("Keep backups outside mods and both destinations outside the game.")
-    if release is None:
-        release = build.HERE / MOD if (build.HERE / build.IDENTITY).is_file() else build.RELEASE
+    release = selected_release(release) or build.RELEASE
     kino = kino or target
-    build.verify_release(release, build.read_identity(release))
+    identity = build.read_identity(release)
+    version = build.supported_version(identity)
+    build.verify_release(release, identity, version=version)
     build.verify(kino, build.KINO_HASHES)
     mods.parent.mkdir(parents=True, exist_ok=True)
     with steam_lock(mods.parent):
@@ -192,39 +209,41 @@ def sync_steam(steam_mods=None, game=None, release=None, kino=None, backup_root=
         check_path(backups)
         with TemporaryDirectory(dir=mods) as tmp:
             work = Path(tmp)
-            added = moved = False
+            source = target
+            if target.exists():
+                verify_map(target)
+            else:
+                source = work / MAP
+                source.mkdir()
+                for name in build.KINO_HASHES:
+                    shutil.copyfile(kino / name, source / name)
+            staged = build.install(source, release, work, game, identity, version=version,
+                                   copy_release=True, link_map=link_map)
+            build.verify_lan(staged, game, expected=identity)
             backup = None
+            if base.exists():
+                backup = verified_backup(base, backups)
+                report(backup)
+            added = moved = False
+            if updater.game_running():
+                raise RuntimeError("Close WaW before syncing.")
             try:
-                if target.exists():
-                    verify_map(target)
-                else:
-                    # Build links must refer to the permanent map path.
-                    staged_map = work / MAP
-                    staged_map.mkdir()
-                    for name in build.KINO_HASHES:
-                        shutil.copyfile(kino / name, staged_map / name)
-                    build.verify(staged_map, build.KINO_HASHES)
-                    staged_map.rename(target)
+                if source != target:
+                    os.replace(source, target)
                     added = True
-                staged = build.install(target, release, work, game=game, copy_release=True)
-                build.verify_lan(staged, game)
-                if base.exists():
-                    backup = verified_backup(base, backups)
-                    report(backup)
-                if updater.game_running():
-                    raise RuntimeError("Close WaW before syncing.")
                 if backup:
                     os.replace(base, work / "previous")
                     moved = True
                 os.replace(staged, base)
             except BaseException:
-                if moved:
-                    try:
+                try:
+                    if moved:
                         (work / "previous").rename(base)
-                    except OSError as exc:
-                        raise RuntimeError(f"Restore the verified Steam backup from {backup}") from exc
-                if added:
-                    shutil.rmtree(target)
+                except OSError as exc:
+                    raise RuntimeError(f"Restore the verified Steam backup from {backup}") from exc
+                finally:
+                    if added:
+                        target.rename(source)
                 raise
             return backup
 
@@ -239,11 +258,12 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.check:
-            print(json.dumps(inspect_steam(args.steam_mods, args.game), indent=2))
+            print(json.dumps(inspect_steam(args.steam_mods, args.game, args.release), indent=2))
         else:
             sync_steam(args.steam_mods, args.game, args.release, args.kino, args.backup_root,
                        report=lambda path: print("Verified backup:", path, flush=True))
-            print(f"Installed v{build.VERSION} + Kino in {args.steam_mods or default_mods()}")
+            mods = args.steam_mods or default_mods()
+            print(f"Installed v{installed_version(mods / MOD)} + Kino in {mods}")
     except (*INVALID, subprocess.SubprocessError) as exc:
         parser.error(str(exc))
 

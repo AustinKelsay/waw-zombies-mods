@@ -31,15 +31,28 @@ IDENTITY = "release-hashes.json"
 VERSION = "0.29.0"
 
 
+def version_tuple(value):
+    if not isinstance(value, str) or not re.fullmatch(r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}", value):
+        raise ValueError("Expected X.Y.Z")
+    return tuple(map(int, value.split(".")))
+
+
+def supported_version(identity):
+    version = identity["version"]
+    if version_tuple(version) < version_tuple(VERSION):
+        raise ValueError("Unsupported standalone release")
+    return version
+
+
 def release_identity(manifest):
     """Reduce the audited build manifest to the identity shipped to players."""
     try:
         if (manifest["profile"] != "release" or manifest["mod"] != "waw_gauntlet"
                 or manifest["audits"]["status"] != "pass"):
             raise ValueError("Expected an audited waw_gauntlet release")
-        identity = {"version": VERSION, "build": manifest["version"],
+        identity = {"version": manifest["version"].split("-", 1)[0], "build": manifest["version"],
                     "sha256": {n: manifest["artifacts"][n]["sha256"] for n in RELEASE_FILES}}
-    except (KeyError, TypeError) as exc:
+    except (KeyError, TypeError, AttributeError) as exc:
         raise ValueError("Incomplete release manifest") from exc
     return identity
 
@@ -47,7 +60,10 @@ def release_identity(manifest):
 def read_identity(release):
     bundled = release.parent / IDENTITY
     if bundled.is_file():
-        return json.loads(bundled.read_bytes())
+        identity = json.loads(bundled.read_bytes())
+        if not isinstance(identity, dict):
+            raise ValueError("Invalid release identity")
+        return identity
     return release_identity(json.loads((release.parent / "manifest.json").read_bytes()))
 
 
@@ -319,7 +335,8 @@ def kino_scripts(profile):
             **kino_map_scripts(profile)}
 
 
-def install(kino, release, mods, game=None, identity=None, *, version=VERSION, copy_release=False):
+def install(kino, release, mods, game=None, identity=None, *, version=VERSION, copy_release=False,
+            link_map=link):
     kino, release, mods = (p.resolve(strict=True) for p in (kino, release, mods))
     base = mods / "waw_gauntlet"
     # A player may already have this exact build installed. Add only the
@@ -346,7 +363,7 @@ def install(kino, release, mods, game=None, identity=None, *, version=VERSION, c
         # our menus first and load UGX's fastfile only on entry to Kino.
         for name in KINO_HASHES:
             dest = "localized_kinodertoten.ff" if game and name == "mod.ff" else name
-            link(kino / name, profile / dest)
+            link_map(kino / name, profile / dest)
         deploy(release / "mod.ff", profile / ("mod.ff" if game else "localized_kinodertoten.ff"))
         deploy(release / "waw_gauntlet.iwd", profile / "waw_gauntlet.iwd")
         if game:
@@ -430,21 +447,22 @@ def setup(mods, kit, game):
     return install(kino, release, mods, game, identity)
 
 
-def verify_lan(base, game, kit=None):
+def verify_lan(base, game, kit=None, *, expected=None):
     profile = base / "kino"
     if not (profile / LAN_FONT).is_file():
         raise ValueError(f"Older solo layout at {profile}. Close WaW, move that folder outside mods "
                          "and repeat setup with this kit.")
     identity = json.loads((profile / IDENTITY).read_bytes())
-    if kit and (kit / IDENTITY).is_file() and identity != json.loads((kit / IDENTITY).read_bytes()):
-        raise ValueError("Installed release differs from the Windows kit")
     version = VERSION
-    if os.name != "nt" and kit and (kit / IDENTITY).is_file():
-        # Standalone releases update the mod, keeping the local launcher.
-        version = identity["version"]
-        if (not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
-                or tuple(map(int, version.split("."))) < tuple(map(int, VERSION.split(".")))):
-            raise ValueError("Unsupported standalone release")
+    if expected is not None:
+        version = supported_version(expected)
+    elif kit and (kit / IDENTITY).is_file():
+        expected = read_identity(kit / "waw_gauntlet")
+        if os.name != "nt":
+            # Standalone updates keep the local launcher.
+            version = supported_version(expected)
+    if expected is not None and identity != expected:
+        raise ValueError("Installed release differs from the selected release")
     verify_release(base, identity, version=version)
     verify(profile, {**KINO_HASHES, **identity["sha256"], "localized_kinodertoten.ff": KINO_HASHES["mod.ff"]})
     with ZipFile(profile / LAN_FONT) as archive:

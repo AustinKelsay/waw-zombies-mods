@@ -11,7 +11,7 @@ from zipfile import ZipFile
 from extras.kino import build, play
 
 
-def write_release(folder, commit="abcdef1"):
+def write_release(folder, commit="abcdef1", version="0.29.0"):
     (folder / "mod.ff").write_bytes(b"release")
     with ZipFile(folder / "waw_gauntlet.iwd", "w") as package:
         package.writestr(build.CALLBACK, "main() {}")
@@ -23,10 +23,10 @@ statechange(clientNum, system, newState)
 level notify("effects_init_"+clientNum);
 level_notify(notify_name, param1, param2) {}
 """)
-        package.writestr("maps/_bz_version.gsc", f'return "0.29.0"; return "{commit}";')
+        package.writestr("maps/_bz_version.gsc", f'return "{version}"; return "{commit}";')
     artifacts = {name: {"sha256": hashlib.sha256((folder / name).read_bytes()).hexdigest()}
                  for name in build.RELEASE_FILES}
-    manifest = dict(profile="release", mod="waw_gauntlet", version="0.29.0-" + commit,
+    manifest = dict(profile="release", mod="waw_gauntlet", version=version + "-" + commit,
                     artifacts=artifacts, audits={"status": "pass"})
     (folder.parent / "manifest.json").write_text(json.dumps(manifest))
     return manifest

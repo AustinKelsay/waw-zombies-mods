@@ -12,14 +12,19 @@ import shutil
 import stat
 import subprocess
 from tempfile import TemporaryDirectory, mkdtemp
+from types import ModuleType
 from urllib.parse import urljoin, urlsplit
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
+import zlib
 
 if __package__:
     from . import build
 else:
     import build
 
+version = build.version_tuple
+GITHUB_HOSTS = {"api.github.com", "github.com", "objects.githubusercontent.com",
+                "release-assets.githubusercontent.com", "github-releases.githubusercontent.com"}
 LATEST = "https://api.github.com/repos/AustinKelsay/waw-zombies-mods/releases/latest"
 MIB = 1024 * 1024
 LIMIT = 128 * MIB
@@ -32,27 +37,21 @@ class UpdateError(RuntimeError):
     """Fixed, player-facing messages. Do not include paths, URLs or remote text."""
 
 
-def version(value):
-    if not isinstance(value, str) or not re.fullmatch(r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}", value):
-        raise ValueError("Expected X.Y.Z")
-    return tuple(map(int, value.split(".")))
-
-
-def endpoint(url):
+def endpoint(url, *, allow_loopback_http=False):
     if not isinstance(url, str) or re.search(r"[\x00-\x20\\]", url):
         raise ValueError("Invalid URL")
     parts = urlsplit(url)
-    if (not parts.hostname or parts.username is not None or parts.fragment or
-            not (parts.scheme == "https" or
-                 parts.scheme == "http" and parts.hostname in ("127.0.0.1", "::1", "localhost"))):
-        raise ValueError("HTTPS required")
+    github = parts.scheme == "https" and parts.hostname in GITHUB_HOSTS and parts.port in (None, 443)
+    local = allow_loopback_http and parts.scheme == "http" and parts.hostname in ("127.0.0.1", "::1", "localhost")
+    if parts.username is not None or parts.fragment or not (github or local):
+        raise ValueError("Expected a GitHub release URL")
     return parts
 
 
-def download(url, limit, expected=None, *, metadata=False):
+def download(url, limit, expected=None, *, metadata=False, allow_loopback_http=False):
     # Handle redirects here so each hop is checked before connecting or reading a body.
     for _ in range(6):
-        parts = endpoint(url)
+        parts = endpoint(url, allow_loopback_http=allow_loopback_http)
         connection = HTTPSConnection if parts.scheme == "https" else HTTPConnection
         host = "127.0.0.1" if parts.hostname == "localhost" else parts.hostname
         conn = connection(host, parts.port, timeout=15)
@@ -66,8 +65,8 @@ def download(url, limit, expected=None, *, metadata=False):
                 if len(locations) != 1 or not locations[0]:
                     raise ValueError("Invalid redirect")
                 url = urljoin(url, locations[0])
-                if parts.scheme == "https" and endpoint(url).scheme != "https":
-                    raise ValueError("Insecure redirect")
+                if parts.scheme == "https":
+                    allow_loopback_http = False
                 continue
             lengths = reply.headers.get_all("Content-Length", [])
             encodings = reply.headers.get_all("Transfer-Encoding", [])
@@ -103,10 +102,13 @@ class Release:
     url: str
     sums: str
     size: int | None
+    allow_loopback_http: bool = False
 
 
 def check(url=LATEST, *, windows=os.name == "nt", current=build.VERSION):
-    info = json.loads(download(url, MIB, metadata=True))
+    # Only an explicit loopback metadata URL selects fixture mode.
+    local = endpoint(url, allow_loopback_http=True).scheme == "http"
+    info = json.loads(download(url, MIB, metadata=True, allow_loopback_http=local))
     tag = info["tag_name"]
     if not isinstance(tag, str) or not tag.startswith("v") or info.get("draft") or info.get("prerelease"):
         raise ValueError("Expected a stable release")
@@ -119,7 +121,7 @@ def check(url=LATEST, *, windows=os.name == "nt", current=build.VERSION):
         if len(matches) != 1:
             raise ValueError("Missing or ambiguous release asset")
         item = matches[0]
-        endpoint(item["browser_download_url"])
+        endpoint(item["browser_download_url"], allow_loopback_http=local)
         return item
 
     binary = asset(name)
@@ -130,15 +132,15 @@ def check(url=LATEST, *, windows=os.name == "nt", current=build.VERSION):
     if not isinstance(notes, str):
         raise ValueError("Invalid release notes")
     return Release(latest, notes[:3000], available, windows, name,
-                   binary["browser_download_url"], asset("SHA256SUMS.txt")["browser_download_url"], size)
+                   binary["browser_download_url"], asset("SHA256SUMS.txt")["browser_download_url"], size, local)
 
 
 def verified_asset(release):
-    sums = download(release.sums, 128 * 1024).decode("utf-8-sig")
+    sums = download(release.sums, 128 * 1024, allow_loopback_http=release.allow_loopback_http).decode("utf-8-sig")
     matches = re.findall(r"^([a-fA-F0-9]{64})[ \t]+\*?(?:\./)?" + re.escape(release.name) + r"\r?$", sums, re.M)
     if len(matches) != 1:
         raise UpdateError("Missing or ambiguous SHA-256. Check the release and retry.")
-    data = download(release.url, LIMIT, release.size)
+    data = download(release.url, LIMIT, release.size, allow_loopback_http=release.allow_loopback_http)
     if hashlib.sha256(data).hexdigest() != matches[0].lower():
         raise UpdateError("SHA-256 mismatch. Nothing was installed.")
     return data
@@ -313,17 +315,58 @@ def swap(changes):
         raise
 
 
+def kit_builder(stage, expected_version):
+    # Execute only the verified source in a private namespace. No import cache
+    # or bytecode files should survive the swap.
+    path = stage / "build.py"
+    module = ModuleType("kino_incoming_build")
+    module.__file__ = str(path)
+    exec(compile(path.read_bytes(), str(path), "exec"), module.__dict__)
+    if module.VERSION != expected_version:
+        raise ValueError("Kit version mismatch")
+    return module
+
+
+def installed_map(base, game, root, windows):
+    if not base or not plain(base):
+        if windows:
+            return None  # Setup Kino may still be pending.
+        raise UpdateError("Set up the private five-map installation before updating.")
+    if base == root / "waw_gauntlet" or base in root.parents or root == base:
+        raise ValueError("Keep the kit outside the installed mod")
+    plain(base / "kino")
+    try:
+        if not game:
+            raise ValueError("Missing game")
+        build.verify_lan(base, game, root)
+        if windows:
+            return base.parent / "kinodertoten_updated"
+        kino = (base / "kino/kinodertoten.ff").resolve(strict=True).parent
+        if base in kino.parents:
+            raise ValueError("Original Kino folder required")
+        return kino
+    except (OSError, ValueError, BadZipFile, KeyError, TypeError, EOFError, zlib.error) as exc:
+        raise UpdateError("Verify the five-map installation before updating.") from exc
+
+
 def install(release, root, *, appdata=None, game=None, progress=lambda message: None):
     if not release.available or version(release.version) <= version(build.VERSION):
         raise ValueError("No newer release")
+    base = appdata / "mods/waw_gauntlet" if appdata else None
     with ExitStack() as stack:
-        stack.enter_context(lock(root))
+        # On a new private root, validate before creating even the lock file.
+        locked = release.windows or plain(root / ".kino.lock", directory=False)
+        if locked:
+            stack.enter_context(lock(root))
         if appdata and os.name == "nt":
             plain(appdata)
             appdata.mkdir(parents=True, exist_ok=True)
             stack.enter_context(lock(appdata))
         if game_running():
             raise UpdateError("Close WaW before installing the update.")
+        kino = installed_map(base, game, root, release.windows)
+        if not locked:
+            stack.enter_context(lock(root))
         check_targets(root, appdata, release.windows)
         if plain(root / build.IDENTITY, directory=False):
             current = build.read_identity(root / "waw_gauntlet")["version"]
@@ -345,24 +388,15 @@ def install(release, root, *, appdata=None, game=None, progress=lambda message: 
             dest = root / name
             plain(dest, directory=name == "waw_gauntlet")
             changes.append((stage / name, dest, rollback / name.replace("/", "-")))
-        if appdata:
-            base = appdata / "mods/waw_gauntlet"
-            if base == root / "waw_gauntlet" or base in root.parents or root == base:
-                raise ValueError("Keep the kit outside the installed mod")
-            if plain(base):
-                progress("Rebuilding the local Kino add-on…")
-                plain(base / "kino")
-                build.verify_lan(base, game, root)
-                kino = base.parent / "kinodertoten_updated"
-                if not release.windows:
-                    kino = (base / "kino/kinodertoten.ff").resolve(strict=True).parent
-                    if base in kino.parents:
-                        raise ValueError("Original Kino folder required")
-                work = Path(stack.enter_context(TemporaryDirectory(dir=base.parent)))
-                fresh = build.install(kino, stage / "waw_gauntlet", work, game, new,
-                                      version=release.version, copy_release=True)
-                backup = Path(mkdtemp(prefix="rollback-", dir=appdata))
-                changes.append((fresh, base, backup / base.name))
+        if kino:
+            progress("Rebuilding the local Kino add-on…")
+            work = Path(stack.enter_context(TemporaryDirectory(dir=base.parent)))
+            builder = kit_builder(stage, release.version) if release.windows else build
+            fresh = builder.install(kino, stage / "waw_gauntlet", work, game, new,
+                                    version=release.version, copy_release=True)
+            builder.verify_lan(fresh, game, stage)
+            backup = Path(mkdtemp(prefix="rollback-", dir=appdata))
+            changes.append((fresh, base, backup / base.name))
         if game_running():
             raise UpdateError("Close WaW before installing the update.")
         progress("Installing verified files…")
