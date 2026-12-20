@@ -22,10 +22,11 @@ KINO, MAPS = coop.KINO, coop.MAPS
 MAP_NAMES = {KINO: "Kino der Toten", "nazi_zombie_factory": "Der Riese",
              "nazi_zombie_prototype": "Nacht der Untoten", "nazi_zombie_asylum": "Verruckt",
              "nazi_zombie_sumpf": "Shi No Numa"}
+EXCLUSIONS = ("excl_prototype", "excl_asylum", "excl_sumpf", "excl_factory", "excl_kino")
 FIELDS = ("active run_id cycle stage current_map announced_map start_round target_round total_rounds "
           "pending_transition player_points player_perks bz_perm bz_perks bz_weapons bz_gear "
           "bz_companions disconnected_players spectators world_state roguelite_last directive_last "
-          "boons bounty_last roguelite").split()
+          "boons bounty_last roguelite").split() + list(EXCLUSIONS)
 MOD = "waw_gauntlet"
 HOME = r"C:\users\steamuser\AppData\Local\Activision\CoDWaW"
 
@@ -65,6 +66,7 @@ class Start:
     config: str = ""
     lobby: bool = False
     manual_menu: bool = False
+    excluded: tuple[str, ...] = ()
 
 
 def follow(log, kino):
@@ -80,6 +82,8 @@ def follow(log, kino):
         key, _, value = line[15:].partition(" ")
         if key in ("gauntlet_enabled", "gauntlet_roguelite", "bz_enabled"):
             gates[key] = value == "1"
+        if key.removeprefix("gauntlet_") in EXCLUSIONS:
+            gates[key] = value == "1"
         if key == "bz_kino_request" and value not in ("", "idle"):
             kind, sep, target = value.partition(":")
             if kind not in ("solo", "coop") or (sep and target not in MAPS[1:]):
@@ -91,7 +95,8 @@ def follow(log, kino):
                 "gauntlet" if gates.get("gauntlet_enabled") else "enhanced")
             if kino and gates.get("bz_enabled") is False:
                 mode = "classic"
-            return Start(target, mode, lobby=kind == "coop")
+            excluded = tuple(k for k in EXCLUSIONS if gates.get("gauntlet_" + k))
+            return Start(target, mode, lobby=kind == "coop", excluded=excluded)
         if key != "gauntlet_event" or not value.startswith("GAUNTLET_EVENT|KINO_"):
             continue
         _, event, data = value.split("|", 2)
@@ -116,6 +121,10 @@ def follow(log, kino):
                     raise ValueError("Truncated Kino ledger")
                 part = field, raw
                 continue
+            if field in EXCLUSIONS:
+                if raw not in ("", "0", "1"):
+                    raise ValueError("Invalid exclusion")
+                raw = raw or "0"
             fields[field] = raw
         elif event == "KINO_SWITCH":
             if (part or not fields or set(fields) != set(FIELDS) or data not in MAPS or (data == KINO) == kino
@@ -159,7 +168,7 @@ def arguments(start, config_name, coordinator=None):
     else:
         settings.update(mode_settings(start))
     args = [arg for key, value in settings.items() for arg in ("+set", key, str(value))]
-    if isinstance(coordinator, coop.Host) or start.config or host_lobby:
+    if isinstance(coordinator, coop.Host) or start.config or start.excluded or host_lobby:
         args.extend(["+exec", config_name])
     if not coordinator and start.map and not start.lobby:
         args.extend(["+map", start.map])
@@ -179,6 +188,10 @@ def preserve_offline_profile(appdata, private_prefix):
             active.write_bytes(saved)
 
 
+def run_config(start):
+    return "".join(f"set gauntlet_{key} 1\n" for key in EXCLUSIONS if key in start.excluded) + start.config
+
+
 def lan_config(start, coordinated=True):
     settings = mode_settings(start)
     settings.update(bz_kino_coop_coord=int(coordinated), gauntlet_start_map=start.map)
@@ -186,7 +199,25 @@ def lan_config(start, coordinated=True):
         settings.update(bz_lobby_map=start.map, waw_game_mode=int(start.mode == "enhanced"))
     if start.config:
         settings["gauntlet_next_map"] = start.map
-    return "".join(f"set {key} {value}\n" for key, value in settings.items()) + start.config
+    return "".join(f"set {key} {value}\n" for key, value in settings.items()) + run_config(start)
+
+
+def _proton_command(steam):
+    # Steam's container supplies the 32-bit PulseAudio libraries for winepulse.drv.
+    common = steam / "steamapps/common"
+    proton = [str(common / "Proton - Experimental/proton"), "waitforexitandrun"]
+    for name in ("SteamLinuxRuntime_4", "SteamLinuxRuntime_sniper"):
+        run = common / name / "run"
+        if run.is_file() and os.access(run, os.X_OK):
+            return [str(run), "--", *proton]
+    return proton
+
+
+def _proton_bin(command):
+    for item in command:
+        if Path(item).name == "proton":
+            return item
+    return command[0]
 
 
 def stop_game(process, command, private_prefix):
@@ -196,7 +227,7 @@ def stop_game(process, command, private_prefix):
     if private_prefix is None:
         task = [str(Path(os.environ["SystemRoot"]) / "System32/taskkill.exe"), "/PID", str(process.pid)]
     else:
-        task = [command[0], "runinprefix", "taskkill", "/IM", "CoDWaW.exe"]
+        task = [_proton_bin(command), "runinprefix", "taskkill", "/IM", "CoDWaW.exe"]
     try:
         subprocess.run(task, timeout=5, check=False)
         process.wait(timeout=8)
@@ -209,7 +240,7 @@ def stop_game(process, command, private_prefix):
 
 
 def stop_prefix(command, private_prefix):
-    server = Path(command[0]).parent / "files/bin/wineserver"
+    server = Path(_proton_bin(command)).parent / "files/bin/wineserver"
     env = dict(os.environ, WINEPREFIX=str(private_prefix / "pfx"))
     for flag in ("-k", "-w"):
         subprocess.run([server, flag], env=env, timeout=12, check=False)
@@ -289,7 +320,7 @@ def run(start, appdata, command, game, logs, private_prefix=None, show=None, coo
         print("Starting", start.map or "main menu", start.mode, flush=True)
         with TemporaryDirectory(dir=mod) as tmp:
             cfg = Path(tmp) / "resume.cfg"
-            config = lan_config(start) if isinstance(coordinator, coop.Host) else start.config
+            config = lan_config(start) if isinstance(coordinator, coop.Host) else run_config(start)
             if start.lobby and not start.manual_menu and not coordinator:
                 config = lan_config(start, coordinated=False)
             if config:
@@ -393,7 +424,7 @@ def start_session(stack):
                           STEAM_COMPAT_INSTALL_PATH=str(game), SteamAppId="10090", SteamGameId="10090",
                           PROTON_USE_WINED3D="1", VK_LOADER_DRIVERS_DISABLE="*")
         os.environ.setdefault("WINE_D3D_CONFIG", "VideoMemorySize=512")
-        command = [str(steam / "steamapps/common/Proton - Experimental/proton"), "waitforexitandrun",
+        command = [*_proton_command(steam),
                    str(game / "CoDWaW.exe"), "+set", "fs_homepath", HOME, "+set", "r_fullscreen", "0",
                    "+set", "r_mode", size, "+set", "vid_xpos", "0", "+set", "vid_ypos", "0",
                    "+set", "r_aaSamples", "1", "+set", "r_picmip_manual", "1", "+set", "r_picmip", "0",

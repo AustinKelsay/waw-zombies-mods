@@ -2580,7 +2580,10 @@ bz_companions_fire_loop()
 	for ( ;; )
 	{
 		wait( 0.05 );
-		bz_companions_tick_combat( self, GetTime() );
+		if ( !IsDefined( level.coop_held ) )
+		{
+			bz_companions_tick_combat( self, GetTime() );
+		}
 	}
 }
 
@@ -2973,7 +2976,10 @@ bz_companions_think()
 	dt = bz_companions_get_tick_s();
 	while ( IsDefined( self ) && IsDefined( self.bz_owner ) )
 	{
-		bz_companions_think_step( self, dt );
+		if ( !IsDefined( level.coop_held ) )
+		{
+			bz_companions_think_step( self, dt );
+		}
 		wait( dt );
 	}
 }
@@ -3108,7 +3114,10 @@ bz_companions_threat_loop()
 
 	while ( bz_companions_count_active() > 0 )
 	{
-		bz_companions_tick_threat( GetTime() );
+		if ( !IsDefined( level.coop_held ) )
+		{
+			bz_companions_tick_threat( GetTime() );
+		}
 		wait( bz_companions_get_threat_tick_s() );
 	}
 	level.bz_companion_threat_running = false;

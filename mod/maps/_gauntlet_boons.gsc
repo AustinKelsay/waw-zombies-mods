@@ -153,7 +153,7 @@ boon_show()
 
 	// Let the build handshake finish and never replace an open Station.
 	wait( 2.5 );
-	while ( !IsAlive( self ) || ( IsDefined( self.bz_station_open ) && self.bz_station_open ) ||
+	while ( IsDefined( level.coop_held ) || ( IsDefined( self.coop_menu ) && self.coop_menu ) || !IsAlive( self ) || ( IsDefined( self.bz_station_open ) && self.bz_station_open ) ||
 		( IsDefined( self.bz_build_parity_pending ) && self.bz_build_parity_pending ) )
 	{
 		wait( 0.25 );
@@ -177,6 +177,10 @@ boon_show()
 	}
 	self SetClientDvar( "ui_gb_count", b.offer.size - 1 );
 	wait( 0.1 );
+	while ( IsDefined( level.coop_held ) || ( IsDefined( self.coop_menu ) && self.coop_menu ) )
+	{
+		wait( 0.1 );
+	}
 	if ( IsDefined( self.bz_station_open ) && self.bz_station_open )
 	{
 		return;

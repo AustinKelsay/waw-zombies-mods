@@ -33,7 +33,7 @@ from waw_harness import lease as harness_lease
 from waw_harness import menu_rects as harness_menu_rects
 
 MOD_NAME = "waw_gauntlet"
-BZ_BUILD_VERSION = "0.25.0"
+BZ_BUILD_VERSION = "0.26.0"
 BZ_BUILD_COMMIT_RE = re.compile(r"[0-9a-zA-Z_-]+")
 STOCK_MAPS = (
     "nazi_zombie_prototype",
@@ -1122,6 +1122,22 @@ def inject_map_hooks(
     return patched.encode("latin1")
 
 
+def patch_round_pause(text: str) -> str:
+    """Hold spawns, round completion and the next round after their stock waits."""
+    newline = "\r\n" if "\r\n" in text else "\n"
+    guard = "while ( IsDefined( level.coop_held ) ) { wait( 0.05 ); }"
+    text = re.sub(
+        r"(?im)^([ \t]*)(?=ai\s*=\s*spawn_zombie\s*\(|level\.round_number\+\+)",
+        lambda m: m[1] + guard + newline + m[1],
+        text,
+    )
+    return re.sub(
+        r"(?im)^([ \t]*)round_wait\(\s*\)\s*;",
+        lambda m: m[0] + newline + m[1] + guard,
+        text,
+    )
+
+
 def inject_zombiemode_hooks(
     script_bytes: bytes,
     map_name: str,
@@ -1239,6 +1255,7 @@ def inject_zombiemode_hooks(
     text = _patch_stock_jugg_heal_clamp(text, map_name)
     text = patch_player_damage_override_applies_damage(text, map_name)
     text = _guard_round_spawning_empty_spawns(text, map_name)
+    text = patch_round_pause(text)
     # Stock low-ammo VO ignores bottle and syrette models. Ignore the two loan items too.
     text = re.sub(
         r'(?i)(\bweap\s*==\s*"zombie_perk_bottle_doubletap")',
@@ -2111,6 +2128,20 @@ def _find_matching_close_brace(text: str, open_brace_idx: int) -> int:
                 return i
         i += 1
     return -1
+
+
+def patch_powerup_pause(script: bytes) -> bytes:
+    """Stop blinking and expiry during the hold, including the long initial wait."""
+    def patch(match: re.Match[bytes]) -> bytes:
+        body = re.sub(
+            rb"(?im)^([ \t]*)wait\s+15\s*;",
+            rb"\1for ( coop_tick = 0; coop_tick < 15; coop_tick++ ) { wait 1; "
+            rb"while ( IsDefined( level.coop_held ) ) { wait( 0.05 ); } }",
+            match[0],
+        )
+        return re.sub(rb"(?im)^([ \t]*)(wait\s+0\.\d+\s*;)",
+                      rb"\1\2 while ( IsDefined( level.coop_held ) ) { wait( 0.05 ); }", body)
+    return re.sub(rb"(?ims)^powerup_timeout\(\s*\)\s*\{.*?^\}", patch, script)
 
 
 def inject_zombiemode_powerups_hooks(
@@ -3018,6 +3049,12 @@ def inject_laststand_hooks(script_bytes: bytes) -> bytes:
         f"{gb_indent}}}{gb_ending}"
     )
     text = text[: gb_match.start()] + gb_hook + text[gb_match.end() :]
+    # Both halves of the stock bleed-out loop, including the final second.
+    text = re.sub(
+        r"(?i)(self\.bleedout_time\s*-=\s*1;[ \t\r\n]*wait\(\s*1\s*\);)",
+        r"\1" + newline + "\t\twhile ( IsDefined( level.coop_held ) ) { wait( 0.05 ); }",
+        text,
+    )
 
     if re.search(r"maps\\_(?:bz|gauntlet)_\w+::", text, re.IGNORECASE):
         raise ValueError("_laststand.gsc must not reference Base Zombies or Gauntlet scripts directly (#123)")
@@ -5066,11 +5103,49 @@ def stage_parity_menu(stage_dir: Path, profile: str) -> str:
     return build_id
 
 
-def apply_bz_menu_patches(stage_dir: Path) -> list[Path]:
+def patch_pause_menu(source: str) -> str:
+    """Report the stock PC pause menu lifecycle, including exits into submenus."""
+    from verify_hud_menus import validate_menu_braces
+
+    tokens = [m for m in re.finditer(r'//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|[{}]|\w+', source)
+              if not m.group().startswith(("//", "/*"))]
+    words = [m.group().lower() for m in tokens]
+    starts = [i for i in range(len(words)) if words[i:i+4] == ["menudef", "{", "name", '"pausedmenu"']]
+    if len(starts) != 1:
+        raise ValueError("Expected one pausedmenu in objective_info.menu")
+    handlers = {"onopen": "on", "onclose": "off"}
+    depth = 1
+    insertions = []
+    for i in range(starts[0] + 4, len(words) - 1):
+        word = words[i]
+        if depth == 1 and word in handlers and words[i + 1] == "{":
+            action = handlers.pop(word)
+            end = tokens[i + 1].end()
+            command = f'\n\t\t\tscriptMenuResponse "bz_pause_{action}";'
+            if not source.startswith(command, end):
+                insertions.append((end, command))
+        depth += (word == "{") - (word == "}")
+        if not depth:
+            break
+    if handlers:
+        raise ValueError(f"Missing pausedmenu handlers: {sorted(handlers)}")
+    for end, command in reversed(insertions):
+        source = source[:end] + command + source[end:]
+    if errors := validate_menu_braces(source, filename="objective_info.menu"):
+        raise ValueError(f"Invalid pausedmenu: {errors}")
+    return source
+
+
+def apply_bz_menu_patches(stage_dir: Path, tools_root: Path | None = None) -> list[Path]:
     """Apply Base Zombies Solo/Co-op menu patches to staged stock menus and validate braces."""
     import verify_hud_menus
 
     out_ui = stage_dir / "ui"
+    if tools_root is not None:
+        stock_pause = tools_root / "raw/ui/objective_info.menu"
+        (out_ui / stock_pause.name).write_text(
+            patch_pause_menu(stock_pause.read_text(encoding="latin1")), encoding="latin1"
+        )
     patchers = (
         ("main.menu", patch_main_menu_bz),
         ("levels.menu", patch_levels_menu_bz),
@@ -5324,6 +5399,7 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
             powerups_patched = inject_extra_powerup_hooks(powerups_patched, map_name)
             if map_name in PACK_LEADER_BACKPORT_MAPS:
                 powerups_patched = inject_boss_powerup_exemptions(powerups_patched, map_name)
+            powerups_patched = patch_powerup_pause(powerups_patched)
             if spawner_mod is not None:
                 powerups_patched = _rewire_stock_module_refs(
                     powerups_patched.decode("latin1"),
@@ -5341,6 +5417,7 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
             )
             if map_name in PACK_LEADER_BACKPORT_MAPS:
                 dogs_patched = inject_hound_round_boss_parity(dogs_patched, map_name)
+            dogs_patched = patch_round_pause(dogs_patched.decode("latin1")).encode("latin1")
             dogs_dst = stage_dir / "maps" / f"{dogs_mod}.gsc"
             dogs_dst.parent.mkdir(parents=True, exist_ok=True)
             dogs_dst.write_bytes(dogs_patched)
@@ -5551,7 +5628,7 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
     import verify_hud_menus
 
     verify_hud_menus.stage_patched_menus(tools_root=tools_root, stage_dir=stage_dir)
-    apply_bz_menu_patches(stage_dir=stage_dir)
+    apply_bz_menu_patches(stage_dir=stage_dir, tools_root=tools_root)
 
     lobby_include = stage_dir / "ui" / "bz_menus.inc"
     stamped_lobby, count = re.subn(

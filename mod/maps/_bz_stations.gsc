@@ -1648,6 +1648,10 @@ bz_stations_is_player_reviving( player )
 
 bz_stations_is_match_locked()
 {
+	if ( IsDefined( level.coop_held ) )
+	{
+		return true;
+	}
 	if ( IsDefined( level.intermission ) && level.intermission )
 	{
 		return true;

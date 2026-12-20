@@ -49,6 +49,8 @@ post_zombiemode_init()
 	// Test profile only (release twin is empty): harness agent when bzt_agent=1.
 	maps\_bz_test_seam::bz_test_start_agent();
 
+	level thread maps\_coop_pause::init();
+
 	if ( !enabled )
 	{
 		// Classic Mode: do not alter stock gameplay, HUD, round logic, or FOV.
@@ -56,7 +58,5 @@ post_zombiemode_init()
 	}
 
 	// Gauntlet Mode active hook seam for downstream tickets (#4-#8).
-	ready_fields = [];
-	ready_fields[0] = maps\_gauntlet_log::kv( "map", map_name );
-	maps\_gauntlet_log::emit( "GAUNTLET_READY", maps\_gauntlet_log::join_fields( ready_fields ) );
+	maps\_gauntlet_log::emit( "GAUNTLET_READY", fields[0] );
 }

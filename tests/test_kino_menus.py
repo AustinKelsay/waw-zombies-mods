@@ -24,6 +24,25 @@ class TestKinoMenus(MenuSession):
                 self.assertEqual(menus.dvars.get("gauntlet_roguelite"), str(int(mode == 3)))
                 self.assertEqual(menus.dvars.get("gauntlet_next_map"), "")
 
+    def test_pool_controls_only_on_fresh_gauntlet_pickers(self):
+        menus = self.session(bz_kino_installed="1", gauntlet_enabled="1")
+        inc = menus.texts["gauntlet_menus.inc"]
+        self.assertIn('setdvar key "0"; setdvar key nextValue;', inc)
+        for key in ("prototype", "asylum", "sumpf", "factory", "kino"):
+            lines = [line for line in inc.splitlines() if "GAUNTLET_POOL_TOGGLE( gauntlet_excl_" + key + "," in line]
+            self.assertEqual(len(lines), 2)
+            self.assertIn("showPool", lines[0])
+            self.assertIn("GAUNTLET_FRESH", lines[1])
+            if key == "kino":
+                self.assertTrue(all("bz_kino_installed" in line for line in lines))
+        for name in ("gauntlet", "roguelite", "enhanced"):
+            line, = (row for row in menus.texts["main.menu"].splitlines()
+                     if "GAUNTLET_START_MAP_MENU( " + name + "_start_map" in row)
+            self.assertTrue(line.endswith(", 0 )" if name == "enhanced" else ", 1 )"))
+        self.assertTrue(menus.visible("GAUNTLET_FRESH"))
+        menus.dvars.set("gauntlet_pending_transition", "1")
+        self.assertFalse(menus.visible("GAUNTLET_FRESH"))
+
     def test_levels_enhanced_kino(self):
         menus = self.session(bz_kino_installed="1", gauntlet_roguelite="1")
         menus.button("levels.menu", "ENHANCED: KINO")

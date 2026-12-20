@@ -26,6 +26,7 @@ rawfile,maps/_gauntlet_boons.gsc
 rawfile,maps/_gauntlet_mode.gsc
 rawfile,maps/_gauntlet_hud.gsc
 rawfile,maps/_gauntlet_bootstrap.gsc
+rawfile,maps/_coop_pause.gsc
 
 // Base Zombies modular enhancement framework scripts (future _bz_*.gsc staged automatically)
 rawfile,maps/_bz_log.gsc

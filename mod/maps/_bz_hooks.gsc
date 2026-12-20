@@ -1044,7 +1044,7 @@ bz_watch_build_parity()
 	level endon( "end_game" );
 	wait( 2.0 );
 	// openMenu replaces whatever menu is up: never displace a Station opened in the first 2 s (#149).
-	while ( ( IsDefined( self.bz_station_open ) && self.bz_station_open ) || IsDefined( self.gauntlet_boon_open ) )
+	while ( IsDefined( level.coop_held ) || ( IsDefined( self.coop_menu ) && self.coop_menu ) || ( IsDefined( self.bz_station_open ) && self.bz_station_open ) || IsDefined( self.gauntlet_boon_open ) )
 	{
 		wait( 0.25 );
 	}

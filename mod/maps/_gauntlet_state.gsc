@@ -92,6 +92,12 @@ init_fresh_run( run_id, current_map, explicit_stage_span )
 		current_map = "nazi_zombie_prototype";
 	}
 	state.current_map = current_map;
+	// The chosen Start Map always participates, even with a stale picker preference.
+	start_key = maps\_gauntlet_rules::exclusion_key( current_map );
+	if ( GetDvarInt( start_key ) == 1 )
+	{
+		SetDvar( start_key, "0" );
+	}
 	state.cycle = 1;
 	state.next_map = roll_stage_next_map( state );
 	state.start_round = 1;

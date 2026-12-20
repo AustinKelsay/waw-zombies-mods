@@ -51,6 +51,29 @@ class TestGauntletRulesStages(unittest.TestCase):
             # Display names must be strictly ASCII-safe for WaW HUD font rendering.
             self.assertTrue(display_name.isascii())
 
+    def test_run_exclusions_filter_rolls_without_changing_installed_maps(self):
+        self.gsc.dvars.set("bz_kino_installed", "1")
+        maps = self.gsc.call(RULES_MOD, "get_stage_maps").to_list()
+        for mask in range(32):
+            for i, name in enumerate(("prototype", "asylum", "sumpf", "factory", "kino")):
+                self.gsc.dvars.set("gauntlet_excl_" + name, str((mask >> i) & 1))
+            for current in maps:
+                allowed = {m for i, m in enumerate(maps) if m != current and not mask & (1 << i)}
+                self.assertIn(self.gsc.call(RULES_MOD, "roll_next_map", current), allowed or {current})
+        self.assertEqual(self.gsc.call(RULES_MOD, "get_stage_maps").to_list(), maps)
+
+    def test_excluded_start_rejoins_the_pool_and_repeats_if_alone(self):
+        self.gsc.dvars.set("bz_kino_installed", "1")
+        maps = self.gsc.call(RULES_MOD, "get_stage_maps").to_list()
+        for current in maps:
+            for name in ("prototype", "asylum", "sumpf", "factory", "kino"):
+                self.gsc.dvars.set("gauntlet_excl_" + name, "1")
+            run = self.gsc.call(r"maps\_gauntlet_state", "init_fresh_run", "run_42", current)
+            self.assertEqual((run.current_map, run.next_map), (current, current))
+            for name in maps:
+                key = self.gsc.call(RULES_MOD, "exclusion_key", name)
+                self.assertEqual(self.gsc.dvars.get(key), "0" if name == current else "1")
+
     def test_kino_requires_install_flag_and_adds_a_destination_without_extending_cycles(self) -> None:
         stock = ["nazi_zombie_prototype", "nazi_zombie_asylum", "nazi_zombie_sumpf", "nazi_zombie_factory"]
         kino = "kinodertoten"

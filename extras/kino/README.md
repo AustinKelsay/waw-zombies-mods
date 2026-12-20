@@ -1,6 +1,8 @@
-# WaW Zombies 0.25.0 · Kino playtest
+# WaW Zombies 0.26.0 · Kino playtest
 
 The optional launcher adds A-Grand’s Kino der Toten to the four original maps in Enhanced, Zombie Gauntlet and Gauntlet Roguelite. Use an unmodified WaW 1.7 installation. No T4M is needed. Classic Mode in the WaW menu keeps the original four maps.
+
+To keep a Gauntlet or Roguelite Run on the original maps, click **Included** beside Kino to change it to **Excluded**, then choose an original Start Map. The host’s choices carry across map switches.
 
 ## Play solo
 
@@ -18,7 +20,7 @@ At 2560×1440, use your desktop screenshot tool. WaW’s built-in `screenshotJPE
 
 1. Install English Steam World at War 1.7 and start it once. Exit the game. Each player needs their own copy and the same playtest build.
 2. Install A-Grand’s **kinodertoten_updated** (UGX 1.0.4) separately. Paste `%LOCALAPPDATA%\Activision\CoDWaW\mods\kinodertoten_updated` into Explorer. You should see `kinodertoten.ff` directly inside that folder.
-3. Extract **all** of the Windows kit to a writable folder. Keep the files together. The **Windows Friend Kit** includes the mod, launcher and Python. If you downloaded the smaller helper instead, install the matching 0.25.0 release under `mods` first. The 0.24.0 add-on and earlier playtest builds are incompatible.
+3. Extract **all** of the Windows kit to a writable folder. Keep the files together. The **Windows Friend Kit** includes the mod, launcher and Python. If you downloaded the smaller helper instead, install the matching 0.26.0 release under `mods` first. Use the same build on every machine. Earlier kits are incompatible.
 4. Double-click **Setup Kino.cmd**. It finds Steam libraries, checks both builds and links the files. If Steam detection fails, drag `CoDWaW.exe` onto Setup and onto the launcher you use to play. If an older build blocks setup, move the old `waw_gauntlet` folder outside `mods` with WaW closed and rerun Setup with the release kit.
 5. Double-click **Play WaW Zombies (Solo).cmd** for the main menu, or use Host and Join below. If prompted to create an online profile, choose **Cancel**, then **No**. Repeat after a restart.
 
@@ -70,5 +72,5 @@ The host accepts `--bind`, `--game-port`, `--coord-port` and `--token`. The defa
 From the repository root, use the [official Python 3.11.9 x64 embedded ZIP](https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip). The packager verifies its SHA-256 and both release files. Build from a clean checkout. Use `--allow-dirty` only for local tests. Omit `--include-release` for a helper-only kit. Neither version includes A-Grand files or WaW assets.
 
 ```sh
-python3 extras/kino/package_windows.py --python-zip /path/to/python-3.11.9-embed-amd64.zip --include-release dist/release/waw_gauntlet --out /path/to/WaW-Zombies-0.25.0-Kino-Windows-Kit.zip
+python3 extras/kino/package_windows.py --python-zip /path/to/python-3.11.9-embed-amd64.zip --include-release dist/release/waw_gauntlet --out /path/to/WaW-Zombies-0.26.0-Kino-Windows-Kit.zip
 ```

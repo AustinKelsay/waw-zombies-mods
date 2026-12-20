@@ -57,13 +57,36 @@
 	GAUNTLET_CLEAR_RUN_STATE_EXEC \
 	exec "set onlinegame 0; set systemlink 0; set splitscreen 0; set arcademode 0; set zombiemode 1; set gauntlet_enabled 1; set gauntlet_roguelite 1; set bz_enabled 1; set bz_perks_enabled 1; set bz_classes_enabled 1; set bz_pap_enabled 1; set bz_elements_enabled 1; set bz_companions_enabled 1";
 
+// A missing dvar means included. Register it before setting the choice so
+// WaW logs even the first exclusion for the Kino launcher.
+#define GAUNTLET_POOL_CHOICE( key, x, y, align, condition, label, nextValue, tint ) \
+	itemDef \
+	{ \
+		name key \
+		type ITEM_TYPE_BUTTON \
+		rect x y 78 22 align VERTICAL_ALIGN_TOP \
+		text label \
+		textfont UI_FONT_NORMAL \
+		textscale TEXTSIZE_SMALL \
+		textstyle ITEM_TEXTSTYLE_SHADOWED \
+		textalignx 4 textaligny 16 \
+		forecolor tint \
+		visible when( condition ); \
+		mouseEnter { play "mouse_over"; } \
+		action { play "mouse_click"; setdvar key "0"; setdvar key nextValue; } \
+	}
+
+#define GAUNTLET_POOL_TOGGLE( key, x, y, align, showPool ) \
+	GAUNTLET_POOL_CHOICE( key, x, y, align, ( showPool ) && dvarInt( key ) != 1, "Included", "1", BZ_COLOR_ACCENT ) \
+	GAUNTLET_POOL_CHOICE( key, x, y, align, ( showPool ) && dvarInt( key ) == 1, "Excluded", "0", COLOR_TITLE )
+
 // Solo Start Map picker. Each action resets the Run and launches one fixed map.
 #define GAUNTLET_START_MAP_BUTTON( itemName, y, label, setup, launch, visibility ) \
 	itemDef \
 	{ \
 		name itemName \
 		type ITEM_TYPE_BUTTON \
-		rect 90 y 460 32 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP \
+		rect 90 y 285 32 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP \
 		text label \
 		textfont UI_FONT_NORMAL \
 		textscale TEXTSIZE_DEFAULT \
@@ -76,8 +99,8 @@
 		action { play "mouse_click"; setup launch } \
 	}
 
-#define GAUNTLET_START_HINT "Choose your Start Map. The Next Map is rolled on every Stage."
-#define GAUNTLET_START_MAP_MENU( menuName, title, setup, hint ) \
+#define GAUNTLET_START_HINT "Click Included to skip a map. Your Start Map is always included."
+#define GAUNTLET_START_MAP_MENU( menuName, title, setup, hint, showPool ) \
 	menuDef \
 	{ \
 		name menuName \
@@ -93,6 +116,11 @@
 		GAUNTLET_START_MAP_BUTTON( start_sumpf, 220, "Shi No Numa", setup, BZ_LAUNCH_NAZI_ZOMBIE_SUMPF, 1 ) \
 		GAUNTLET_START_MAP_BUTTON( start_factory, 260, "Der Riese", setup, BZ_LAUNCH_NAZI_ZOMBIE_FACTORY, 1 ) \
 		GAUNTLET_START_MAP_BUTTON( start_kino, 300, "Kino der Toten", setup, BZ_LAUNCH_KINODERTOTEN, when( dvarInt( bz_kino_installed ) == 1 ); ) \
+		GAUNTLET_POOL_TOGGLE( gauntlet_excl_prototype, 400, 145, HORIZONTAL_ALIGN_LEFT, showPool ) \
+		GAUNTLET_POOL_TOGGLE( gauntlet_excl_asylum, 400, 185, HORIZONTAL_ALIGN_LEFT, showPool ) \
+		GAUNTLET_POOL_TOGGLE( gauntlet_excl_sumpf, 400, 225, HORIZONTAL_ALIGN_LEFT, showPool ) \
+		GAUNTLET_POOL_TOGGLE( gauntlet_excl_factory, 400, 265, HORIZONTAL_ALIGN_LEFT, showPool ) \
+		GAUNTLET_POOL_TOGGLE( gauntlet_excl_kino, 400, 305, HORIZONTAL_ALIGN_LEFT, showPool && dvarInt( bz_kino_installed ) == 1 ) \
 		WAW_FRONTEND_TEXT( start_map_back, 90 330 460 18 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text "Esc: Back", TEXTSIZE_SMALL, COLOR_TEXT, when( dvarInt( bz_kino_installed ) != 1 ); ) \
 		WAW_FRONTEND_TEXT( start_map_back_kino, 90 350 460 18 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text "Esc: Back", TEXTSIZE_SMALL, COLOR_TEXT, when( dvarInt( bz_kino_installed ) == 1 ); ) \
 	}
@@ -253,7 +281,7 @@
 	{ \
 		name itemName \
 		type ITEM_TYPE_BUTTON \
-		rect -260 y 200 22 HORIZONTAL_ALIGN_RIGHT VERTICAL_ALIGN_TOP \
+		rect -260 y 132 22 HORIZONTAL_ALIGN_RIGHT VERTICAL_ALIGN_TOP \
 		text label \
 		textfont UI_FONT_NORMAL \
 		textscale TEXTSIZE_SMALL \
@@ -278,6 +306,11 @@
 	GAUNTLET_COOP_START_MAP_BUTTON( start_sumpf, 293, "Shi No Numa", "nazi_zombie_sumpf", BZ_COOP_PICK_VISIBLE ) \
 	GAUNTLET_COOP_START_MAP_BUTTON( start_factory, 317, "Der Riese", "nazi_zombie_factory", BZ_COOP_PICK_VISIBLE ) \
 	GAUNTLET_COOP_START_MAP_BUTTON( start_kino, 341, "Kino der Toten", "kinodertoten", BZ_COOP_KINO_VISIBLE ) \
+	GAUNTLET_POOL_TOGGLE( gauntlet_excl_prototype, -125, 245, HORIZONTAL_ALIGN_RIGHT, GAUNTLET_FRESH ) \
+	GAUNTLET_POOL_TOGGLE( gauntlet_excl_asylum, -125, 269, HORIZONTAL_ALIGN_RIGHT, GAUNTLET_FRESH ) \
+	GAUNTLET_POOL_TOGGLE( gauntlet_excl_sumpf, -125, 293, HORIZONTAL_ALIGN_RIGHT, GAUNTLET_FRESH ) \
+	GAUNTLET_POOL_TOGGLE( gauntlet_excl_factory, -125, 317, HORIZONTAL_ALIGN_RIGHT, GAUNTLET_FRESH ) \
+	GAUNTLET_POOL_TOGGLE( gauntlet_excl_kino, -125, 341, HORIZONTAL_ALIGN_RIGHT, GAUNTLET_FRESH && dvarInt( bz_kino_installed ) == 1 ) \
 	WAW_FRONTEND_TEXT( gauntlet_maplock_queued_title, -260 220 200 20 HORIZONTAL_ALIGN_RIGHT VERTICAL_ALIGN_TOP, text "Queued Stage", TEXTSIZE_DEFAULT, COLOR_TITLE, GAUNTLET_QUEUED_VISIBLE ) \
 	WAW_FRONTEND_TEXT( gauntlet_maplock_queued, -260 245 200 50 HORIZONTAL_ALIGN_RIGHT VERTICAL_ALIGN_TOP, exp text( dvarString( "gauntlet_lobby_status" ) ); autowrapped, TEXTSIZE_SMALL, COLOR_TEXT, GAUNTLET_QUEUED_VISIBLE ) \
 	WAW_FRONTEND_TEXT( gauntlet_maplock_queued_hint, -260 289 200 16 HORIZONTAL_ALIGN_RIGHT VERTICAL_ALIGN_TOP, text "Applying keeps the queued Run.", TEXTSIZE_SMALL, COLOR_TEXT, GAUNTLET_QUEUED_VISIBLE ) \

@@ -1,11 +1,35 @@
 import argparse
 import subprocess
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from extras.kino import play
 
 
 class KinoSwitch(unittest.TestCase):
+    def test_linux_runtime_selection_and_teardown_binary(self):
+        with TemporaryDirectory() as tmp:
+            steam = Path(tmp) / "Steam Library"
+            common = steam / "steamapps/common"
+            proton = str(common / "Proton - Experimental/proton")
+            bare = [proton, "waitforexitandrun"]
+            self.assertEqual(play._proton_command(steam), bare)
+            self.assertEqual(play._proton_bin(bare), proton)
+            for name in ("SteamLinuxRuntime_sniper", "SteamLinuxRuntime_4"):
+                run = common / name / "run"
+                run.parent.mkdir(parents=True)
+                run.touch(mode=0o755)
+                cmd = play._proton_command(steam)
+                self.assertEqual(cmd, [str(run), "--", *bare])
+                self.assertEqual(play._proton_bin(cmd), proton)
+            self.assertEqual(play._proton_bin(["custom-launcher"]), "custom-launcher")
+            with patch("subprocess.run") as invoke:
+                play.stop_prefix(cmd, steam / "private")
+                for call, flag in zip(invoke.call_args_list, ("-k", "-w"), strict=True):
+                    self.assertEqual(call.args[0], [Path(proton).parent / "files/bin/wineserver", flag])
+                    self.assertEqual(call.kwargs["env"]["WINEPREFIX"], str(steam / "private/pfx"))
+
     def session(self, **changes):
         values = dict.fromkeys(play.FIELDS, "")
         values.update(run_id="run_4100", current_map=play.KINO, active="1", pending_transition="1",
@@ -14,8 +38,24 @@ class KinoSwitch(unittest.TestCase):
                       world_state="factory:1:-200/56", roguelite="1")
         values.update(changes)
         lines = ["KINO_SAVE|begin", *[f"KINO_FIELD|{k}={v}" for k,v in values.items()],
-                 "KINO_SWITCH|" + play.KINO]
+                 "KINO_SWITCH|" + values["current_map"]]
         return "\n".join("      dvar set gauntlet_event GAUNTLET_EVENT|" + row for row in lines)
+
+    def test_exclusions_survive_fresh_picker_and_run_restarts(self):
+        prefix = "      dvar set "
+        log = "".join(prefix + row + "\n" for row in (
+            "gauntlet_enabled 1", "gauntlet_excl_factory 1", "gauntlet_excl_kino 0",
+            "gauntlet_excl_asylum 1", "gauntlet_excl_asylum 0", "bz_kino_request coop"))
+        start = play.follow(log, False)
+        self.assertIn("set gauntlet_excl_factory 1", play.lan_config(start))
+        self.assertNotIn("set gauntlet_excl_asylum 1", play.lan_config(start))
+        self.assertNotIn("gauntlet_next_map", play.lan_config(start))
+        for kino, target in ((False, play.KINO), (True, "nazi_zombie_prototype")):
+            start = play.follow(self.session(current_map=target, excl_sumpf="1"), kino)
+            self.assertIn('set gauntlet_excl_sumpf "1"', start.config)
+            self.assertIn('set gauntlet_excl_factory "0"', start.config)
+        with self.assertRaises(ValueError):
+            play.follow(self.session(excl_sumpf="2"), False)
 
     def test_cycle(self):
         nxt = play.follow(self.session(), False)

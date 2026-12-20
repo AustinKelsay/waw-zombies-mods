@@ -2,8 +2,13 @@
 // add-on uses it before precaching closes. Keep UGX in Classic mode.
 main()
 {
-	if ( GetDvarInt( "bz_kino_installed" ) != 1 || IsDefined( level.kino_adapter ) || !maps\_bz_hooks::bz_enabled() )
+	if ( GetDvarInt( "bz_kino_installed" ) != 1 || IsDefined( level.kino_adapter ) )
 	{
+		return;
+	}
+	if ( !maps\_bz_hooks::bz_enabled() )
+	{
+		level thread kino_classic_pause();
 		return;
 	}
 	level.kino_adapter = true;
@@ -14,6 +19,18 @@ main()
 	level thread kino_quick_revive_power();
 	level thread kino_accept_mode();
 	level thread kino_session();
+}
+
+// The standard Kino session uses post_zombiemode_init. Leave native UGX
+// setup alone when the adapter is mounted without Enhanced Mode.
+kino_classic_pause()
+{
+	level endon( "end_game" );
+	while ( !IsDefined( level.round_number ) || level.round_number < 1 )
+	{
+		wait( 0.1 );
+	}
+	level thread maps\_coop_pause::init();
 }
 
 kino_prepare_entities()
