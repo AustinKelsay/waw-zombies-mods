@@ -45,7 +45,6 @@ def game_window(size):
                "-geometry", size, "-fullscreen", "-auth", str(auth)]
         server = subprocess.Popen(cmd, stdout=subprocess.PIPE)
         backdrop = None
-        saved = dict(os.environ)
         try:
             ready, _, _ = select.select([server.stdout], [], [], 8)
             number = server.stdout.readline().strip() if ready else b""
@@ -56,13 +55,13 @@ def game_window(size):
             fields = (socket.gethostname().encode(), number, b"MIT-MAGIC-COOKIE-1", cookie)
             with auth.open("ab") as stream:
                 stream.write(b"\x01\x00" + b"".join(struct.pack(">H", len(v)) + v for v in fields))
-            os.environ.update(DISPLAY=":" + number.decode("ascii"), XAUTHORITY=str(auth),
-                              XDG_SESSION_TYPE="x11")
-            os.environ.pop("WAYLAND_DISPLAY", None)
+            game_env = dict(os.environ, DISPLAY=":" + number.decode("ascii"), XAUTHORITY=str(auth),
+                            XDG_SESSION_TYPE="x11")
+            game_env.pop("WAYLAND_DISPLAY", None)
             backdrop = subprocess.Popen([sys.executable, __file__, size], stdin=subprocess.PIPE,
-                                        env=dict(os.environ, GDK_BACKEND="x11", GDK_SCALE="1",
+                                        env=dict(game_env, GDK_BACKEND="x11", GDK_SCALE="1",
                                                  GDK_DPI_SCALE="1", NO_AT_BRIDGE="1"))
-            print("WaW display", os.environ["DISPLAY"], flush=True)
+            print("WaW display", game_env["DISPLAY"], flush=True)
 
             def show(start, *, arm=True):
                 if server.poll() is not None:
@@ -72,21 +71,17 @@ def game_window(size):
                     if start is not None:
                         stage = re.search(r'^set gauntlet_stage "([0-9]+)"$', start.config, re.M)
                         first = "1" if start.map and not start.lobby and start.mode in ("gauntlet", "roguelite") else ""
-                        data = [start.map, start.mode, start.lobby, stage[1] if stage else first, bool(arm)]
+                        data = [start.map, start.mode, start.lobby, stage[1] if stage else first, start.status, bool(arm)]
                     try:
                         backdrop.stdin.write(json.dumps(data).encode() + b"\n")
                         backdrop.stdin.flush()
                     except BrokenPipeError:
                         pass
 
+            show.game_env = game_env
             show._supports_arm = True
             yield show
         finally:
-            for name in ("WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY", "XDG_SESSION_TYPE"):
-                if name in saved:
-                    os.environ[name] = saved[name]
-                else:
-                    os.environ.pop(name, None)
             if backdrop is not None:
                 _stop(backdrop)
                 backdrop.stdin.close()
@@ -101,8 +96,8 @@ def is_settings_dialog(title, wm_class):
     return wm_class == WAW_CLASS and title in ("Set Optimal Settings?", "Improper Quit Detected", "Run in Safe Mode?")
 
 
-def watch_startup(GLib, mapped):
-    """Watch this private root only until WaW maps its game window."""
+def watch_startup(GLib, active, mapped):
+    """Follow Wine's replacement game windows until the launcher reveals WaW."""
     try:
         from Xlib import X, XK, display, error
         from Xlib.ext import xtest
@@ -116,7 +111,7 @@ def watch_startup(GLib, mapped):
 
     def check():
         try:
-            if GLib.get_monotonic_time() < deadline:
+            if active() and GLib.get_monotonic_time() < deadline:
                 focus = connection.get_input_focus().focus
                 unclaimed = focus in (X.NONE, X.PointerRoot)
                 # Wine may map the modal above an existing game window.
@@ -138,7 +133,7 @@ def watch_startup(GLib, mapped):
                             win.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
                             connection.sync()
                         mapped()
-                        break
+                        return True
                 else:
                     return True
         except error.BadWindow:
@@ -149,6 +144,17 @@ def watch_startup(GLib, mapped):
         return False
 
     GLib.timeout_add(100, check)
+
+
+def loading_text(mode, lobby, status, name):
+    if status == "waiting":
+        return "CO-OP GUEST · FOLLOWING HOST", "Waiting for the host lobby…"
+    if status == "guest":
+        return "CO-OP GUEST · FOLLOWING HOST", "Opening Find Game · LAN — select your host"
+    if lobby:
+        label = "CO-OP HOST" + (" · INVITE COPIED" if status == "copied" else "")
+        return label, mode + "  /  Opening LAN lobby…"
+    return mode, "Loading map" if name else "Opening main menu"
 
 
 def draw_loading_screen(size):
@@ -167,7 +173,7 @@ def draw_loading_screen(size):
     window.set_default_size(*map(int, size.split("x")))
     window.set_title("WaW Zombies")
     window.move(0, 0)
-    state = ["", "menu", False, ""]
+    state = ["", "menu", False, "", ""]
     announced = None
     animating = False
 
@@ -176,7 +182,7 @@ def draw_loading_screen(size):
         scale = min(width / 1280, height / 720)
         ctx.translate((width - 1280 * scale) / 2, (height - 720 * scale) / 2)
         ctx.scale(scale, scale)
-        name, mode, lobby, stage = state
+        name, mode, lobby, stage, status = state
         ctx.set_source_rgb(.025, .025, .023)
         ctx.paint()
         ctx.select_font_face("DejaVu Sans", 0, 1)
@@ -185,7 +191,7 @@ def draw_loading_screen(size):
         ctx.fill()
         ctx.set_font_size(18)
         ctx.move_to(104, 454)
-        label = "COOPERATIVE" if lobby else modes[mode]
+        label, message = loading_text(modes[mode], lobby, status, name)
         ctx.show_text(label + ("    /    STAGE " + stage if stage else ""))
         ctx.set_source_rgb(.94, .92, .86)
         ctx.set_font_size(54)
@@ -194,7 +200,7 @@ def draw_loading_screen(size):
         ctx.set_source_rgb(.68, .69, .66)
         ctx.set_font_size(17)
         ctx.move_to(105, 570)
-        ctx.show_text("Opening lobby" if lobby else "Loading map" if name else "Opening main menu")
+        ctx.show_text(message)
         # A moving light signals activity without inventing a completion percentage.
         ctx.set_source_rgb(.19, .19, .17)
         ctx.rectangle(106, 605, 1068, 2)
@@ -205,46 +211,40 @@ def draw_loading_screen(size):
         ctx.fill()
         return True
 
-    def reveal():
-        window.get_window().lower()
+    def reveal(token):
+        nonlocal animating
+        if announced is token:
+            animating = False
+            window.get_window().lower()
         return False
+
+    # A preview and launch can arrive together. Keep the next line visible to GLib.
+    stdin = os.fdopen(0, "rb", buffering=0, closefd=False)
 
     def receive(fd, condition):
         nonlocal announced, animating
-        line = sys.stdin.readline()
+        line = stdin.readline()
         if not line:
             Gtk.main_quit()
             return False
         data = json.loads(line)
         if data is None:
-            announced = None
-            animating = False
-            GLib.timeout_add(250, reveal)
+            GLib.timeout_add(450 if state[2] else 900, reveal, announced)
             return True
-        arm = bool(data[4]) if len(data) > 4 else True
-        state[:] = data[:4]
+        token = announced = object()
+        state[:] = data[:-1]
         animating = True
-        # Cover the black cinematic only for automatic solo loads. Never cover
-        # profile selection, a party lobby or a startup dialog. Fail open on timeout.
-        # Only arm the startup watcher immediately before launching a new process,
-        # never on the pre-exit destination preview while the old window is still mapped.
-        if arm:
-            token = object()
-            announced = token
-
-            def mapped():
-                nonlocal announced, animating
-                if announced is not token:
-                    return
-                if not state[0] or state[2]:
-                    announced = None
-                    animating = False
-                    return
-                window.get_window().raise_()
-                GLib.timeout_add_seconds(15, lambda: announced is token and reveal())
-
-            watch_startup(GLib, mapped)
         window.queue_draw()
+        # Cover the outgoing game immediately. A preview must never arm a
+        # watcher against the old process or lower the next launch's backdrop.
+        window.get_window().raise_()
+        if data[-1]:
+            # Profile selection replaces the first game window even on a
+            # main-menu launch. Keep watching until the new window has focus.
+            # Fail open if WaW needs manual profile selection or stalls.
+            timeout = 12 if state[2] else 30 if state[0] else 6
+            GLib.timeout_add_seconds(timeout, reveal, token)
+            watch_startup(GLib, lambda: announced is token and animating, window.get_window().raise_)
         return True
 
     def animate():

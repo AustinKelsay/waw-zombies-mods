@@ -33,7 +33,7 @@ from waw_harness import lease as harness_lease
 from waw_harness import menu_rects as harness_menu_rects
 
 MOD_NAME = "waw_gauntlet"
-BZ_BUILD_VERSION = "0.27.0"
+BZ_BUILD_VERSION = "0.28.0"
 BZ_BUILD_COMMIT_RE = re.compile(r"[0-9a-zA-Z_-]+")
 STOCK_MAPS = (
     "nazi_zombie_prototype",
@@ -4855,6 +4855,18 @@ def patch_main_menu_bz(source: str) -> str:
     if "setdvar bz_kino_offline" not in text:
         text = text.replace(manual, 'setdvar bz_kino_offline "0"; ' + manual)
 
+    # Stock Host LAN appends SET_DEFAULT_MAP_AND_MODE even after opening
+    # the lobby. Only the five-map launcher can switch to the Kino package.
+    if "@MENU_HOST_LAN_CAP" in text and "BZ_KINO_MANUAL_HOST" not in text:
+        button = re.search(r'(?m)^[ \t]*CHOICE_BUTTON_FOCUS_VIS_NOHI_EX\( 3, "@MENU_HOST_LAN_CAP", [^\r\n]+', text)
+        visible = "!localVarBool( ui_hideBack )"
+        if not button or visible not in button[0] or "SETUP_ACTION_HOSTLAN" not in button[0]:
+            raise ValueError("Unexpected Host LAN button in ui/main.menu")
+        stock = button[0].replace(visible, visible + " && dvarInt( bz_kino_installed ) != 1")
+        kino = button[0].replace(visible, visible + " && dvarInt( bz_kino_installed ) == 1")
+        kino = kino.replace("SETUP_ACTION_HOSTLAN", "BZ_KINO_MANUAL_HOST").replace("name hostlan", "name bz_hostlan")
+        text = text[:button.start()] + stock + newline + kino + text[button.end():]
+
     # 1. Ensure LOCAL_ZOMBIE_RESET resets all 6 bz_*_enabled gates to 0 alongside gauntlet_enabled 0
     if "set bz_enabled 0" not in text:
         reset_re = re.compile(r'(set gauntlet_enabled 0)";')
@@ -5003,7 +5015,27 @@ def _patch_coop_lobby_menu_bz(source: str, filename: str) -> str:
 
 
 def patch_xboxlive_lobby_menu_bz(source: str) -> str:
-    return _patch_coop_lobby_menu_bz(source, "ui/xboxlive_lobby.menu")
+    text = _patch_coop_lobby_menu_bz(source, "ui/xboxlive_lobby.menu")
+    # resetServerSettings selects campaign / mak. Keep stock behavior except on
+    # a launcher boot or a queued Run whose destination is already known.
+    if "bz_reset_server" in text or "uiScript resetServerSettings;" not in text:
+        return text
+    text = text.replace("uiScript resetServerSettings;", """
+            setdvar bz_reset_server "1";
+            execNowOnDvarIntValue bz_kino_host_boot 1 "set bz_reset_server 0";
+            execNowOnDvarIntValue gauntlet_pending_transition 1 "set bz_reset_server 0";
+            setdvar bz_kino_host_boot "0";
+            uiScript openMenuOnDvar bz_reset_server 1 bz_stock_server_settings;
+    """, 1)
+    end = text.rindex("}")
+    return text[:end] + """
+    menuDef
+    {
+        name bz_stock_server_settings
+        rect 0 0 1 1 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP
+        onOpen { close self; uiScript resetServerSettings; }
+    }
+""" + text[end:]
 
 
 def patch_systemlink_lobby_menu_bz(source: str) -> str:
@@ -5156,7 +5188,7 @@ def patch_pause_menu(source: str) -> str:
 
 
 def patch_player_profile(source: str) -> str:
-    """Take the stock No branch once when a private solo launch finds no online accounts."""
+    """Take the stock No branch once when a private launch finds no online accounts."""
     if "bz_offline_once" in source:
         return source
     anchor = "uiScript openPopupmenuProfileCreateCallback;"

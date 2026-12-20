@@ -1012,14 +1012,40 @@ stock order. They stayed in bind pose with v0.9.9 (Classic and Enhanced) and wit
 that moved the order. The model matched all 11 bisection runs. The fixed build animated in both
 Classic and Enhanced.
 
+### Five-map co-op launcher
+
+Use Tailscale for remote coordinator checks or the same private LAN at home. Restrict TCP 28961 (launcher) and UDP 28960 (WaW) to the intended peers. Never forward either port on a public router. The coordinator binds one local address, preferring 100.64.0.0/10 over RFC1918. Use `--bind` to select another private address. Explicit loopback is available for isolated tests. WaW manages its own UDP socket.
+
+Run the focused gate from the repository root.
+
+```sh
+python3 -m unittest tests/test_kino_coop.py tests/test_kino_switch.py tests/test_kino_addon.py tests/test_kino_menus.py tests/test_kino_windows_kit.py
+```
+
+The WAW1 invite contains the endpoint, session ID, expiry and a random 256-bit secret. Only the latest unused invite is valid, for five minutes. Enrollment proves possession using HMAC-SHA256 and a client nonce. Both sides derive an independent guest key from the secret, session, guest ID and both nonces. The authenticated reply masks the one session password with a separate HMAC output. Each poll authenticates the session, guest ID, nonce and timestamp. The host checks a 60-second clock window and remembers accepted nonces through expiry. Responses authenticate the exact request and state bytes. Map, mode or game port changes require a higher epoch. An outage backs off to eight seconds between attempts. There is no TLS dependency or confidentiality for state metadata. Use a private channel to share the invite and treat clipboard history as sensitive.
+
+**Isolated check on 2026-12-20** used disposable copies of the private Kino Proton profile, the 0.27.0 packages, Xvfb and Steam WaW 1.7. The real host reached the requested socket, party flags and Kino lobby. A separate guest run enrolled against a loopback test coordinator and reached the LAN scan. Querying `g_password` in both games returned the generated value. The separate client `password` reset to empty during profile selection. WaW echoed `dvar set g_password` during the reload even with logging paused for the assignment. Leaving logging off prevents readiness detection. Both normal exits removed the temporary config and saved archives without the password. No tested profile config contained the value. The pinned Windows Python 3.11.9 embedded runtime also performed loopback enrollment and polling under Proton. This does not test native Windows dialogs or firewall behavior.
+
+**0.28.0 follow-up on 2026-12-20.** Steam WaW 1.7 ran in the isolated `kino-compat/verify/test` prefix with a named offline player, headless Weston and private fullscreen Xwayland. At 1280×720 the launcher's Solo menu opened Roguelite on Kino. A separate accelerated run reached Der Riese → Kino → Nacht with a single Run ID and Stages 1, 2 and 3. A disposable script override fixed the route, shortened Stages and moved a zombie into view to check the attached head, torso and limbs. No changes to the distributed scripts were needed. Keep enough software rendering threads available on this rig. With six llvmpipe threads the stock level could render black at 720p even after spawn. With twenty it rendered normally.
+
+With the isolated copy of `default.bik` present and the launcher backdrop lowered, the Solo briefing showed theatre art. `R_Cinematic_BinkOpen` still tried the fallback after looking for `kinodertoten_load` under `main/video` and `raw/video`. Setting `r_inGameVideo 0` did not prevent that lookup. No reliable mod-only switch to skip the movie was found. Leave Steam files alone. Check the visual result separately on native Windows.
+
+A non-terminal host copied a private invite and opened the selected Zombies lobby. Using **Game Setup** to change Kino → Der Riese → Kino and Gauntlet → Roguelite kept the correct map and mode. Neither Apply nor lobby initialization wrote `ui_mapname mak`. Check both `ui_mapname` and the published `party_mapname`. WaW’s hidden stock map list can still point to Semper Fi when using the five-map picker.
+
+Replaying two recorded script handoffs between real host processes restored the Kino and Nacht lobbies with **Continue Run**. Selecting **Cooperative → Host LAN** from the launcher menu opened Enhanced on Kino, both from stock and when rehosting on Kino. A one-player attempt to start a private match stopped at WaW’s two-player requirement. In separate runs a loopback coordinator moved a guest through the same three packages. Each opened the LAN browser without a click. After profile selection, the client `password` matched the generated password on both stock and Kino. The saved session logs were free of password lines and invites. These checks exercise the launcher, profiles and lobby UI on one PC.
+
+To repeat, use a disposable copy of a marked Kino profile with a named player, a private display and the harness's guarded process teardown. Run `extras/kino/play.py --root <copy> --coop-host --bind 127.0.0.1`. In a separate run, use `--coop-join` with a test host advertising a ready lobby. With a named local profile and no online accounts, expect automatic offline selection. Check that the replacement game window accepts keyboard input. Compare the game dvars against the transient config in memory. Record only match flags. Quit normally and check the archives, profile configs and remaining temporary files for the credential. Never publish raw logs, config files, invites or screenshots of the console.
+
+**Two licensed PCs still required.** Verify LAN discovery and Tailscale discovery separately. A routed connection may carry the coordinator without carrying WaW LAN discovery. Test an incorrect lobby password on a disposable guest, then a valid one, and record actual admission or rejection. Interrupt only the coordinator TCP path during play, confirm the guest stays in WaW, restore TCP and cross Kino → stock → Kino. Check the rejoin, roster and inventories on both PCs. Revocation stops future coordinator updates. It cannot evict an existing WaW player or undo knowledge of a lobby password.
+
 ### Next real two-player playtest checklist (#130, #123, #131)
 
 1. Both players install the same candidate release artifacts; compare
    `scripts/preflight_fingerprint.py` / `scripts/preflight_fingerprint.ps1` results and stock-zone
-   hashes. Enable console logging on both. The host opens Cooperative → Host LAN (System Link)
-   and forwards UDP 28960; the friend uses the console command `/connect <host public IP>:28960`.
-   Confirm the host logs the incoming native party member and reports 2/4 before Start Match.
-   This is the actual v0.9.8 playtest join route, not a LAN-browser requirement.
+   hashes. Keep raw logs private. Use the private network setup above. In the five-map kit,
+   use Host and Join with a fresh invite. In stock LAN tests open Cooperative → Host LAN
+   (System Link). Guests choose the host from Find Game → LAN. Confirm the host logs the
+   incoming native party member and reports 2/4 before Start Match.
 2. Select Gauntlet on Nacht, complete the Stage with both players in the match. Keep the host and
    guest logs and a screenshot after Stage Clear and after returning to the lobby (or at any error).
    Check all six hand-back breadcrumbs, both players in the lobby, NEXT STAGE text, CONTINUE RUN,

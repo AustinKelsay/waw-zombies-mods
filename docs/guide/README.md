@@ -44,9 +44,9 @@ python3 scripts/build_guide.py --art --previews dist/guide/art-previews  # compa
 | 5–16 | I · Enhanced Mode: Stations, Paying at a Station, Room sounds, Classes, Perks, Apex Perks, Pack-a-Punch, Bonus Points, Pack Leader, Elite zombies (two pages) | "Gear up." |
 | 17–23 | II · The Arsenal: the six weapons, a page per pair, War Club, melee slot, Mystery Box | "New hardware." |
 | 24–27 | III · Squad and Movement: Companions, Squad cues, Movement | "Bring backup." |
-| 28–36 | IV · The Zombie Gauntlet: Kino setup and LAN play, how a Run works, Directives, Bounties and Requisitions, Boons, what you keep, Roguelite, Perk Machine signs | "One run. New stages." |
-| 37–42 | V · The Workshop: art direction, motion, under the hood, timeline, what's cooking | "Built fast. Still cooking." |
-| 43 | Back cover: install and get started | |
+| 28–37 | IV · The Zombie Gauntlet: Kino setup and private co-op invites, how a Run works, Directives, Bounties and Requisitions, Boons, what you keep, Roguelite, Perk Machine signs | "One run. New stages." |
+| 38–43 | V · The Workshop: art direction, motion, under the hood, timeline, what's cooking | "Built fast. Still cooking." |
+| 44 | Back cover: install and get started | |
 
 A small script at the end of `guide.html` fills in the page numbers, so you never edit them by hand:
 - every page's folio number (`NN / total`);

@@ -8,6 +8,88 @@ from extras.kino import play
 
 
 class KinoSwitch(unittest.TestCase):
+    def test_coop_log_redaction_even_on_crash_and_previous_session(self):
+        from extras.kino import coop
+        from io import StringIO
+        import sys
+        root = Path(self.enterContext(TemporaryDirectory()))
+        mod = root / "mods" / play.MOD / "kino"
+        mod.mkdir(parents=True)
+        for name in ("mod.ff", "waw_gauntlet.iwd"):
+            (mod / name).touch()
+        start = play.Start(play.KINO, "gauntlet", lobby=True)
+        host = coop.Host(start, 28960)
+        self.enterContext(host.serve("127.0.0.1", 0))
+        invite = host.issue_invite()
+        output = StringIO()
+        with patch.object(sys, "stdin", StringIO(invite + "\n")), patch.object(sys, "stdout", output):
+            guest = play.join()
+        host.state = coop.State(play.KINO, "gauntlet", 28960, 1, True)
+        (mod / "console.log").write_text('earlier old-secret and other-key\n'
+                                        'dvar set G_PASSWORD old-secret\n"password" is: "other-key"\n'
+                                        '--token=old-token\nlater old-token\nprevious\n'
+                                        '"g_password" is: "older-pass^7" default: ""\necho older-pass\n')
+
+        def fail(command, folder, logfile, *args, **kwargs):
+            self.assertNotIn(guest.password, str(command))
+            self.assertNotIn(invite, str(command))
+            self.assertNotIn(guest.key.hex(), str(command))
+            cfg = (mod / command[-1]).read_text()
+            self.assertIn(f'set g_password "{host.password}"', cfg)
+            self.assertIn(f'set password "{host.password}"', cfg)
+            logfile.write_text(f'dvar set g_password {host.password}\n"password" is: "{host.password}"\n'
+                               f'{invite}\n{guest.key.hex()}\nother {host.password}\ncheckpoint\n')
+            raise OSError("simulated game error")
+
+        with patch.object(play.build, "verify_lan"), patch.object(play, "launch", fail), \
+                patch.object(sys, "stdout", output), self.assertRaisesRegex(OSError, "simulated"):
+            play.run(start, root, ["game"], root, root / "sessions", coordinator=guest)
+        self.assertFalse(list(root.rglob("resume.cfg")))
+        self.assertFalse((mod / "console.log").exists())
+        archives = "".join(p.read_text() for p in (root / "sessions").rglob("*.log"))
+        self.assertIn("previous", archives)
+        self.assertIn("checkpoint", archives)
+        for sensitive in ("old-secret", "other-key", "old-token", "older-pass", guest.password, invite, guest.key.hex()):
+            self.assertNotIn(sensitive, archives + output.getvalue())
+
+    def test_coop_resume_cleared_while_game_is_open_without_a_backdrop(self):
+        from extras.kino import coop
+        root = Path(self.enterContext(TemporaryDirectory()))
+        host = coop.Host(play.Start(play.KINO, "gauntlet"), 28960)
+        self.enterContext(host.serve("127.0.0.1", 0))
+        guest = coop.Guest(host.issue_invite())
+        guest.poll()
+        cfg = root / "resume.cfg"
+        log = root / "console.log"
+        for peer, role, marker in ((host, "host", "      dvar set party_iamhost 1"),
+                                   (guest, "guest", "Scanning for servers on the local network")):
+            cfg.write_text(f'set gauntlet_run_id "run_23"\nset g_password "{host.password}"\n')
+            log.write_text("starting\n")
+
+            def wait(timeout):
+                if child.wait.call_count == 3:
+                    self.assertEqual(cfg.read_bytes(), b"")
+                    return 0
+                self.assertIn(host.password, cfg.read_text())
+                if child.wait.call_count == 2:
+                    with log.open("a") as stream:
+                        stream.write(marker + "\n")
+                raise subprocess.TimeoutExpired("game", timeout)
+
+            with self.subTest(role=role), patch.object(subprocess, "Popen") as popen:
+                child = popen.return_value.__enter__.return_value
+                child.wait.side_effect = wait
+                play.launch(["game", "+set", "bz_kino_boot", role, "+exec", "resume.cfg"],
+                            root, log, None, coordinator=peer, resume_cfg=cfg)
+
+    def test_command_line_secrets_are_rejected_without_echo(self):
+        from io import StringIO
+        for args in (["--token", "retired-code"], ["--coop-join", "WAW1-private"]):
+            with patch("sys.argv", ["play.py", *args]), patch("sys.stderr", new_callable=StringIO) as err:
+                with self.assertRaises(SystemExit):
+                    play.main()
+                self.assertNotIn(args[-1], err.getvalue())
+
     def test_linux_runtime_selection_and_teardown_binary(self):
         with TemporaryDirectory() as tmp:
             steam = Path(tmp) / "Steam Library"
@@ -64,15 +146,63 @@ class KinoSwitch(unittest.TestCase):
 
     def test_coordinated_host_and_guest_args_and_lobby_normalization(self):
         from extras.kino import coop
-        host = coop.Host(play.Start(play.KINO, "roguelite", lobby=True), 28960, "code123")
+        host = coop.Host(play.Start(play.KINO, "roguelite", lobby=True), 28960)
         switched = play.follow(self.session(), False)
         self.assertFalse(switched.lobby)
         normalized = play.coordinated_start(switched, host)
         self.assertTrue(normalized.lobby)
+        self.enterContext(host.serve("127.0.0.1", 0))
+        guest = coop.Guest(host.issue_invite())
         guest_args = play.arguments(play.Start(play.KINO, "roguelite", lobby=True), "resume.cfg",
-                                    coordinator=coop.Guest("127.0.0.1:28961", "code123"))
+                                    coordinator=guest)
         self.assertEqual(guest_args[guest_args.index("bz_kino_installed") + 1], "1")
         self.assertNotIn("ui_autoContinue", guest_args)
+
+    def test_enhanced_reveal_waits_for_script_spawn_after_engine_spawn(self):
+        with TemporaryDirectory() as tmp, patch.object(play.subprocess, "Popen") as popen:
+            folder = Path(tmp)
+            log = folder / "console.log"
+            log.write_bytes(b"*** CLIENT SPAWN 0\n")
+            shown = []
+
+            def wait(timeout):
+                if shown:
+                    return 0
+                if log.stat().st_size > 30:
+                    self.fail("script spawn never revealed the game")
+                if child.wait.call_count == 2:
+                    with log.open("ab") as stream:
+                        stream.write(b"BZ_EVENT|PLAYER_SPAWN|t=1250\n")
+                raise subprocess.TimeoutExpired("WaW", timeout)
+
+            child = popen.return_value.__enter__.return_value
+            child.wait.side_effect = wait
+            play.launch(["WaW", "+set", "bz_enabled", "1", "+map", play.KINO], folder, log, folder, shown.append)
+            self.assertEqual(child.wait.call_count, 3)
+            self.assertEqual(shown, [None])
+
+    def test_frontend_reveal_waits_for_profile_or_lobby_readiness(self):
+        cases = (
+            ([], b"dvar set ui_playerProfileAlreadyChosen 1"),
+            (["+set", "bz_kino_boot", "host"], b"dvar set party_iamhost 1"),
+            (["+set", "bz_kino_boot", "guest"], b"Scanning for servers on the local network"),
+        )
+        for args, marker in cases:
+            with self.subTest(args=args), TemporaryDirectory() as tmp, patch.object(play.subprocess, "Popen") as popen:
+                folder = Path(tmp)
+                log = folder / "console.log"
+                log.write_bytes(marker + b"\n" + b"." * 70000)
+                child = popen.return_value.__enter__.return_value
+                child.wait.side_effect = [subprocess.TimeoutExpired("game", 0.1)] * 2 + [0]
+                shown = []
+                play.launch(["WaW", *args], folder, log, folder, shown.append)
+                self.assertEqual(shown, [None])
+
+    def test_backdrop_names_the_role_and_clipboard_result(self):
+        from extras.kino import window
+        for status, expected in (("waiting", "Waiting"), ("guest", "Find Game"), ("copied", "INVITE COPIED")):
+            self.assertIn(expected, " ".join(window.loading_text("ROGUELITE", True, status, play.KINO)))
+        self.assertNotIn("COPIED", window.loading_text("ROGUELITE", True, "", play.KINO)[0])
 
     def test_named_profile_validation_rejects_empty_and_temp(self):
         with TemporaryDirectory() as tmp:

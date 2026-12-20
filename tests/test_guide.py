@@ -51,6 +51,14 @@ class GuideContractTests(unittest.TestCase):
         self.assertIn(f"Version {version}", text, "cover version line is stale")
         self.assertIn(f"· v{version}<br>", text, "back-cover version line is stale")
 
+    def test_private_invites_and_stage_rejoin_are_explained(self) -> None:
+        text = build_guide.GUIDE_HTML.read_text(encoding="utf-8")
+        page = text.split("<!-- PRIVATE CO-OP -->", 1)[1].split("</section>", 1)[0]
+        for term in ("Tailscale", "LAN", "Host Kino Co-op.cmd", "Join Kino Co-op.cmd", "5 min",
+                     "Start Fresh Run", "Continue Run", "select the host again"):
+            self.assertIn(term, page)
+        self.assertNotIn("WAW1-", page)
+
     def test_guide_has_pages(self) -> None:
         self.assertGreater(build_guide.html_page_count(), 0)
 

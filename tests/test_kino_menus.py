@@ -101,6 +101,59 @@ class TestKinoMenus(MenuSession):
         self.assert_mode(menus, ENHANCED)
         self.assertEqual(menus.dvars.get("gauntlet_roguelite"), "0")
 
+    def test_only_manual_parties_can_see_or_edit_the_lobby_password(self):
+        setup = self.session().texts["pc_gamesetup_coop.menu"]
+        password, = (line for line in setup.splitlines() if '"g_password"' in line)
+        self.assertIn("dvarInt( bz_kino_hide_password ) != 1", password)
+        self.assertIn('"Private invite password", when( dvarInt( bz_kino_hide_password ) == 1 )', setup)
+
+    def test_main_menu_host_lan_uses_the_launcher_only_with_kino_installed(self):
+        import build_mod
+        source = self.session().texts["main.menu"] + (
+            '\nCHOICE_BUTTON_FOCUS_VIS_NOHI_EX( 3, "@MENU_HOST_LAN_CAP", SETUP_ACTION_HOSTLAN, '
+            'CLEARUIHINT;, ;, when( !localVarBool( ui_hideBack ) ), name hostlan )'
+        )
+        patched = build_mod.patch_main_menu_bz(source)
+        self.assertEqual(build_mod.patch_main_menu_bz(patched), patched)
+        stock, kino = patched.splitlines()[-2:]
+        self.assertIn("SETUP_ACTION_HOSTLAN", stock)
+        self.assertIn("dvarInt( bz_kino_installed ) != 1", stock)
+        self.assertIn("BZ_KINO_MANUAL_HOST", kino)
+        self.assertIn("dvarInt( bz_kino_installed ) == 1", kino)
+        action = self.session().texts["gauntlet_menus.inc"].split("#define BZ_KINO_MANUAL_HOST")[1].split("\n\n")[0]
+        self.assertIn('bz_kino_mounted 0 "set bz_kino_request coop; quit"', action)
+        self.assertIn('bz_kino_mounted 1 "set bz_kino_boot host;', action)
+        self.assertIn("BZ_KINO_LAN_BOOT", action)
+
+    def test_launcher_host_skips_stock_campaign_reset_once_and_publishes_final_map(self):
+        import build_mod
+        source = """{
+            menuDef { onOpen { uiScript resetServerSettings; } }
+            GAUNTLET_COOP_LOBBY_STATUS_PANEL( 52, 204, 345 )
+        }"""
+        patched = build_mod.patch_xboxlive_lobby_menu_bz(source)
+        self.assertEqual(build_mod.patch_xboxlive_lobby_menu_bz(patched), patched)
+        self.assertEqual(patched.count("uiScript resetServerSettings;"), 1)
+        self.assertIn("execNowOnDvarIntValue bz_kino_host_boot 1", patched)
+        self.assertIn('setdvar bz_kino_host_boot "0"', patched)
+        self.assertIn("openMenuOnDvar bz_reset_server 1 bz_stock_server_settings", patched)
+        menus = self.session()
+        inc = menus.texts["gauntlet_menus.inc"]
+        self.assertIn("set bz_kino_host_boot 1; openmenu menu_xboxlive_lobby", inc)
+        self.assertIn("set logfile 0; setfromdvar password g_password; set logfile 2; openmenu pc_join_unranked", inc)
+        restore = inc.split("#define GAUNTLET_COOP_LOBBY_RESTORE_ACTION", 1)[1].split("\n\n", 1)[0]
+        self.assertEqual(restore.count("xupdatepartystate"), 1)
+        self.assertGreater(restore.index("xupdatepartystate"), restore.rindex("ui_mapname"))
+
+    def test_five_map_apply_bypasses_the_hidden_campaign_feeder(self):
+        setup = self.session().texts["pc_gamesetup_coop.menu"]
+        for name in ("accept_bz_enhancements", "accept_gauntlet_fresh"):
+            action = setup.split(name, 1)[1].split("action", 1)[1].split("}", 1)[0]
+            self.assertNotIn("uiScript acceptServerSettings;", action)
+            self.assertIn("openMenuOnDvarNot bz_kino_installed 1 bz_accept_stock_settings", action)
+            self.assertIn('bz_kino_installed 1 "set g_gametype zom"', action)
+        self.assertIn("onOpen { close self; uiScript acceptServerSettings; }", setup)
+
     def test_host_can_apply_all_five_maps_and_change_selection(self):
         for mode, name in product(MODES, (*START_MAPS, KINO)):
             with self.subTest(mode=mode, map=name):

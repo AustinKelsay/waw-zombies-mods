@@ -366,7 +366,7 @@ class TestGauntletMenusAndPatchers(unittest.TestCase):
     def test_queued_start_match_reasserts_the_queued_map_and_leaves_classic_start_stock(self) -> None:
         # #130: the host's Start Match sets ui_mapname from gauntlet_next_map, beside SetUINextLevel().
         inc = (self.vhm.DEFAULT_MOD_UI_DIR / "gauntlet_menus.inc").read_text(encoding="ascii")
-        macro = inc.split("#define GAUNTLET_COOP_QUEUED_START_ACTION", 1)[1].split("\n\n", 1)[0]
+        macro = inc.split("#define GAUNTLET_COOP_QUEUED_LOCK_ACTION", 1)[1].split("\n\n", 1)[0]
         for map_name in ("nazi_zombie_prototype", "nazi_zombie_asylum", "nazi_zombie_sumpf", "nazi_zombie_factory"):
             self.assertIn(
                 f'execOnDvarStringValue "gauntlet_next_map" {map_name} "set ui_mapname {map_name}";', macro
@@ -478,7 +478,7 @@ class TestGauntletMenusAndPatchers(unittest.TestCase):
         inc = (self.vhm.DEFAULT_MOD_UI_DIR / "gauntlet_menus.inc").read_text(encoding="ascii")
         restore_macro = inc.split("#define GAUNTLET_COOP_LOBBY_RESTORE_ACTION", 1)[1].split("\n\n", 1)[0]
         for map_name in ("nazi_zombie_prototype", "nazi_zombie_asylum", "nazi_zombie_sumpf", "nazi_zombie_factory"):
-            self.assertIn(f'execOnDvarStringValue "gauntlet_next_map" {map_name} "set ui_mapname {map_name}; xupdatepartystate";', restore_macro)
+            self.assertIn(f'execOnDvarStringValue "gauntlet_next_map" {map_name} "set ui_mapname {map_name}";', restore_macro)
             self.assertIn(f'uiScript closeMenuOnDvar "gauntlet_next_map" {map_name} "popup_summary_body";', restore_macro)
             self.assertNotIn(f'"gauntlet_next_map" "{map_name}"', restore_macro)
 

@@ -3,12 +3,14 @@ import argparse
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime
+import getpass
 import json
 import os
 from pathlib import Path
 import re
-import shutil
+import stat
 import subprocess
+import sys
 from tempfile import TemporaryDirectory, mkdtemp
 from zipfile import BadZipFile
 
@@ -65,7 +67,7 @@ class Start:
     mode: str = "menu"
     config: str = ""
     lobby: bool = False
-    manual_menu: bool = False
+    status: str = ""
     excluded: tuple[str, ...] = ()
 
 
@@ -156,7 +158,7 @@ def arguments(start, config_name, coordinator=None):
     mod = MOD + ("/kino" if start.map == KINO else "")
     settings = dict(fs_game="mods/" + mod, logfile=2, developer=0, com_introPlayed=1, com_startupIntroPlayed=1)
     settings["bz_kino_mounted"] = int(start.map == KINO)
-    host_lobby = start.lobby and not start.manual_menu and not coordinator
+    host_lobby = start.lobby and not coordinator
     if coordinator or host_lobby:
         # WaW folds excess +commands into the last dvar. Keep socket and
         # frontend setup here, and put the host's remaining dvars in resume.cfg.
@@ -168,7 +170,7 @@ def arguments(start, config_name, coordinator=None):
     else:
         settings.update(mode_settings(start))
     args = [arg for key, value in settings.items() for arg in ("+set", key, str(value))]
-    if isinstance(coordinator, coop.Host) or start.config or start.excluded or host_lobby:
+    if coordinator or start.config or start.excluded or host_lobby:
         args.extend(["+exec", config_name])
     if not coordinator and start.map and not start.lobby:
         if start.mode != "classic":
@@ -205,8 +207,11 @@ def run_config(start):
 def lan_config(start, coordinated=True):
     settings = mode_settings(start)
     settings.update(bz_kino_coop_coord=int(coordinated), gauntlet_start_map=start.map)
+    settings.update(ui_mapname=start.map, ui_gametype="zom", ui_netGametypeName="zom",
+                    g_gametype="zom", zombiemode=1, arcademode=0,
+                    waw_game_mode=("classic", "enhanced", "gauntlet", "roguelite").index(start.mode))
     if start.mode in ("classic", "enhanced"):
-        settings.update(bz_lobby_map=start.map, waw_game_mode=int(start.mode == "enhanced"))
+        settings["bz_lobby_map"] = start.map
     if start.config:
         settings["gauntlet_next_map"] = start.map
     return "".join(f"set {key} {value}\n" for key, value in settings.items()) + run_config(start)
@@ -230,7 +235,7 @@ def _proton_bin(command):
     return command[0]
 
 
-def stop_game(process, command, private_prefix):
+def stop_game(process, command, private_prefix, *, env=None):
     """Request WM_CLOSE first. Limit escalation to this child or the locked private prefix."""
     if process.poll() is not None:
         return
@@ -239,7 +244,7 @@ def stop_game(process, command, private_prefix):
     else:
         task = [_proton_bin(command), "runinprefix", "taskkill", "/IM", "CoDWaW.exe"]
     try:
-        subprocess.run(task, timeout=5, check=False)
+        subprocess.run(task, timeout=5, check=False, env=env)
         process.wait(timeout=8)
     except (subprocess.TimeoutExpired, OSError):
         if private_prefix is None:
@@ -265,23 +270,151 @@ def _announce(show, start, *, arm=True):
         show(start)
 
 
+def host_address(bind):
+    addresses = coop.detect_host_endpoints()
+    if bind is not None:
+        return bind, addresses.get(bind, coop.network(bind))
+    if not addresses:
+        raise ValueError("No Tailscale or LAN IPv4. Sign into Tailscale or connect to home Wi-Fi, "
+                         "then retry or specify --bind with your private IPv4.")
+    address, label = next(iter(addresses.items()))
+    if label == "private LAN":
+        print("Tailscale not detected. Using LAN for friends at home. For remote play, "
+              "sign into Tailscale on both PCs and restart Host.")
+    return address, label
+
+
+def copy_invite(text):
+    if os.name == "nt":
+        commands = [[str(Path(os.environ["SystemRoot"]) / "System32/clip.exe")]]
+    else:
+        commands = [["wl-copy"], ["xclip", "-selection", "clipboard"]]
+    for cmd in commands:
+        try:
+            subprocess.run(cmd, input=text.encode("ascii"), timeout=2, check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return True
+        except (OSError, subprocess.SubprocessError):
+            continue
+    return False
+
+
+def share_invite(host):
+    token = host.issue_invite()
+    copied = copy_invite(token)
+    if sys.stdout.isatty():
+        print("Invite (private, one friend, five minutes):", token, flush=True)
+    elif not copied:
+        raise RuntimeError("Cannot show the invite in redirected output. Run Host in a terminal.")
+    if copied and not sys.stdout.isatty() and os.name != "nt":
+        try:
+            subprocess.run(["notify-send", "WaW Zombies", "Private co-op invite copied to clipboard"],
+                           timeout=2, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    if copied:
+        print("Invite copied. Paste it privately to your friend.", flush=True)
+    return copied
+
+
+def host_controls(host):
+    # Poll the console from the launch loop. Never read from a pipe or block on input.
+    if not sys.stdin.isatty():
+        return
+    if os.name == "nt":
+        import msvcrt
+        if not msvcrt.kbhit():
+            return
+        key = msvcrt.getwch()
+    else:
+        import select
+        if not select.select([sys.stdin], [], [], 0)[0]:
+            return
+        key = sys.stdin.readline().strip()
+    if key.lower() == "i":
+        share_invite(host)
+    elif key.lower() == "x":
+        host.invalidate()
+        print("Unused invite canceled.", flush=True)
+    elif key.lower() == "r":
+        host.revoke_all()
+        print("All coordinator access revoked. Restart Host to change the lobby password.", flush=True)
+
+
+def join():
+    text = getpass.getpass("Paste invite and press Enter: ") if sys.stdin.isatty() else sys.stdin.readline(128)
+    text = text.strip()
+    address, number = coop.parse_invite(text).address
+    print(f"Joining {address}:{number} via {coop.network(address)}...", flush=True)
+    return coop.Guest(text)
+
+
+SENSITIVE = re.compile(rb'(?i)\b(?:g_password|password|token)\b|WAW1-')
+ASSIGNMENT = re.compile(
+    rb'(?i)\b(?:g_password|password|token)\b"?(?:\s*(?:is\s*:|[:=])\s*|\s+)(?:"([^"]+)"|([^\s";]+))')
+
+
+def archive(logfile, destination, coordinator):
+    # WaW can echo dvars again on profile changes. Never move a raw log into sessions.
+    secrets = {coordinator.password.encode("ascii")} if coordinator else set()
+    if isinstance(coordinator, coop.Guest):
+        secrets.update((coordinator.key, coordinator.key.hex().encode()))
+    with logfile.open("rb") as source:
+        # A previous session's unlabeled echoes can precede the first assignment.
+        for line in source:
+            for match in ASSIGNMENT.finditer(line):
+                # WaW may append a color reset inside the dvar's quotes.
+                value = (match[1] or match[2]).removesuffix(b"^7")
+                if value:
+                    secrets.add(value)
+        source.seek(0)
+        with destination.open("xb") as output:
+            for line in source:
+                if not SENSITIVE.search(line) and not any(secret in line for secret in secrets):
+                    output.write(line)
+    logfile.unlink()
+
+
 def launch(command, game, logfile, private_prefix, show=None, coordinator=None, resume_cfg=None):
     guest = isinstance(coordinator, coop.Guest)
     epoch = coordinator.state.epoch if guest else None
-    loading = bool(show and "+map" in command)
-    pending_resume = resume_cfg if (resume_cfg and "+map" in command and not coordinator) else None
+    loading = bool(show)
+    # The engine announces CLIENT SPAWN before shaders and the level finish
+    # initializing. Enhanced maps signal player readiness from the scripts.
+    if "bz_kino_boot" in command:
+        role = command[command.index("bz_kino_boot") + 1]
+        reveal_marker = b"Scanning for servers on the local network" if role == "guest" else b"dvar set party_iamhost 1"
+    elif "+map" not in command:
+        reveal_marker = b"dvar set ui_playerProfileAlreadyChosen 1"
+    elif "bz_enabled" in command and command[command.index("bz_enabled") + 1] == "1":
+        reveal_marker = b"BZ_EVENT|PLAYER_SPAWN|"
+    else:
+        reveal_marker = b"*** CLIENT SPAWN 0"
+    pending_resume = resume_cfg
     offset = 0
-    with subprocess.Popen(command, cwd=game) as process:
+    display_env = {"env": show.game_env} if hasattr(show, "game_env") else {}
+    with subprocess.Popen(command, cwd=game, **display_env) as process:
         try:
             while True:
                 try:
-                    return process.wait(timeout=0.1 if (private_prefix or pending_resume) and not guest else 1)
+                    timeout = 0.1 if private_prefix or pending_resume else 1
+                    return process.wait(timeout=coordinator.delay if guest else timeout)
                 except subprocess.TimeoutExpired:
                     pass
                 if guest:
-                    state = coordinator.poll()
-                    if state and state.epoch != epoch:
+                    try:
+                        state = coordinator.poll()
+                    except (OSError, ValueError, coop.HTTPException):
+                        continue
+                    if state and state.epoch > epoch:
+                        print(f"Following host to {MAP_NAMES[state.map]}. Waiting for the lobby...", flush=True)
+                        _announce(show, Start(state.map, state.mode, lobby=True, status="waiting"), arm=False)
+                        stop_game(process, command, private_prefix, **display_env)
                         return 0
+                    if not loading and not pending_resume:
+                        continue
+                if isinstance(coordinator, coop.Host):
+                    host_controls(coordinator)
                 if not logfile.is_file():
                     continue
                 if isinstance(coordinator, coop.Host):
@@ -294,26 +427,28 @@ def launch(command, game, logfile, private_prefix, show=None, coordinator=None, 
                     stream.seek(max(0, offset - 64) if (loading or pending_resume) else max(0, logfile.stat().st_size - 32768))
                     tail = stream.read()
                     offset = stream.tell()
-                if pending_resume and (b"*** CLIENT SPAWN 0" in tail or b"GAUNTLET_EVENT|STAGE_INIT|" in tail):
+                if pending_resume and ((coordinator and reveal_marker in tail)
+                                       or b"*** CLIENT SPAWN 0" in tail or b"GAUNTLET_EVENT|STAGE_INIT|" in tail):
                     # Profile reloads on main-menu return re-execute command-line +exec files.
-                    # Clear resume.cfg once the stage has initialized so wiped runs cannot return.
+                    # Once initialized, neither credentials nor a Run should be replayed.
                     try:
                         pending_resume.write_text("", encoding="ascii")
                     except OSError:
-                        pass
-                    pending_resume = None
-                if loading and (b"*** CLIENT SPAWN 0" in tail or b"script compile error" in tail):
+                        offset = 0  # Retry if WaW still has the config open.
+                    else:
+                        pending_resume = None
+                if loading and (reveal_marker in tail or b"script compile error" in tail):
                     _announce(show, None, arm=False)
                     loading = False
-                if private_prefix is None:
+                if private_prefix is None or guest:
                     continue
                 if b"quitting..." not in tail or b"Unloaded fastfile code_post_gfx" not in tail:
                     continue
-                if show and not guest:
+                if show:
                     destination = follow(logfile.read_text(encoding="latin1"), logfile.parent.name == "kino")
                     if destination:
                         if isinstance(coordinator, coop.Host):
-                            destination = replace(destination, lobby=True)
+                            destination = coordinated_start(destination, coordinator)
                         _announce(show, destination, arm=False)
                 try:
                     # Give a clean Proton exit time to finish. wait() wakes on exit.
@@ -323,18 +458,61 @@ def launch(command, game, logfile, private_prefix, show=None, coordinator=None, 
                     process.wait(timeout=10)
                     return 0
         finally:
-            if process.poll() is None:
-                stop_game(process, command, private_prefix)
+            if not guest and process.poll() is None:
+                stop_game(process, command, private_prefix, **display_env)
 
 
 def coordinated_start(start, coordinator):
     if isinstance(coordinator, coop.Guest):
         state = coordinator.wait_ready()
-        print(f"Join {coordinator.address[0]}:{state.game_port} in Find Game > LAN.", flush=True)
-        return Start(state.map, state.mode, lobby=True)
-    if isinstance(coordinator, coop.Host):
+        print(f"{state.mode} on {MAP_NAMES[state.map]}. Join {coordinator.address[0]}:{state.game_port} "
+              "in Find Game > LAN.", flush=True)
+        return Start(state.map, state.mode, lobby=True, status="guest")
+    # Only automatic KINO_SWITCH handoffs carry a Run snapshot. Menu requests
+    # explicitly choose Solo or a lobby, even when the old process was a host.
+    if isinstance(coordinator, coop.Host) and start.config:
         return replace(start, lobby=True)
     return start
+
+
+RESUME_PREFIX = "kino-resume-"
+
+
+def plain_directory(path):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    # Exclude both symlinks and Windows junctions (including on Python 3.11).
+    return stat.S_ISDIR(info.st_mode) and not getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+
+
+def clean_resumes(base):
+    """Called with the launcher session lock held, before starting either package."""
+    for mod in (base, base / "kino"):
+        if not plain_directory(mod):
+            return
+        for tmp in mod.iterdir():
+            legacy = re.fullmatch(r"tmp[a-z0-9_]{8}", tmp.name)
+            if not legacy and not re.fullmatch(RESUME_PREFIX + r"[a-z0-9_]{8}", tmp.name):
+                continue
+            if not plain_directory(tmp):
+                continue
+            cfg = tmp / "resume.cfg"
+            files = list(tmp.iterdir())
+            if not files and not legacy:
+                tmp.rmdir()
+                continue
+            if files != [cfg] or cfg.is_symlink() or not cfg.is_file():
+                continue
+            if legacy:
+                # Older launchers used Python's generic temporary directory names.
+                with cfg.open("rb") as stream:
+                    if not stream.readline(64).startswith((b"set bz_kino_installed 1", b"set logfile 0",
+                                                          b"set gauntlet_active ", b"set gauntlet_excl_")):
+                        continue
+            cfg.unlink()
+            tmp.rmdir()
 
 
 def run(start, appdata, command, game, logs, private_prefix=None, show=None, coordinator=None, kit=None):
@@ -342,6 +520,8 @@ def run(start, appdata, command, game, logs, private_prefix=None, show=None, coo
     session = Path(mkdtemp(prefix=datetime.now().strftime("%Y%m%d-%H%M%S-"), dir=logs))
     print("Session logs:", session, flush=True)
     base = appdata / "mods" / MOD
+    if isinstance(coordinator, coop.Guest):
+        _announce(show, Start(lobby=True, status="waiting"), arm=False)
     # Verify both packages before offering a map, including Solo launches.
     build.verify_lan(base, game, kit)
     index = 0
@@ -359,13 +539,18 @@ def run(start, appdata, command, game, logs, private_prefix=None, show=None, coo
         if logfile.is_symlink():
             raise ValueError("Unexpected console log link")
         if logfile.exists():
-            shutil.move(logfile, session / f"{index:03}-previous.log")
+            archive(logfile, session / f"{index:03}-previous.log", coordinator)
         print("Starting", start.map or "main menu", start.mode, flush=True)
-        with TemporaryDirectory(dir=mod) as tmp:
+        with TemporaryDirectory(dir=mod, prefix=RESUME_PREFIX) as tmp:
             cfg = Path(tmp) / "resume.cfg"
             config = lan_config(start) if isinstance(coordinator, coop.Host) else run_config(start)
-            if start.lobby and not start.manual_menu and not coordinator:
+            if start.lobby and not coordinator:
                 config = lan_config(start, coordinated=False)
+            if coordinator:
+                config += f'set bz_kino_hide_password 1\nset logfile 0\nset g_password "{coordinator.password}"\n'
+                if guest:
+                    config += f'set password "{coordinator.password}"\n'
+                config += "set logfile 2\n"
             if config:
                 cfg.write_text(config, encoding="ascii")
             args = arguments(start, cfg.relative_to(mod).as_posix(), coordinator)
@@ -375,29 +560,36 @@ def run(start, appdata, command, game, logs, private_prefix=None, show=None, coo
                 (appdata / "__CoDWaW").unlink(missing_ok=True)
                 # WineD3D can omit skinned surfaces on any map with attached zombie models.
                 args[:0] = ["+set", "r_skinCache", "0"]
-                if not coordinator and not start.lobby and has_named_profile(appdata):
-                    args[:0] = ["+set", "bz_kino_offline", "1"]
+            if (private_prefix or start.lobby) and has_named_profile(appdata):
+                args[:0] = ["+set", "bz_kino_offline", "1"]
             with preserve_offline_profile(appdata, private_prefix):
                 options = {}
                 if coordinator:
                     options["coordinator"] = coordinator
-                if config and not coordinator and not start.lobby:
+                if config and (coordinator or not start.lobby):
                     options["resume_cfg"] = cfg
-                code = launch([*command, *args], game, logfile, private_prefix, show, **options)
-        if guest and coordinator.state.epoch != epoch:
-            if logfile.is_file():
-                shutil.move(logfile, session / f"{epoch:03}-guest.log")
+                index += 1
+                saved = session / f"{index:03}-{start.map or 'menu'}.log"
+                try:
+                    code = launch([*command, *args], game, logfile, private_prefix, show, **options)
+                finally:
+                    if logfile.is_file() and not logfile.is_symlink():
+                        archive(logfile, saved, coordinator)
+        if guest and coordinator.state.epoch > epoch:
             continue
-        if not logfile.is_file():
+        if not saved.is_file():
             return code or 1
-        index += 1
-        log = logfile.read_bytes()
-        shutil.move(logfile, session / f"{index:03}-{start.map or 'menu'}.log")
         if code or guest:
             return code
-        start = follow(log.decode("latin1"), kino)
+        start = follow(saved.read_text(encoding="latin1"), kino)
         if start and coordinator:
-            coordinator.advance(start)
+            start = coordinated_start(start, coordinator)
+            if start.lobby:
+                coordinator.advance(start)
+            else:
+                coordinator.close()
+                coordinator = None
+                print("Private co-op ended. Starting Solo.", flush=True)
     return 0
 
 
@@ -412,6 +604,7 @@ def windows_session(appdata):
         except OSError as exc:
             raise RuntimeError("Another WaW Zombies launcher is already running.") from exc
         try:
+            clean_resumes(appdata / "mods" / MOD)
             yield
         finally:
             lock.seek(0)
@@ -431,14 +624,17 @@ def start_session(stack):
     parser.add_argument("--map", choices=MAPS)
     parser.add_argument("--resolution", type=resolution, metavar="WxH", help="Override the monitor resolution")
     role = parser.add_mutually_exclusive_group()
-    role.add_argument("--coop", action="store_true", help="Open the original manual Kino party menu")
+    role.add_argument("--coop", action="store_true", help="Open a LAN host lobby without private invites")
     role.add_argument("--coop-host", action="store_true", help="Host a coordinated LAN Gauntlet on Kino by default")
-    role.add_argument("--coop-join", nargs="?", const="", metavar="HOST[:PORT]", help="Follow a LAN host")
+    role.add_argument("--coop-join", action="store_true", help="Paste a private co-op invite")
     role.add_argument("--setup", action="store_true", help="Check the Windows game and link the playtest")
     parser.add_argument("--coord-port", type=coop.port, default=28961)
     parser.add_argument("--game-port", type=coop.port, default=28960)
-    parser.add_argument("--bind", default="0.0.0.0")
-    parser.add_argument("--token", type=coop.code, help="LAN pairing code")
+    parser.add_argument("--bind", help="Local Tailscale or private LAN IPv4")
+    if any(arg.split("=")[0] == "--token" for arg in sys.argv[1:]):
+        parser.error("--token retired. Run --coop-join and paste a fresh invite at the prompt.")
+    if any("WAW1-" in arg for arg in sys.argv[1:]):
+        parser.error("Keep invites off the command line. Paste a new invite at the --coop-join prompt.")
     args = parser.parse_args()
     if args.coop_host and args.mode == "enhanced":
         parser.error("Coordinated runs require --mode gauntlet or --mode roguelite.")
@@ -481,13 +677,11 @@ def start_session(stack):
                    "+set", "r_mode", size,
                    "+set", "r_aaSamples", "1", "+set", "r_picmip_manual", "1", "+set", "r_picmip", "0",
                    "+set", "r_picmip_bump", "1", "+set", "r_picmip_spec", "1"]
-    name = args.map or (KINO if args.coop_host else "")
-    if args.coop:
-        name = KINO
+    name = args.map or (KINO if args.coop_host or args.coop else "")
     mode = args.mode
     if mode == "menu" and name:
         mode = "gauntlet" if args.coop_host else "enhanced"
-    start = Start(name, mode, lobby=args.coop or args.coop_host, manual_menu=args.coop)
+    start = Start(name, mode, lobby=args.coop or args.coop_host)
     show = coordinator = None
     if os.name != "nt":
         import fcntl
@@ -496,16 +690,26 @@ def start_session(stack):
             parser.error("Use a dedicated Kino playtest profile.")
         lock = stack.enter_context((root / ".kino.lock").open("a"))
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    if args.coop_host or args.coop_join is not None:
+        clean_resumes(appdata / "mods" / MOD)
+    if args.coop_host or args.coop_join:
         print("Choose Cancel, then No if WaW asks to create an online profile.", flush=True)
     if args.coop_host:
-        coordinator = coop.Host(start, args.game_port, args.token)
-        stack.enter_context(coordinator.serve(args.bind, args.coord_port))
-    elif args.coop_join is not None:
-        address = args.coop_join or input("Host IP (or IP:port): ").strip()
-        token = args.token or input("Pairing code: ").strip()
-        coordinator = coop.Guest(address, token, args.coord_port)
-        print("Waiting for the host lobby...", flush=True)
+        address, label = host_address(args.bind)
+        if label == "shared address space":
+            print("Tailscale unconfirmed. Verify this adapter before sharing an invite.")
+        coordinator = coop.Host(start, args.game_port)
+        stack.enter_context(coordinator.serve(address, args.coord_port))
+        print(f"Hosting on {label} {address}. Allow friends on TCP {args.coord_port} "
+              f"and UDP {args.game_port} through the private firewall.")
+        if sys.stdin.isatty():
+            print("In this window, type I then Enter for another invite, X to cancel the unused invite, "
+                  "or R to revoke all guests.")
+        if share_invite(coordinator):
+            start = replace(start, status="copied")
+    elif args.coop_join:
+        coordinator = join()
+        stack.callback(coordinator.close)
+        print("Authenticated. Waiting for the host lobby...", flush=True)
     if prefix:
         show = stack.enter_context(game_window(size))
         if show:
