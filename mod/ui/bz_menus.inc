@@ -84,7 +84,7 @@
 	WAW_FRONTEND_TEXT( bz_lobby_title, px py pw 18 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text "ENHANCED MODE", TEXTSIZE_DEFAULT, COLOR_TITLE, BZ_LOBBY_ENHANCED_VISIBLE ) \
 	WAW_FRONTEND_TEXT( bz_lobby_status_text, px (py + 19) pw 18 HORIZONTAL_ALIGN_LEFT VERTICAL_ALIGN_TOP, text "Perks, classes, gear and Companions.", TEXTSIZE_SMALL, COLOR_TEXT, BZ_LOBBY_ENHANCED_VISIBLE ) \
 	WAW_FRONTEND_TEXT( bz_lobby_kino_map, GAMEINFO_ORIGIN 110 16 CHOICE_HORIZONTAL_ALIGN VERTICAL_ALIGN_TOP, origin 96 141 text "Kino der Toten", TEXTSIZE_SMALL, COLOR_FOCUSED, when( dvarInt( bz_kino_installed ) == 1 && dvarInt( bz_enabled ) == 1 && dvarString( ui_mapname ) == "kinodertoten" ); ) \
-	WAW_FRONTEND_TEXT( bz_lobby_build_text, -66 -22 155 16 HORIZONTAL_ALIGN_CENTER VERTICAL_ALIGN_BOTTOM, text "BUILD: 0.29.0-dev", TEXTSIZE_SMALL, COLOR_TEXT, 1 )
+	WAW_FRONTEND_TEXT( bz_lobby_build_text, -66 -22 155 16 HORIZONTAL_ALIGN_CENTER VERTICAL_ALIGN_BOTTOM, text "BUILD: 0.30.0-dev", TEXTSIZE_SMALL, COLOR_TEXT, 1 )
 
 // Leave space for GAUNTLET ROGUELITE and its shadow on the 640-wide menu canvas.
 #define WAW_SOLO_SUMMARY_VIS( itemIndex, summary, condition ) \

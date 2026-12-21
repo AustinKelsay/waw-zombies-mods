@@ -1,7 +1,7 @@
 """Gauntlet Squad Station on factory."""
 import _requisitions as req
 
-SCENARIO = req.scenario("factory", "headhunter", "sharpshooter", rogue=False, locked=False)
+SCENARIO = req.scenario("factory", "headhunter", "sharpshooter", rogue=True, locked=False)
 
 
 def run(ctx):

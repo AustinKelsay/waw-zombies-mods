@@ -108,7 +108,7 @@ bounty_start( stage, cycle, start_round )
 		return;
 	}
 	level.gauntlet_economy_log_fn = ::bounty_log;
-	if ( IsDefined( level.gauntlet_test_bounty ) && level.gauntlet_test_bounty == "none" )
+	if ( GetDvarInt( "gauntlet_roguelite" ) != 1 || ( IsDefined( level.gauntlet_test_bounty ) && level.gauntlet_test_bounty == "none" ) )
 	{
 		return;
 	}

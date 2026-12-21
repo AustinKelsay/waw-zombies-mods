@@ -829,6 +829,14 @@ class TestAcidSprayerWeapon(unittest.TestCase):
         self.assertEqual(len(z_balcony.damage_events), 2)
         self.assertEqual(z_balcony.damage_events[1]["damage"], 160)
 
+        # Overlap from this player shares one tick budget. A teammate still contributes.
+        other = ElemNewFakeEntity("Guest", ent_num=1)
+        for owner, elapsed, hits in [(player, 100, 2), (other, 100, 3), (player, 249, 3), (player, 250, 4)]:
+            gsc.sim_time_ms = 5000 + elapsed
+            puddle_other.set_field("owner", owner)
+            gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_tick_acid_puddle", puddle_other)
+            self.assertEqual(len(z_balcony.damage_events), hits)
+
     def test_acid_gas_stream_mod_burned_applies_melt_and_coop_puddles_do_not_evict_teammates(self) -> None:
         _, gsc, p1 = _setup_elem_new_env(map_name="nazi_zombie_factory", pap_enabled=True)
         gsc.call(r"maps\_bz_elem_stock", "bz_elem_stock_register")

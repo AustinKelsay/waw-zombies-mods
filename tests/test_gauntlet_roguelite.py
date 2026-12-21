@@ -1323,14 +1323,15 @@ class TestPerkDrink(RogueliteCase):
                 self.assertEqual(closes, [f"BZ_EVENT|STATION_CLOSE|player=HostPlayer;menu=bz_station_perks;reason=drink"] if drinks else [])
                 if not drinks:
                     continue
-                # No second buy, Apex included, until the bottle is drunk.
-                self.assertTrue(self.gsc.call(STATIONS_MOD, "bz_stations_open_for_player", self.player, "perks", "ui"))
+                # The menu itself must stay closed until the bottle is drunk.
+                self.assertFalse(self.gsc.call(STATIONS_MOD, "bz_stations_open_for_player", self.player, "perks", "ui"))
                 self.station_ui("buy_apex:lucky")
                 self.assertEqual(self.player.get_field("score"), 18000)
                 self.drive(lambda p: p.set_field("bz_drink_raised", True))
                 self.assertEqual(self.finish_drinks(), 1)
                 self.assertTrue(self.player.get_field("bz_perks").get_item("staminup"))
                 self.assertEqual(self.player.current_weapon, "ray_gun")
+                self.assertTrue(self.gsc.call(STATIONS_MOD, "bz_stations_open_for_player", self.player, "perks", "ui"))
                 self.assertEqual([(d["perk"], d["bottle"]) for d in _events(self.gsc, "PERK_DRINK")],
                                  [("staminup", "zombie_perk_bottle_doubletap")])
 

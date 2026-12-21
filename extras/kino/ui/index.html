@@ -35,7 +35,17 @@ label{font-weight:550;font-size:15px}
 #checks b:before{content:'✓';color:var(--green);margin-right:9px}
 #checks b.warn:before{content:'!';color:var(--gold)}
 #checks p{font-size:13px;color:var(--gold);margin-top:3px}
-nav{gap:26px}
+nav{gap:24px;flex-wrap:wrap}
+#history .row{justify-content:space-between}
+#history h2{margin:0}
+#history select{width:auto;margin:0;padding:6px 10px}
+#history button{padding:6px 10px}
+#records{margin:18px 0;color:var(--gold);font-weight:650}
+#runs{max-height:42vh;overflow:auto}
+#runs article{border-top:1px solid var(--line);padding:15px 0}
+#runs strong{font-size:19px}
+#runs p{margin-top:5px}
+#runs time{font-size:13px;color:var(--dim)}
 nav button{background:none;border:0;border-bottom:3px solid transparent;border-radius:0;color:var(--dim);padding:11px 2px}
 nav [aria-pressed=true]{color:var(--gold);border-color:currentColor}
 .card{background:#192122;border:1px solid var(--line);border-radius:0 10px 10px 10px;box-shadow:0 20px 48px #0003}
@@ -94,7 +104,7 @@ a{color:var(--gold)}
  main{width:94%;padding:20px 0 12px}
  #hostForm select{padding:10px 6px}
  #coop .primary{min-height:44px;padding:9px;margin-top:8px}
- .bar .muted{font-size:13px}
+ .bar .muted{font-size:12px;max-width:48%}
  .bar{gap:5px;margin-top:10px}
  .bar button{font-size:13px;padding:5px}
  .caption{background:linear-gradient(transparent,#090f10ed 90%)}
@@ -141,6 +151,7 @@ a{color:var(--gold)}
 <nav aria-label="Launcher">
  <button data-panel="solo" aria-pressed="true">Play Solo</button>
  <button data-panel="coop" aria-pressed="false">Co-op<span> · Private &amp; Steam</span></button>
+ <button data-panel="history" aria-pressed="false">History</button>
  <button data-panel="setup" aria-pressed="false">Setup &amp; Updates</button>
 </nav>
 <div class="card">
@@ -211,6 +222,14 @@ a{color:var(--gold)}
   <button class="start" id="openSteam">Open Steam WaW</button>
  </div>
 </section>
+<section id="history" hidden>
+ <div class="row"><h2>Run history</h2><div class="row">
+ <select id="runMode" aria-label="Filter by mode"><option value="">All modes</option><option>Enhanced</option><option>Gauntlet</option><option>Roguelite</option></select>
+ <select id="runParty" aria-label="Filter by party"><option value="">All players</option><option>Solo</option><option>Co-op</option></select>
+ <button id="rescan">Refresh</button></div></div>
+ <div id="records" role="status"></div><div id="runs"></div>
+ <p>Saved on this PC from launcher and Steam logs. A partial run shows the last round recorded.</p>
+</section>
 <section id="setup" class="grid" hidden>
  <article><h2>Five-map setup</h2>
  <p id="guide"></p>
@@ -227,7 +246,7 @@ a{color:var(--gold)}
 <footer><div id="status" role="status">Standing by</div>
  <button class="primary start" id="launch" disabled>Launch WaW Zombies →</button><button id="stop" hidden>Stop</button></footer>
 </div>
-<div class="bar"><span class="muted">Keep open while playing.</span><div class="row"><button id="refresh">↻ Ready Check</button><button id="exit">Close</button></div></div>
+<div class="bar"><span class="muted">Stuck? Look up and hold Use for 3s.</span><div class="row"><button id="refresh">↻ Ready Check</button><button id="exit">Close</button></div></div>
 </main>
 <script nonce="@NONCE@">
 'use strict';
@@ -240,6 +259,47 @@ async function api(path, body) {
  if (!res.ok) throw Error('Request refused');
  return res.json();
 }
+let historyRows = [];
+function party(r) { return r.players > 1 ? 'Co-op' : r.players === 1 ? 'Solo' : 'Unknown'; }
+function renderRuns() {
+ const rows = historyRows.filter(r => (!$('runMode').value || r.mode === $('runMode').value)
+   && (!$('runParty').value || party(r) === $('runParty').value));
+ const best = {};
+ const list = $('runs');
+ list.replaceChildren();
+ function add(parent,tag,text) {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  parent.append(node);
+  return node;
+ }
+ const count = (n, noun, plural = noun+'s') => n+' '+(n === 1 ? noun : plural);
+ for (const r of rows) {
+  const card = add(list,'article','');
+  const head = add(card,'div','');
+  head.className = 'row';
+  add(head,'strong',r.mode+' · '+party(r)+' · Round '+r.round);
+  add(head,'time',r.date+' · '+(r.wipe ? 'Team wipe' : 'Last recorded'));
+  const route = Object.entries(r.maps).map(([map,round]) => {
+   best[map] = Math.max(best[map] || 0,round);
+   return maps[map] || map;
+  });
+  add(card,'p',route.join(' · '));
+  add(card,'p',(r.mode === 'Enhanced' ? '' : count(r.clears,'stage')+' cleared · '+count(r.bounties,'bounty','bounties')+' · ')
+   +count(r.elites,'elite kill')+' · '+count(r.downs,'down'));
+ }
+ $('records').textContent = rows.length ? 'Best round by map  /  '+Object.entries(best)
+   .map(([map,round]) => (maps[map] || map)+' '+round).join(' · ') : 'No matching runs recorded yet.';
+}
+async function loadRuns() {
+ $('rescan').disabled = true;
+ $('records').textContent = 'Reading local logs…';
+ try { historyRows = await api('history'); renderRuns(); }
+ catch { $('records').textContent = 'Could not read history. Try Refresh.'; }
+ finally { $('rescan').disabled = false; }
+}
+$('rescan').onclick = loadRuns;
+$('runMode').onchange = $('runParty').onchange = renderRuns;
 function buttons() {
  document.querySelectorAll('.start').forEach(b => b.disabled = busy || !Object.keys(maps).length);
  $('join').disabled ||= !confirmed;
@@ -247,6 +307,7 @@ function buttons() {
 }
 for (const tab of document.querySelectorAll('nav button')) tab.onclick = () => {
  panel = tab.dataset.panel;
+ if (panel === 'history') loadRuns();
  for (const b of document.querySelectorAll('nav button')) {
   const active = panel === b.dataset.panel;
   b.setAttribute('aria-pressed',active);
@@ -261,8 +322,9 @@ function selection() {
  $('map').selectedIndex = menu ? 0 : Math.max(1,$('map').selectedIndex);
  const rotation = mode === 'gauntlet' || mode === 'roguelite';
  $('rotation').hidden = !rotation;
- $('tip').hidden = rotation;
+ $('tip').hidden = false;
  $('tip').textContent = menu ? 'Pick a mode above to start on a specific map.' : 'Play a single map with enhanced perks and weapons.';
+ if (rotation) $('tip').textContent = mode === 'gauntlet' ? 'Survival with full shops. Requisitions from Stage 5.' : 'Random machines, challenges and a Boon after each stage.';
  $('sub').textContent = menu ? 'Solo · 5 maps' : 'Solo · ' + mode;
  $('destination').textContent = menu ? 'Main Menu' : maps[$('map').value];
  for (const box of $('exclude').querySelectorAll('input')) {

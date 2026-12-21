@@ -4,6 +4,14 @@ This runbook documents how operators and agents run the automated verification q
 
 ---
 
+## v0.30.0 playtest
+
+Run these in the isolated test profile after building with `python3 scripts/build_mod.py --profile test`.
+
+- `python3 scripts/run_scenarios.py --skip-build --scenario gauntlet_survival_factory unstuck_factory acid_sprayer_damage_factory boons_roguelite boons_cycle_transition requisitions_factory classic_mode_isolation` exercises the mode split, recovery gesture, cooldown, damage, rewards and shops.
+- `python3 scripts/run_scenarios.py --skip-build --scenario finite_perk_station --retries 0` opts in to sending two solo test menu screenshots to `finite/mistral-5-nano` via Pi. The model picks the next Juggernog tier. The harness clicks the menu and checks the actual score and perks. No model tools, project context, gameplay logs or fallback model are used. This tests one shopping sequence. It does not play a full match.
+- For the guest regression, start a two-PC run, buy Juggernog, bleed out, spectate a teammate with Juggernog, and respawn. Check the guest can buy Tier I once for 2,500 before II becomes available. Repeat after a map change and check the host retains their own perks. The offline ownership test simulates the stale flags. A live guest is still required for confirmation.
+
 ## v0.29.0 release checks · 20 December 2026
 
 - **Spike 1** — The [solo Kino runs](#kino-directives-and-bounties) exercised Directives, Bounties, payouts, power and traps. Some used forced rolls or accelerated rounds. Offline tests cover guest melee recovery and Acid effect limits. Engine world fire can still flare orange.

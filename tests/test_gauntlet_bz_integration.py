@@ -118,15 +118,16 @@ class TestGauntletBzIntegration(unittest.TestCase):
             patched.index("level thread round_think();"),
         )
 
-    def test_boon_is_earned_at_cycle_clear_only_and_restored_by_guid(self):
+    def test_roguelite_boon_is_earned_at_first_clear_and_restored_by_guid(self):
         dvars = _make_enhanced_dvars()
+        dvars.set("gauntlet_roguelite", "1")
         mode = GAUNTLET_MODE_MOD
         boons = r"maps\_gauntlet_boons"
         factory = GauntletBzRuntime(MOD_ROOT, dvars)
         factory.level.set_field("script", "nazi_zombie_factory")
         factory.call(BZ_HOOKS_MOD, "bz_init")
         stage = factory.call(GAUNTLET_STATE_MOD, "init_fresh_run", "test", "nazi_zombie_factory")
-        stage.set_field("stage", 4)
+        stage.set_field("stage", 1)
         factory.level.set_field("gauntlet_state", stage)
         for guid in ("1001", "1002"):
             player = _make_player(factory, guid, "Player" + guid)
@@ -638,9 +639,10 @@ class TestGauntletBzIntegration(unittest.TestCase):
                     return False
                 return super().call(module_path, func_name, *args)
 
-        for start in displays:
-            with self.subTest(start=start):
+        for start, rogue in ((m, flag) for m in displays for flag in (False, True)):
+            with self.subTest(start=start, rogue=rogue):
                 dvars = _make_enhanced_dvars()
+                dvars.set("gauntlet_roguelite", str(int(rogue)))
                 current = start
                 run_id = None
                 for number in range(1, 7):
@@ -666,10 +668,10 @@ class TestGauntletBzIntegration(unittest.TestCase):
                     # The global HUD (visible to host and guest) uses the same stored roll.
                     badge = rt.level.get_field("gauntlet_hud_text")
                     directive = rt.level.get_field("gauntlet_directive_badge")
-                    self.assertEqual(bool(directive), number >= 2)
+                    self.assertEqual(bool(directive), rogue and number >= 2)
                     bounty = rt.level.get_field("gauntlet_bounty")
-                    self.assertEqual(bool(bounty), number >= 2)
-                    if number >= 2:
+                    self.assertEqual(bool(bounty), rogue and number >= 2)
+                    if rogue and number >= 2:
                         self.assertNotEqual(bounty.id, dvars.get("gauntlet_bounty_last"))
                         rt.call(r"maps\_gauntlet_bounties", "bounty_close")
                         self.assertEqual(bounty.id, dvars.get("gauntlet_bounty_last"))

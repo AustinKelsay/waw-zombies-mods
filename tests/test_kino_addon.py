@@ -11,7 +11,7 @@ from zipfile import ZipFile
 from extras.kino import build, play
 
 
-def write_release(folder, commit="abcdef1", version="0.29.0"):
+def write_release(folder, commit="abcdef1", version="0.30.0"):
     (folder / "mod.ff").write_bytes(b"release")
     with ZipFile(folder / "waw_gauntlet.iwd", "w") as package:
         package.writestr(build.CALLBACK, "main() {}")

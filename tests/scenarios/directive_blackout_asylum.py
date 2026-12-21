@@ -2,5 +2,5 @@
 
 import _directive as dv
 
-SCENARIO = dv.blackout("asylum", rogue=False)
+SCENARIO = dv.blackout("asylum", rogue=True)
 run = dv.check_blackout

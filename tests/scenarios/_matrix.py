@@ -282,9 +282,8 @@ def run_gauntlet(ctx, plan: MapPlan) -> None:
         ctx.require("stage_number", (stage.fields.get("cycle"), stage.fields.get("stage")) == ("1", want), stage.raw)
         roll = ctx.wait_event("GAUNTLET_EVENT", "DIRECTIVE", since=stage.offset, timeout_s=15.0)
         common.record(ctx, "directive", roll.raw)
-        pool = roll.fields["pool"].split(",")
-        expected = roll.fields["ids"] == "none" if want == "1" else roll.fields["ids"] in pool
-        ctx.require("natural_stage_rule", roll.fields["forced"] == "0" and expected, roll.raw)
+        ctx.require("no_random_rules", roll.fields["ids"] == "none", roll.raw)
+        ctx.require("natural_stage_rule", roll.fields["forced"] == "0", roll.raw)
         require_parity(ctx)
         require_companions_gate(ctx, plan, "1")
         common.arrange_solo(ctx, points=FUNDS)

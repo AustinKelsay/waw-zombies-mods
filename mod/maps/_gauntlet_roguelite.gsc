@@ -1068,7 +1068,8 @@ roguelite_use_cooldown_ms()
 
 roguelite_can_shop( player )
 {
-	if ( !IsAlive( player ) || roguelite_is_player_downed( player ) || roguelite_is_player_reviving( player ) )
+	if ( !IsAlive( player ) || roguelite_is_player_downed( player ) || roguelite_is_player_reviving( player ) ||
+		( IsDefined( player.sessionstate ) && player.sessionstate != "playing" ) )
 	{
 		return false;
 	}

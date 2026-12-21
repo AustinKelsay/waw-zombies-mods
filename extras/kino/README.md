@@ -1,4 +1,4 @@
-# WaW Zombies v0.29.0 · Kino playtest
+# WaW Zombies v0.30.0 · Kino playtest
 
 The optional launcher adds A-Grand’s Kino der Toten to the four original maps in Enhanced, Zombie Gauntlet and Gauntlet Roguelite. Use an unmodified WaW 1.7 installation. No T4M is needed. Classic Mode in the WaW menu keeps the original four maps.
 
@@ -11,6 +11,7 @@ On Windows, extract the entire Friend Kit and double-click **WaW-Zombies.cmd**. 
 - **Play Solo** opens the main menu or starts a specific mode and map. For a Gauntlet Run, expand **Exclude maps from rotation** to skip maps after the first Stage.
 - **Co-op → Private Co-op** lets the host choose a mode and map. Select **Start Hosting**, then **Copy Private Invite**. Send it privately to one friend. Use **New Invite** for the next player. **Cancel Unused** invalidates the pending invite. **Revoke All** ends coordinator access. Restart hosting to change the lobby password. The count shows guests in contact within the last 30 seconds.
 - **Join Session** uses the masked invite. Check the displayed address with the host first. Select the host in **Find Game → LAN** after each restart.
+- **History** reads launcher sessions and Steam console logs locally. Open the launcher before starting the next Steam game to save the previous scorecard. Filter by mode or party. Map records show the highest round reached on that map.
 - **Setup & Updates** includes **Setup Kino** on Windows. Follow the Windows prerequisites below. To update, close WaW, select **Check for Updates**, then **Install Update**. Close and reopen the launcher afterward. Update everyone before your next game.
 
 One click on **Install Update** checks the release ZIP against the SHA-256 list published with it on GitHub. Windows replaces the launcher and mod, keeping the embedded Python runtime. Extract a fresh kit for runtime changes. Linux updates the mod in an existing private installation and keeps the local launcher scripts. Updates require a compatible five-map installation or an unconfigured Windows kit. Keep the original A-Grand folder in place.
@@ -47,7 +48,7 @@ Kino starts with the mode you picked. The launcher handles the UGX vote automati
 
 Hold Use (F) at the counter for perks and classes. Look by the stairs for Squad and Pack-a-Punch. Roguelite replaces the perk shop with three machines drawn from the lobby, lower hall, dressing room, backstage and alley. Turn on power at the stage to use them. Return to a powered stock machine for Tier II once you own its perk. The teleporter takes you to UGX’s Pack-a-Punch in the projection room. Use the lobby Station for elemental weapons and Double Pack-a-Punch. Kino uses UGX weapons. If the next map lacks your gun, you get a substitute until your gun is available again. Buy melee weapons on the original maps and bring them to Kino in the Gauntlet.
 
-**New in v0.29.0** — Both Gauntlet modes now roll Directives and Bounties on Kino from Stage 2. Check the Stage badge for the rule and STATUS for the squad challenge. Finish before the map changes for points and Max Ammo.
+**Roguelite** — Only Roguelite rolls Directives and Bounties on Kino from Stage 2. Check the Stage badge for the rule and STATUS for the squad challenge. Finish before the map changes for points and Max Ammo.
 
 On the four original maps, doors you opened stay open and power stays on when you return. Kino resets its doors and power on every visit.
 
@@ -59,7 +60,7 @@ At 2560×1440, use your desktop screenshot tool. WaW’s built-in `screenshotJPE
 
 1. Install English Steam World at War 1.7 and start it once. Exit the game. Each player needs their own copy and the same playtest build.
 2. Install A-Grand’s **kinodertoten_updated** (UGX 1.0.4) separately. Paste `%LOCALAPPDATA%\Activision\CoDWaW\mods\kinodertoten_updated` into Explorer. You should see `kinodertoten.ff` directly inside that folder.
-3. Extract **all** of the Windows kit to a writable folder. Keep the files together. The **Windows Friend Kit** includes the mod, launcher and Python. If you downloaded the smaller helper instead, install the matching 0.29.0 release under `mods` first. Use the same build on every machine. Earlier kits are incompatible.
+3. Extract **all** of the Windows kit to a writable folder. Keep the files together. The **Windows Friend Kit** includes the mod, launcher and Python. If you downloaded the smaller helper instead, install the matching 0.30.0 release under `mods` first. Use the same build on every machine. Earlier kits are incompatible.
 4. Open **WaW-Zombies.cmd** and choose **Setup & Updates → Setup Kino**, or double-click **Setup Kino.cmd**. It finds Steam libraries, checks both builds and links the files. If Steam detection fails, drag `CoDWaW.exe` onto Setup and onto the launcher you use to play. If an older build blocks setup, move the old `waw_gauntlet` folder outside `mods` with WaW closed and rerun Setup with the release kit.
 5. Double-click **Play WaW Zombies (Solo).cmd** for the main menu, or use Host and Join below. If prompted to create an online profile, choose **Cancel**, then **No**. Repeat after a restart.
 
@@ -121,5 +122,5 @@ Host accepts `--bind`, `--game-port` and `--coord-port`. For example, use `--coo
 From the repository root, use the [official Python 3.11.9 x64 embedded ZIP](https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip). The packager verifies its SHA-256 and both release files. Build from a clean checkout. Use `--allow-dirty` only for local tests. Omit `--include-release` for a helper-only kit. Neither version includes A-Grand files or WaW assets.
 
 ```sh
-python3 extras/kino/package_windows.py --python-zip /path/to/python-3.11.9-embed-amd64.zip --include-release dist/release/waw_gauntlet --out /path/to/WaW-Zombies-0.29.0-Kino-Windows-Kit.zip
+python3 extras/kino/package_windows.py --python-zip /path/to/python-3.11.9-embed-amd64.zip --include-release dist/release/waw_gauntlet --out /path/to/WaW-Zombies-0.30.0-Kino-Windows-Kit.zip
 ```

@@ -28,7 +28,7 @@ KINO_HASHES = {
 }
 RELEASE_FILES = ("mod.ff", "waw_gauntlet.iwd")
 IDENTITY = "release-hashes.json"
-VERSION = "0.29.0"
+VERSION = "0.30.0"
 
 
 def version_tuple(value):

@@ -21,7 +21,7 @@ def fields(**kwargs):
 class StageEconomy(unittest.TestCase):
     def setUp(self):
         self.dv = FakeDvarStore()
-        for gate in ("gauntlet_enabled", "bz_enabled", "bz_perks_enabled"):
+        for gate in ("gauntlet_enabled", "gauntlet_roguelite", "bz_enabled", "bz_perks_enabled"):
             self.dv.set(gate, "1")
         self.g = BzGscRuntime(MOD, self.dv)
         self.g.legacy_noop_async = True
@@ -36,6 +36,16 @@ class StageEconomy(unittest.TestCase):
         self.g.level.set_field("gauntlet_state", fields(cycle=cycle, stage=stage))
         self.g.call(BOUNTY, "bounty_start", stage, cycle, 13)
         return self.g.level.get_field("gauntlet_bounty")
+
+    def test_survival_has_requisitions_but_no_bounty(self):
+        self.dv.set("gauntlet_roguelite", "0")
+        self.assertIs(self.start("elite_hunter", 2, 5), UNDEFINED)
+        self.assertEqual(self.buy("apex_insurance"), "ok")
+        self.assertEqual(self.buy("apex_insurance"), "stage_limit")
+        self.g.call(STATE, "bz_state_on_player_downed", self.p, 2)
+        self.assertEqual(self.buy("apex_insurance"), "ok")
+        self.assertEqual(self.p.get_field("score"), 33000)
+        self.assertEqual(self.buy("apex_insurance"), "stage_limit")
 
     def test_scale(self):
         for cycle, size, shots, melee, elite in [(1, 1, 40, 15, 3), (1, 4, 100, 39, 3),
@@ -152,7 +162,8 @@ class StageEconomy(unittest.TestCase):
         self.g.call(STATE, "bz_state_on_player_downed", self.p, 2)
         self.assertFalse(self.p.get_field("bz_second_chance_ready"))
         self.assertTrue(self.g.call(STATE, "bz_state_has_apex", self.p, "lucky"))
-        self.assertEqual(self.buy("apex_insurance"), "stage_limit")
+        self.p.set_field("score", 11999)
+        self.assertEqual(self.buy("apex_insurance"), "insufficient_points")
         self.g.call(STATE, "bz_state_on_player_downed", self.p, 2)
         self.assertFalse(self.g.call(STATE, "bz_state_has_apex", self.p, "lucky"))
 

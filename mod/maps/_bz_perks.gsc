@@ -1963,7 +1963,10 @@ bz_perks_sync_stock_perks( player )
 	{
 		return false;
 	}
-	if ( bz_perks_player_is_downed( player ) )
+	// A dead spectator can mirror the viewed teammate's engine specialties.
+	// Never turn those temporary flags into persistent personal ownership.
+	if ( !IsAlive( player ) || bz_perks_player_is_downed( player ) ||
+		( IsDefined( player.sessionstate ) && player.sessionstate != "playing" ) )
 	{
 		return false;
 	}

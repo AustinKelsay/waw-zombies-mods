@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from build_mod import TRAP_COOLDOWNS, patch_engineer_cooldown  # noqa: E402
-from tests.waw_sim import BzGscRuntime, FakeDvarStore, FakeEntity, GscStruct
+from tests.waw_sim import BzGscRuntime, FakeDvarStore, FakeEntity, GscStruct, UNDEFINED
 
 MOD = Path(__file__).resolve().parents[1] / "mod"
 BOONS = r"maps\_gauntlet_boons"
@@ -15,7 +15,7 @@ HOOKS = r"maps\_bz_hooks"
 class Boons(unittest.TestCase):
     def setUp(self):
         self.dv = FakeDvarStore()
-        for name in ("gauntlet_enabled", "bz_enabled", "bz_perks_enabled"):
+        for name in ("gauntlet_enabled", "gauntlet_roguelite", "bz_enabled", "bz_perks_enabled"):
             self.dv.set(name, "1")
         self.g = BzGscRuntime(MOD, self.dv)
         self.g.legacy_noop_async = True
@@ -42,19 +42,24 @@ class Boons(unittest.TestCase):
     def respond(self, player, response, menu="gauntlet_boons"):
         return self.g.call(HOOKS, "bz_on_menu_response_from_ui", player, menu, response)
 
-    def test_credit_only_at_cycle_end_and_no_repeats(self):
-        self.stage(3)
+    def test_regular_run_skips_boons(self):
+        self.dv.set("gauntlet_roguelite", "0")
         self.call("earn", "host")
         self.assertEqual(self.dv.get("gauntlet_boons"), "")
+        self.dv.set("gauntlet_boons", "host=1|0|0H|0")
+        self.call("restore", self.host, "host")
+        self.assertIs(self.host.get_field("gauntlet_boons"), UNDEFINED)
+
+    def test_one_credit_per_stage_and_no_repeats(self):
         owned = "0"
-        for cycle in range(1, 7):
-            self.stage(4 * cycle)
+        for stage in range(1, 7):
+            self.stage(stage)
             self.call("earn", "host")
             self.call("earn", "host")
             self.assertEqual(self.call("load", "host").get_field("pending"), 1)
             offer = self.show(self.host, "host")
             cards = offer[1:]
-            self.assertEqual(len(cards), min(3, 7 - cycle))
+            self.assertEqual(len(cards), min(3, 7 - stage))
             self.assertEqual(len(cards), len(set(cards)))
             self.assertFalse(set(cards) & set(owned))
             self.assertFalse(self.respond(self.host, "boon_" + str(len(cards) + 1)))

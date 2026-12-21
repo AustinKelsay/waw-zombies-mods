@@ -777,6 +777,7 @@ bz_on_player_connect( player )
 	player thread bz_watch_player_max_health();
 	player thread bz_watch_player_menu_response();
 	player thread bz_slide_loop();
+	player thread bz_recovery_loop();
 	if ( bz_elements_enabled() )
 	{
 		player thread bz_watch_player_weapon_fired();
@@ -1347,6 +1348,7 @@ bz_on_round_start( round_num )
 	// #289 round identity: engine clock and the match epoch shared with PLAYER_SPAWN.
 	fields[1] = bz_log_kv( "t", GetTime() );
 	fields[2] = bz_log_kv( "epoch", bz_match_epoch() );
+	fields[3] = bz_log_kv( "players", GetPlayers().size );
 	bz_log_emit( "ROUND_START", bz_log_join( fields ) );
 
 	entries = get_hook_entries( "round_start" );
@@ -2985,6 +2987,133 @@ bz_slide_reset_fields( player )
 	if ( !IsDefined( player.bz_slide_count ) )
 	{
 		player.bz_slide_count = 0;
+	}
+}
+
+// Keep the last few distinct standing positions. Never guess a spawn or send
+// a player through a door, across a teleporter, or back into another player.
+bz_recovery_clear( p, dest )
+{
+	d = Distance( p.origin, dest );
+	if ( d < 56 || d > 220 || Abs( p.origin[2] - dest[2] ) > 48 )
+	{
+		return false;
+	}
+	chest = dest + ( 0, 0, 32 );
+	if ( !BulletTracePassed( p.origin + ( 0, 0, 32 ), chest, false, p ) )
+	{
+		return false;
+	}
+	floor = BulletTrace( dest + ( 0, 0, 8 ), dest - ( 0, 0, 8 ), false, p );
+	if ( floor["fraction"] >= 1 || floor["normal"][2] < 0.7 )
+	{
+		return false;
+	}
+	for ( x = -14; x <= 14; x += 14 )
+	{
+		for ( y = -14; y <= 14; y += 14 )
+		{
+			if ( !BulletTracePassed( dest + ( x, y, 8 ), dest + ( x, y, 70 ), true, p ) )
+			{
+				return false;
+			}
+		}
+	}
+	players = GetPlayers();
+	for ( i = 0; i < players.size; i++ )
+	{
+		if ( players[i] != p && IsDefined( players[i].origin ) && Distance( players[i].origin, dest ) < 44 )
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bz_recovery_loop()
+{
+	self endon( "disconnect" );
+	level endon( "end_game" );
+	path = [];
+	anchor = undefined;
+	started = 0;
+	ready = 0;
+	for ( ;; )
+	{
+		wait 0.15;
+		if ( !bz_enabled() || !IsAlive( self ) || !IsDefined( self.origin ) || bz_slide_player_is_downed( self ) ||
+			( IsDefined( self.in_last_stand ) && self.in_last_stand ) || IsDefined( self.teleport_origin ) ||
+			( IsDefined( self.sessionstate ) && self.sessionstate != "playing" ) )
+		{
+			path = [];
+			anchor = undefined;
+			continue;
+		}
+		pos = self.origin;
+		if ( path.size && Distance( path[0], pos ) > 320 )
+		{
+			path = [];
+		}
+		if ( IsDefined( level.coop_held ) || ( IsDefined( level.intermission ) && level.intermission ) ||
+			( IsDefined( level.gauntlet_stage_cleared ) && level.gauntlet_stage_cleared ) ||
+			( IsDefined( level.gauntlet_stage_clearing ) && level.gauntlet_stage_clearing ) ||
+			IsDefined( self.bz_drink ) || ( IsDefined( self.bz_station_open ) && self.bz_station_open ) )
+		{
+			anchor = undefined;
+			continue;
+		}
+		if ( self IsOnGround() && self GetStance() == "stand" && ( !path.size || Distance( pos, path[0] ) >= 32 ) )
+		{
+			last = path.size;
+			if ( last > 7 )
+			{
+				last = 7;
+			}
+			for ( i = last; i > 0; i-- )
+			{
+				path[i] = path[i - 1];
+			}
+			path[0] = pos;
+		}
+		now = GetTime();
+		angles = self GetPlayerAngles();
+		if ( now < ready || angles[0] > -65 || !self UseButtonPressed() )
+		{
+			anchor = undefined;
+			continue;
+		}
+		if ( !IsDefined( anchor ) || Distance( anchor, pos ) > 12 )
+		{
+			anchor = pos;
+			started = now;
+			self IPrintLn( "Unstuck: keep looking up and hold Use for 3 seconds" );
+			continue;
+		}
+		if ( now - started < 3000 )
+		{
+			continue;
+		}
+		anchor = undefined;
+		recovered = false;
+		for ( i = 0; i < path.size; i++ )
+		{
+			if ( bz_recovery_clear( self, path[i] ) )
+			{
+				self SetOrigin( path[i] + ( 0, 0, 1 ) );
+				self SetVelocity( ( 0, 0, 0 ) );
+				self IPrintLn( "Unstuck - ready again in 60 seconds" );
+				bz_log_emit( "UNSTUCK", "player=" + bz_get_player_label( self ) + ";distance=" + Int( Distance( pos, path[i] ) ) );
+				path = [];
+				recovered = true;
+				ready = now + 60000;
+				break;
+			}
+		}
+		if ( !recovered )
+		{
+			self IPrintLn( "No clear return spot nearby" );
+			ready = now + 5000;
+		}
 	}
 }
 

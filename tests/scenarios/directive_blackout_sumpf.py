@@ -2,5 +2,5 @@
 
 import _directive as dv
 
-SCENARIO = dv.blackout("sumpf", rogue=False)
+SCENARIO = dv.blackout("sumpf", rogue=True)
 run = dv.check_blackout

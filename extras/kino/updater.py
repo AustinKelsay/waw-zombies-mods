@@ -30,7 +30,7 @@ MIB = 1024 * 1024
 LIMIT = 128 * MIB
 KIT_FILES = ("README.md", "play.py", "build.py", "coop.py", "play.cmd", "Setup Kino.cmd",
              "Play WaW Zombies (Solo).cmd", "Host Kino Co-op.cmd", "Join Kino Co-op.cmd",
-             "gui.py", "updater.py", "steam_sync.py", "ui/index.html", "WaW-Zombies.cmd")
+             "gui.py", "updater.py", "steam_sync.py", "run_history.py", "ui/index.html", "WaW-Zombies.cmd")
 
 
 class UpdateError(RuntimeError):
