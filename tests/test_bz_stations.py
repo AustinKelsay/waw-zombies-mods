@@ -1751,8 +1751,14 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
 
     def test_downed_guest_cannot_reimport_stock_flags_during_ui_refresh(self):
         guest = self.p2
-        guest.set_field("score", 7631)
+        guest.set_field("score", 15131)
+        self.p1.give_perk("specialty_armorvest")
+        for action in ("buy_perk:juggernog", "buy_t2:juggernog"):
+            self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", guest, "bz_station_perks", action)
+        self.assertEqual(guest.get_field("score"), 7631)
         guest.set_field("is_in_laststand", True)
+        self.gsc.call(r"maps\_bz_perks", "bz_perks_on_player_downed", guest)
+        # The engine briefly exposes the outgoing perk before switching to spectator.
         guest.give_perk("specialty_armorvest")
         self.gsc.call(BZ_STATIONS_MOD, "bz_stations_sync_player_ui", guest)
         guest.set_field("is_in_laststand", False)
@@ -1772,6 +1778,7 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
         for _ in range(2):
             self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", guest, "bz_station_perks", "buy_perk:juggernog")
             self.assertEqual(guest.get_field("score"), 5131)
+        self.assertTrue(self.p1.has_perk("specialty_armorvest"))
         self.assertEqual(self.p1.get_field("score"), 50000)
 
     def test_open_and_close_station_menu_are_strictly_per_player_in_coop(self) -> None:

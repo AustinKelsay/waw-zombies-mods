@@ -2,14 +2,12 @@
 import _common as common
 import _directive as dv
 
-# WaW silently drops +map after 32 startup commands. The normal target
-# is already set and a fresh boot has no saved player perks.
-DVAR = dv.gauntlet_dvars("factory", cycle=2, stage=5, start_round=21, target_round=26, prep_s=90,
-    extra=(("gauntlet_roguelite", "0"), ("gauntlet_test_directive", "bargain_bin"),
-           ("gauntlet_test_bounty", "elite_hunter"), ("gauntlet_boons", "n_wavetest=1|1|0|0HEA")))
 SCENARIO = dv.scenario(
     "gauntlet_survival_factory", "Plain Gauntlet ignores Roguelite rolls and offers",
-    tuple((k, v) for k, v in DVAR if k not in ("gauntlet_player_perks", "gauntlet_test_target_round")),
+    dv.gauntlet_dvars("factory", cycle=2, stage=5, start_round=21, target_round=26, prep_s=90,
+                      extra=(("gauntlet_roguelite", "0"), ("gauntlet_test_directive", "bargain_bin"),
+                             ("gauntlet_test_bounty", "elite_hunter"),
+                             ("gauntlet_boons", "n_wavetest=1|1|0|0HEA"))),
     timeout_s=240,
 )
 

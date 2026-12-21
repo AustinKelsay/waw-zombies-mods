@@ -13,7 +13,7 @@ SCENARIO = dv.scenario(
         ("gauntlet_test_next_cycle_order", ws.names(["prototype", "asylum", "sumpf", "factory"])),
         ("gauntlet_test_target_round", str(ws.START_ROUND)),
         ("gauntlet_test_prep_duration", "20"), ("gauntlet_test_autoclear", "1"),
-        ("gauntlet_boons", ""), ("gauntlet_roguelite", "1"),
+        ("gauntlet_roguelite", "1"),
     ), timeout_s=600,
 )
 

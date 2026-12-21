@@ -110,9 +110,9 @@ def run(ctx) -> None:
         h_b = _health(ctx)
         window = t_b - t_a
         lost = h_a - h_b
-        # Each puddle ticks once per 250 ms of game time, so in the window it ticks floor(W/250) or one more times.
-        per_puddle_lo = window // int(PUDDLE_TICK_INTERVAL_S * 1000)
-        ticks_lo, ticks_hi = per_puddle_lo, per_puddle_lo + 1
+        # Overlapping puddles from one shooter share a 250 ms damage interval.
+        shared_ticks = window // int(PUDDLE_TICK_INTERVAL_S * 1000)
+        ticks_lo, ticks_hi = shared_ticks, shared_ticks + 1
         common.record(ctx, "tick_window_ms", window)
         common.record(ctx, "tick_window_lost", lost)
         common.record(ctx, "tick_window_ticks_range", [ticks_lo, ticks_hi])

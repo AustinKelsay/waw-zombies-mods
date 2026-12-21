@@ -12,6 +12,14 @@ Run these in the isolated test profile after building with `python3 scripts/buil
 - `python3 scripts/run_scenarios.py --skip-build --scenario finite_perk_station --retries 0` opts in to sending two solo test menu screenshots to `finite/mistral-5-nano` via Pi. The model picks the next Juggernog tier. The harness clicks the menu and checks the actual score and perks. No model tools, project context, gameplay logs or fallback model are used. This tests one shopping sequence. It does not play a full match.
 - For the guest regression, start a two-PC run, buy Juggernog, bleed out, spectate a teammate with Juggernog, and respawn. Check the guest can buy Tier I once for 2,500 before II becomes available. Repeat after a map change and check the host retains their own perks. The offline ownership test simulates the stale flags. A live guest is still required for confirmation.
 
+### Local results · 21 December 2026
+
+Build `0.30.0-947865d` passed release audits. The Windows kit passed ZIP integrity checks and its mod files matched the Linux playtest byte for byte. In a separate private Proton profile, the packaged launcher reached Round 1 on Kino in each Gauntlet mode. Both started without a Directive. Only Roguelite had a pool for later rolls. These launches did not test a full Kino run or Windows installation.
+
+The live test profile bought Juggernog and Apex Insurance in regular Stage 5 with stale Roguelite settings and no challenges. Roguelite carried a Boon from Der Riese into Nacht, where a mouse click selected it. A separate hitless round paid 1,500 once and dropped one Max Ammo. Recovery respected the short hold and cooldown. Two overlapping Acid Sprayer pools dealt 360 damage over 2.1 seconds at round 10. The Finite pilot picked the base perk, then Tier II, and both point debits and grants matched. Classic isolation passed.
+
+The browser layout check rendered a populated scorecard at 1280×800 and 460×820. A separate host log import showed one two-player Gauntlet run through round 35. Live two-PC guest respawn, Windows installation and extended Kino stability remain open.
+
 ## v0.29.0 release checks · 20 December 2026
 
 - **Spike 1** — The [solo Kino runs](#kino-directives-and-bounties) exercised Directives, Bounties, payouts, power and traps. Some used forced rolls or accelerated rounds. Offline tests cover guest melee recovery and Acid effect limits. Engine world fire can still flare orange.

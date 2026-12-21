@@ -1000,6 +1000,16 @@ class TestScenarioRegistry(unittest.TestCase):
         self.assertIn("pr", spec.tiers)
         self.assertIn(("bz_enabled", "1"), spec.dvars)
 
+    def test_scenarios_leave_space_for_map_and_keep_finite_opt_in(self) -> None:
+        reg = scenarios.discover()
+        # WaW drops command 32. The standard test launch uses 15 including +map.
+        for sid, scenario in reg.items():
+            self.assertLessEqual(len(scenario.spec.dvars), 16, sid)
+        pilot = reg["finite_perk_station"]
+        self.assertNotIn(pilot, scenarios.select(reg, ["*"]))
+        self.assertNotIn(pilot, scenarios.select(reg, [], "nightly"))
+        self.assertEqual(scenarios.select(reg, ["finite_perk_station"]), [pilot])
+
     def test_runner_reboots_after_a_failed_scenario_and_reuses_boot_otherwise(self) -> None:
         events = []
 

@@ -1,6 +1,6 @@
-# Playtest Guide: v0.24.0 (Back on Your Feet)
+# Playtest Guide · v0.30.0
 
-Bring a friend to check melee recovery and compare Acid and Cryo effects on both screens. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
+Bring a friend to check perk ownership after a death and compare the two Gauntlet modes. For a plain-language tour of every feature, see the official player guide ([docs/guide/](guide/README.md)). Prices are in the [README economy tables](../README.md#enhanced-mode-economy). Terms follow the [glossaries](../GLOSSARY-MAP.md).
 
 ## Before you start
 
@@ -9,6 +9,14 @@ Bring a friend to check melee recovery and compare Acid and Cryo effects on both
 - Enhanced Mode and Zombie Gauntlet set everyone to 90 FOV, as in the last playtest. The host can change it with `set bz_fov <65-120>` in the console before starting the map; any other value falls back to 90, and a later change shows at each player's next spawn or revive. Classic Mode keeps the stock FOV.
 
 ## What to try
+
+### Survival and recovery in v0.30.0
+
+- Start regular Gauntlet. Look for the full Perk Station. After Stage 1, check that play continues without Directives, Bounties or a Boon menu. Try Requisitions from Stage 5.
+- Have both players buy Juggernog. As the guest, bleed out, watch the host, then respawn. Check that Tier I costs 2,500 again and Tier II stays locked until you buy it. Check that the host keeps their perk.
+- If you get stuck on scenery, stop moving, look straight up and hold **Use** for three seconds. You return to a nearby clear spot you stood on recently. If the path is blocked you stay put. A successful recovery has a 60-second cooldown.
+- Fire the Acid Sprayer twice at the same spot. Overlapping pools from one player share one damage tick per target every quarter second. A second player contributes their own damage.
+- Try Roguelite on the same maps. Pick a Boon in the next Prep after a clear. Check for a Directive and a Bounty from Stage 2. Compare your two runs in **History**.
 
 ### Co-op recovery and effects in v0.24.0
 
@@ -373,7 +381,7 @@ The Squad Station unlocks three Requisitions at Cycle 2 (Stage 5). Bargain Bin d
 - Adrenaline costs 7,500. Deal 25% more damage through the end of the Stage, even after a down. Companions get no boost.
 - Apex Insurance costs 5,000. Keep every Apex Perk on your next down this Stage. Standard perks and upgrades still go away. A Second Chance save leaves the insurance intact. After a payout, renew for 12,000 points before the next down.
 
-Adrenaline and Apex Insurance are each limited to one purchase per player per Stage. Neither carries to the next map.
+Each player can buy Adrenaline once per Stage and hold one active insurance policy at a time. Neither carries to the next map.
 
 ## Stage Directives
 

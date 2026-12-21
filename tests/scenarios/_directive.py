@@ -29,6 +29,9 @@ def gauntlet_dvars(map_short: str, *, cycle: int, stage: int, start_round: int, 
     order = [*others[:index], map_short, *others[index:]]
     dvars = dict(ws.run_dvars(cycle, stage, order, ("gauntlet_test_target_round", str(target_round)),
                               ("gauntlet_test_prep_duration", str(prep_s)), *extra))
+    # Fresh boots have no saved perks. Leave room for +map under WaW's command limit.
+    if not dvars.get("gauntlet_player_perks"):
+        dvars.pop("gauntlet_player_perks", None)
     dvars.setdefault("gauntlet_roguelite", "1")
     dvars.update(gauntlet_start_round=str(start_round), gauntlet_total_rounds=str(start_round - 1),
                  gauntlet_target_round=str(target_round))
