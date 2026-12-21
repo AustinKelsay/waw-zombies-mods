@@ -12,11 +12,31 @@ Run these in the isolated test profile after building with `python3 scripts/buil
 - `python3 scripts/run_scenarios.py --skip-build --scenario finite_perk_station --retries 0` opts in to sending two solo test menu screenshots to `finite/mistral-5-nano` via Pi. The model picks the next Juggernog tier. The harness clicks the menu and checks the actual score and perks. No model tools, project context, gameplay logs or fallback model are used. This tests one shopping sequence. It does not play a full match.
 - For the guest regression, start a two-PC run, buy Juggernog, bleed out, spectate a teammate with Juggernog, and respawn. Check the guest can buy Tier I once for 2,500 before II becomes available. Repeat after a map change and check the host retains their own perks. The offline ownership test simulates the stale flags. A live guest is still required for confirmation.
 
+### Repeat the Kino handoff and perk checks
+
+On Linux, point the route test at a prepared private launcher directory with the verified release and Kino installed. The test uses a separate Xvfb display and copies the game and Proton prefix into temporary storage. Run with WaW closed. Allow space for a copy of both directories if the filesystem cannot use reflinks.
+
+```sh
+kit="$HOME/Games/waw-zombies-dev/kino-compat/playtest-v0.30.0"
+python3 -m tests.scenarios._kino_route --root "$kit" --mode gauntlet
+python3 -m tests.scenarios._kino_route --root "$kit" --mode roguelite
+```
+
+The temporary copy uses an extra test script for a fixed route, one round per Stage, short Prep and automatic round clears. The launcher restarts WaW at both package boundaries. Logs and the local History card remain in `.smoke_logs/kino-route/`. The test checks the same run and build on Der Riese, Kino and Nacht, carried points, the Perk Station, random machine rolls, Directives, Bounties and Boon credits. Leave the Boon menu alone so the test can check whether the same three choices return on Nacht.
+
+For a solo save, `python3 scripts/run_scenarios.py --skip-build --scenario finite_save_return_factory --retries 0` sends two isolated game menu frames to the same Finite model as the shop test above. A zombie claw consumes Tier I Quick Revive between purchases. The test checks health, points and ownership before the model picks the upgrade. The first attempt waited for the Tier II protection event and missed the Tier I save. The current check reads the spent charge directly.
+
+For a guest death, configure the two licensed test clients with `WAW_COOP_CONFIG` and run `python3 scripts/run_scenarios.py --skip-build --scenario coop_guest_bleedout_rebuy --retries 0`. This uses a fresh regular Gauntlet and an accelerated bleed-out. Both players buy Juggernog. The guest spectates the host and returns at the round boundary. Check the guest menu captures, both debits, both drink results and the host's unchanged base perk. A missing peer is reported as blocked. The separate `coop_down_revive_rebuy` test exercises a teammate revive.
+
 ### Local results · 21 December 2026
 
 Build `0.30.0-947865d` passed release audits. The Windows kit passed ZIP integrity checks and its mod files matched the Linux playtest byte for byte. In a separate private Proton profile, the packaged launcher reached Round 1 on Kino in each Gauntlet mode. Both started without a Directive. Only Roguelite had a pool for later rolls. These launches did not test a full Kino run or Windows installation.
 
 The live test profile bought Juggernog and Apex Insurance in regular Stage 5 with stale Roguelite settings and no challenges. Roguelite carried a Boon from Der Riese into Nacht, where a mouse click selected it. A separate hitless round paid 1,500 once and dropped one Max Ammo. Recovery respected the short hold and cooldown. Two overlapping Acid Sprayer pools dealt 360 damage over 2.1 seconds at round 10. The Finite pilot picked the base perk, then Tier II, and both point debits and grants matched. Classic isolation passed.
+
+In a follow-up, both modes completed the shortened Der Riese → Kino → Nacht route. The launcher carried 550 points into Kino and 600 into Nacht and recorded one History card per run. Roguelite kept an unclaimed three-card offer across the second restart with two pending credits. Gauntlet kept the Perk Station on all three maps. One headless restart stopped at the optimal settings dialog until it was dismissed. Two experimental runs with a window manager stalled at first spawn and were stopped. Both modes passed unattended reruns with a dedicated X server and the harness dialog responder. Each final History card showed two clears and round 3 on Nacht.
+
+The Finite solo return test recorded a Tier I purchase for 2,500, a Quick Revive purchase for 1,500, a spent charge with 160 HP restored and a Tier II purchase for 5,000. The guest bleed-out test reported blocked because the host had no configured peer. No guest screenshots or two-PC success are claimed.
 
 The browser layout check rendered a populated scorecard at 1280×800 and 460×820. A separate host log import showed one two-player Gauntlet run through round 35. Live two-PC guest respawn, Windows installation and extended Kino stability remain open.
 
@@ -718,7 +738,7 @@ the status at 0.5 seconds and again half a second after the two-second protectio
 ends. In the six saved frames, look at the top right. The `visible_expiry` step
 checks that the remaining cyan text moves right into the space `INVULN` occupied.
 A blank or unchanged HUD fails. The text probe separately checks the charge count.
-The guest down, revive and repurchase path still needs `coop_down_revive_rebuy`.
+The guest revive path needs `coop_down_revive_rebuy`. Bleeding out and spectating needs `coop_guest_bleedout_rebuy`.
 
 ### Player Bot Station calibration
 
@@ -855,7 +875,7 @@ Stages 10-14 call Base Zombies GSC functions directly and grade self-reported te
 | `perk_staminup`, `perk_mule_kick_3`, `perk_mule_kick_t2_4`, `perk_ap_t2`, `perk_jugg_t2_220` | `tests/test_bz_perks.py`, `perk_station_first_buy`, `matrix_enhanced_*` |
 | `apex_double_ammo`, `apex_lightweight_heavy`, `apex_blast_shield`, `apex_second_chance_trigger`, `apex_second_chance_recharge` | `tests/test_bz_perks.py` |
 | `class_medic`, `class_daredevil_slam_burst` | `tests/test_bz_classes.py`, `tests/test_bz_lightweight_jump.py`, `lightweight_jump_height` |
-| `down_reset_boundary` | `tests/test_bz_perks.py`, `solo_down_controls`, `coop_down_revive_rebuy` |
+| `down_reset_boundary` | `tests/test_bz_perks.py`, `solo_down_controls`, `coop_down_revive_rebuy`, `coop_guest_bleedout_rebuy` |
 
 ### Class Persistence (ADR-0010)
 

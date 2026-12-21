@@ -1005,10 +1005,11 @@ class TestScenarioRegistry(unittest.TestCase):
         # WaW drops command 32. The standard test launch uses 15 including +map.
         for sid, scenario in reg.items():
             self.assertLessEqual(len(scenario.spec.dvars), 16, sid)
-        pilot = reg["finite_perk_station"]
-        self.assertNotIn(pilot, scenarios.select(reg, ["*"]))
-        self.assertNotIn(pilot, scenarios.select(reg, [], "nightly"))
-        self.assertEqual(scenarios.select(reg, ["finite_perk_station"]), [pilot])
+        for sid in ("finite_perk_station", "finite_save_return_factory"):
+            pilot = reg[sid]
+            self.assertNotIn(pilot, scenarios.select(reg, ["*"]))
+            self.assertNotIn(pilot, scenarios.select(reg, [], "nightly"))
+            self.assertEqual(scenarios.select(reg, [sid]), [pilot])
 
     def test_runner_reboots_after_a_failed_scenario_and_reuses_boot_otherwise(self) -> None:
         events = []

@@ -26,20 +26,25 @@ def choose(path):
     return json.loads(response.stdout)["button"]
 
 
+def buy_tier(ctx, expected, price, score):
+    common.open_station(ctx, "perks")
+    choice = choose(ctx.capture(expected + "_menu").path)
+    common.record(ctx, "pilot", dict(model=MODEL, choice=choice))
+    ctx.require("valid_next_purchase", choice == expected, str(choice))
+    button = {"tier1": "btn_perk_juggernog", "tier2": "btn_t2_juggernog"}[choice]
+    ctx.refocus()
+    event = common.click_item(ctx, "perks", button, "juggernog")
+    common.close_station(ctx)
+    score = common.expect_purchase(ctx, event, status="ok", cost=price, score_before=score)
+    perks = ctx.probe("perks")
+    ctx.require("tier_applied", "juggernog" in perks["t" + expected[-1]].split(","), str(perks))
+    ctx.capture(expected + "_result")
+    return score
+
+
 def run(ctx):
     common.arrange_solo(ctx, points=10000)
     score = 10000
     for expected, price in (("tier1", 2500), ("tier2", 5000)):
         with ctx.step(expected):
-            common.open_station(ctx, "perks")
-            choice = choose(ctx.capture(expected + "_menu").path)
-            common.record(ctx, "pilot", dict(model=MODEL, choice=choice))
-            ctx.require("valid_next_purchase", choice == expected, str(choice))
-            button = {"tier1": "btn_perk_juggernog", "tier2": "btn_t2_juggernog"}[choice]
-            ctx.refocus()
-            event = common.click_item(ctx, "perks", button, "juggernog")
-            common.close_station(ctx)
-            score = common.expect_purchase(ctx, event, status="ok", cost=price, score_before=score)
-            perks = ctx.probe("perks")
-            ctx.require("tier_applied", "juggernog" in perks["t" + expected[-1]].split(","), str(perks))
-            ctx.capture(expected + "_result")
+            score = buy_tier(ctx, expected, price, score)

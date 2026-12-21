@@ -47,12 +47,44 @@ def check_blackout_bounty(log):
             complete["amount"] == paid["amount"] == "1500", "Missing Bounty reward")
 
 
+def check_stage_rules(log, index, roguelite, deferred):
+    """No Boon input on this route. Skipping the Kino offer must preserve its cards."""
+    directives = list(events(log, "DIRECTIVE"))
+    require(len(directives) == 1, "Missing or duplicate Directive roll")
+    directive = directives[0]
+    perks = [row for row in events(log, "STATION_SPAWN") if row.get("station") == "perks"]
+    require(len(perks) == int(not roguelite), "Wrong Perk Station layout")
+    bounties = list(events(log, "BOUNTY"))
+    boons = list(events(log, "BOON"))
+    offers = [b for b in boons if b.get("event") == "offer"]
+    if not roguelite:
+        require(directive.get("pool") == directive.get("ids") == "none" and
+                not any(events(log, "DIRECTIVE_EFFECT")), "Directive leaked into survival")
+        require(not bounties and not boons, "Bounty or Boon leaked into survival")
+        return None
+    if index == 0:
+        require(directive.get("ids") == "none" and not bounties and not offers, "Unexpected opening challenge")
+    else:
+        require(directive.get("ids") not in (None, "", "none"), "Missing Roguelite Directive")
+        require(sum(b.get("event") == "roll" for b in bounties) == 1, "Missing or duplicate Bounty")
+        require(len(offers) == 1 and offers[0].get("pending") == str(index), "Lost Boon credit")
+        cards = offers[0].get("offer", "")
+        require(re.fullmatch("0[DSAHET]{3}", cards) and len(set(cards)) == 4, "Invalid Boon offer")
+        require(not deferred or cards == deferred, "Deferred Boon choices changed")
+        deferred = cards
+    if index < 2:
+        earned = [b for b in boons if b.get("event") == "earned"]
+        require(len(earned) == 1 and earned[0].get("pending") == str(index + 1), "Wrong Boon credit on clear")
+    return deferred
+
+
 def check_route(logs, roguelite=False):
     """Check each leg of the shortened Der Riese → Kino → Nacht test."""
     route = ("nazi_zombie_factory", "kinodertoten", "nazi_zombie_prototype")
     require(len(logs) == len(route), "Supply three ordered stage logs")
     run_ids, builds = set(), set()
     saved = None
+    deferred = None
     last_perks = []
     for index, (log, name) in enumerate(zip(logs, route)):
         inspect(log, name)
@@ -65,6 +97,11 @@ def check_route(logs, roguelite=False):
         run_ids.add(stage["run_id"])
         require(stage["map"] == name and int(stage["stage"]) == index + 1, "Wrong stage or map")
         require(int(stage["start_round"]) == index + 1, "Round count changed")
+        require(stage.get("roguelite") == str(int(roguelite)), "Mode changed across a restart")
+        require("script runtime error" not in log.lower(), "Runtime error on " + name)
+        require(any(row.get("round") == str(index + 1) for row in events(log, "ROUND_START")),
+                "Missing playable round on " + name)
+        deferred = check_stage_rules(log, index, roguelite, deferred)
         applied = next(events(log, "POINTS_APPLIED"), None)
         require(applied and applied["map"] == name, "Missing points")
         if saved:
