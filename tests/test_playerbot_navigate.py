@@ -258,6 +258,23 @@ class NavigatorTickTests(unittest.TestCase):
         self.assertEqual(nav.target("station_class").floor, "upper")
         self.assertEqual(nav.target("kar98k_wall").floor, "ground")
 
+    def test_floor_any_target_aborts_other_floor_when_z_diff_exceeds_z_tol(self):
+        upstairs = nav.Target("upstairs_station", 148.0, 594.0, 153.0, nav.INTERACT_REACH_UNITS, face=False, floor="any")
+        navigator = nav.Navigator(upstairs, started=0.0)
+        command = navigator.tick(1.0, (148.0, 594.0, 50.0), 0.0)
+        self.assertEqual(command.kind, "done")
+        self.assertEqual(navigator.outcome, "aborted")
+        self.assertEqual(navigator.abort_reason, "other_floor")
+
+    def test_floor_any_target_arrives_when_eye_z_is_within_z_tol(self):
+        upstairs = nav.Target("upstairs_station", 148.0, 594.0, 153.0, nav.INTERACT_REACH_UNITS, face=False, floor="any")
+        navigator = nav.Navigator(upstairs, started=0.0)
+        command = navigator.tick(1.0, (148.0, 594.0, 195.0), 0.0)
+        self.assertEqual(command.kind, "done")
+        self.assertEqual(navigator.outcome, "arrived")
+        self.assertIsNone(navigator.abort_reason)
+        self.assertEqual(navigator.arrival["z_diff"], 42.0)
+
     def test_a_large_bearing_error_turns_before_walking(self):
         navigator = nav.Navigator(target_at(-300.0, 0.0), started=0.0)
         command = navigator.tick(1.0, (0.0, 0.0, 0.0), 0.0)

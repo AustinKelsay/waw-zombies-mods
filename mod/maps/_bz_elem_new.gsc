@@ -494,6 +494,21 @@ bz_elem_new_apply_acid_to_zombie( zombie, puddle )
 
 	if ( IsDefined( puddle.tick_damage ) && Int( puddle.tick_damage ) > 0 )
 	{
+		// Overlap widens coverage without multiplying the same shooter's damage.
+		if ( !IsDefined( puddle.owner ) )
+		{
+			return false;
+		}
+		slot = puddle.owner GetEntityNumber();
+		if ( !IsDefined( zombie.bz_acid_next_tick ) )
+		{
+			zombie.bz_acid_next_tick = [];
+		}
+		if ( IsDefined( zombie.bz_acid_next_tick[slot] ) && now < zombie.bz_acid_next_tick[slot] )
+		{
+			return false;
+		}
+		zombie.bz_acid_next_tick[slot] = now + 250;
 		tick_dmg = Int( Int( puddle.tick_damage ) * bz_elem_new_get_titan_mult( puddle.owner ) );
 		tick_dmg = bz_elem_new_fire_acid_share( zombie, tick_dmg );
 		zombie.bz_in_damage_dispatch = true;

@@ -4,6 +4,507 @@ This runbook documents how operators and agents run the automated verification q
 
 ---
 
+## v0.30.0 playtest
+
+Run these in the isolated test profile after building with `python3 scripts/build_mod.py --profile test`.
+
+- `python3 scripts/run_scenarios.py --skip-build --scenario gauntlet_survival_factory unstuck_factory acid_sprayer_damage_factory boons_roguelite boons_cycle_transition requisitions_factory classic_mode_isolation` exercises the mode split, recovery gesture, cooldown, damage, rewards and shops.
+- `python3 scripts/run_scenarios.py --skip-build --scenario finite_perk_station --retries 0` opts in to sending two solo test menu screenshots to `finite/mistral-5-nano` via Pi. The model picks the next Juggernog tier. The harness clicks the menu and checks the actual score and perks. No model tools, project context, gameplay logs or fallback model are used. This tests one shopping sequence. It does not play a full match.
+- For the guest regression, start a two-PC run, buy Juggernog, bleed out, spectate a teammate with Juggernog, and respawn. Check the guest can buy Tier I once for 2,500 before II becomes available. Repeat after a map change and check the host retains their own perks. The offline ownership test simulates the stale flags. A live guest is still required for confirmation.
+
+### Let Mistral play a solo attempt
+
+With the test build, ImageMagick, initialized WaveTest and offline profiles, and Pi configured for
+`finite/mistral-5-nano`, run this from the repository root.
+
+```sh
+python3 scripts/run_finite_survival.py --max-decisions 60 --max-seconds 900
+```
+
+This sends isolated 1280×720 menu frames, 768×432 gameplay frames and up to two
+prior actions to Finite. The original screenshots stay on disk. Each Pi call has
+tools, extensions, project context and session persistence disabled. The model dismisses the online dialogs, picks Solo → Zombie Gauntlet →
+Nacht and chooses movement, aim, melee, shooting, reload or use while the game runs.
+The runner maps choices to ordinary keys and mouse actions. A knife choice repeats
+for up to nine seconds while the next reply is pending. A shot command fires a
+five-click burst. Replies older than 15 seconds are discarded. The model gets
+no enemy coordinates or log data.
+
+The runner leases the local test prefix, stages the recorder's offline controls and
+graphics, then restores the profiles on exit. It uses log events to check the mode,
+wait for stages and stop at a wipe. The call cap includes menus and retries.
+Success requires a matching wipe and at least one non-idle gameplay decision. Gauntlet is endless, so a
+wipe records a completed attempt, even if zero rounds were cleared. A timeout,
+lost focus, three consecutive failed requests or a missing wipe leaves the attempt incomplete.
+
+Look under `.smoke_logs/finite-survival/` for numbered frames, `decisions.jsonl`,
+`inputs.json`, `events.log`, the end screen and `report.json`. Keep the recovery
+directory private. It contains local profile backups. This is an opt-in experiment
+outside the automated gate and the Player Bot reference recordings.
+
+On 21 December 2026 two attempts on test build `0.30.0-2f0b86d-dirty`
+reached a natural wipe on Nacht. Each had one offline player, a fresh Stage 1,
+a Round 1 wipe, zero rounds cleared and 500 points on the end screen. The first
+prompt produced 24 repeated stationary melee decisions. With the example removed,
+Mistral made five decisions, including two left turns, reload and forward movement.
+One request timed out and two replies arrived too late to use. The last frame
+showed a hit from the right before the next reply. The game recorded a reset and
+summary both times. These runs did not exercise a Stage transition. Earlier setup
+failures and interrupted attempts are excluded. After a hard process stop, check
+the active profile and both configs against the private recovery files before
+launching again.
+
+### Assisted solo survival
+
+Use the same setup plus Tesseract and the local XTest backend. From the repository root, run
+
+```sh
+python3 scripts/run_finite_survival.py --reflex
+```
+
+This opt-in mode uses the test build's line-of-sight and ammunition data for local combat.
+The player starts with normal health, ammo and points. Mistral picks the offline menus, then
+chooses a goal and engagement range from a screenshot. The local controller keeps the last order
+while waiting for the next one. It requests a new plan 16 seconds after a successful reply.
+Three consecutive failures, 60 model requests or 900 seconds end the attempt as incomplete.
+Assisted play allows up to 90 seconds for a menu reply. After 15 seconds the entire
+menu capture must still match byte for byte before acting. In assisted combat the
+runner accepts strategic replies within a 75-second request timeout.
+
+On Nacht, Mistral can choose the Thompson route, buy the Kar98k, save for the M1
+Carbine, defend near the Perk Station or hold position. The Carbine plan fights with the pistol until the game reports
+at least 600 points. After purchase it joins the center defense plan near the kiosk.
+After the first perk the player returns to the Carbine wall at 60 reserve rounds or
+fewer when it can afford 300 points. Hold cancels the trip. The runner checks the
+displayed offer and rechecks nearby threats before pressing Use. It tracks subsequent ammo
+samples separately from the keypress. Close enemies interrupt navigation. On Verrückt, Shi No Numa and Der Riese, center
+can buy perks near spawn if the kiosk is close and on the same floor. The controller
+uses a local circuit based on the starting position. These later routes are experimental. A careful order limits engagement to 450 game units. An
+aggressive order extends it to 850.
+
+On Nacht the Thompson order accepts three purchase priorities.
+
+- With `first=quick_revive`, buy the M1 and Quick Revive (1,500 points)
+  before opening HELP. After buying the Thompson, return for Juggernog
+  (2,500 points) during a lull.
+- With `first=gun`, buy the Thompson before returning through HELP for
+  perks. Buy Juggernog first when both perks are affordable. Otherwise
+  take Quick Revive when possible and return later for Juggernog.
+- With `first=juggernog`, buy the M1 and save for Juggernog before opening
+  HELP. This order skips the return trip. Omitting the priority skips
+  both perk purchases on the Thompson route.
+
+A return trip requires more than 95 rounds in reserve, enough points, and
+no visible threat within 325 units. Check `return_for_juggernog` and
+`return_for_quick_revive` for departure and re-entry, then check the station
+events for actual purchases. On a new map the controller reads
+`PERKS_RESTORED` to avoid trying to buy carried Tier I perks again.
+A restored Quick Revive icon alone cannot confirm a remaining solo save.
+
+The controller can skip the M1 if it already has enough points for HELP
+and the Thompson and is not saving for a perk. The controller waits for the 1,000-point
+door prompt, walks through the doorway and fights in the next room until it can
+afford the 1,500-point wall buy. The route approaches the wall from the side to
+avoid the support pillar. The controller checks the visible item and price and
+samples nearby enemies again before pressing Use. The M1 can start circling
+when several enemies approach in the HELP room. The Thompson fires short
+bursts and circles between the supports. At 135 reserve rounds or fewer
+it can leave the circuit to buy ammunition. Three or more visible enemies
+within 500 units delay the trip while more than 30 reserve rounds remain.
+On Nacht the owned prompt reads “For Weapon [Cost: 1200], For Ammo [Cost: 600]”.
+Only use that prompt for ammunition with the Thompson equipped. Check
+`resupplied` for a reserve and total ammo increase during Use. Check the
+score separately to establish the price charged.
+
+Look for `help_crossing` and a `weapon` row with `thompson` in `reflex.jsonl`,
+then check `COMBAT_SHOT` in `combat.log` to confirm actual fire. Each `corner`
+records a waypoint reached. Count a circuit only when the bot returns to the same
+corner after reaching the other three in order without a trip to the wall.
+
+On Nacht the center order also authorizes Tier I Quick Revive (1,500 points) and
+Juggernog (2,500). The model chooses which to buy first. Orders without a priority
+default to Quick Revive. The controller waits for the selected price, walks to the
+unified kiosk in a lull and holds Use. It clicks only after a fresh UI event names
+the Perk Station and shows enough points. It checks the purchase event for the
+item, tier, price, status, UI source and exact score deduction. The controller
+closes the menu, returns to combat and skips perks it has already bought.
+At 30 total Carbine rounds or fewer, the controller reserves 300 points for ammo
+before buying a perk. At 15 total rounds or fewer the refill always takes priority,
+even before the first perk.
+
+Check `perk_purchases` in the run report, `STATION_OPEN`, `STATION_PURCHASE` and
+`STATION_CLOSE` in the event log and the matching `perk-*.png` and
+`receipt-*.png` captures. A Quick Revive receipt establishes a purchase only.
+Verifying that a lethal hit consumed a charge requires separate evidence.
+
+For a longer attempt with time for a normal 5–8 round first stage, run
+
+```sh
+python3 scripts/run_finite_survival.py --reflex --max-seconds 1800 --max-decisions 100
+```
+
+Pi uses `finite/mistral-5-nano` by default. On the test machine, add `--opencode`
+to select the configured OpenCode `tailnet-spark/mistral-5-nano` provider explicitly.
+The runner uses the CLI's own authentication and an empty temporary working directory,
+denies tool permissions, disables configured MCP servers and disables session sharing.
+OpenCode archives each call locally, including its attached frame. It does not use
+Pi's no-session mode. The report identifies the selected provider. The runner does
+not change providers or replay orders on failure.
+
+The game rolls the stage length and destination. A handoff requires a stage clear, a new
+map load matching the announced destination, a matching run ID and a live solo round at the
+new stage's starting round. Check `stages` in the report and `arrival-2.png` for the
+first handoff. A planned destination in `STAGE_INIT` alone does not establish arrival.
+
+The controller uses the F11 test bridge only for `probe combat_sample`. It can track up to
+eight enemies with a clear sightline, including enemies outside the camera view. It steers with
+mouse movements and uses normal keys and buttons for walking, dodging, aiming, firing, knifing,
+reloading and purchases. This is engine-assisted play. Keep it separate from screenshot-only
+and reference player results. No invulnerability, forced kills, free purchases, map skips or
+speed changes are requested.
+
+In the run directory, `decisions.jsonl` holds the model's choices. `reflex.jsonl` records
+local actions and purchases attempted. `combat.log` records game notifications, including
+fired shots and scoring events. The report counts kills from death awards and shots from
+weapon notifications. Trigger presses can outnumber shots during a bolt cycle. Look for
+`RUN_WIPE` and `RUN_SUMMARY` in `events.log` and compare them with `end.png`.
+
+On 21 December 2026 three assisted solo runs on test build `0.30.0-2f0b86d-dirty`
+ended in natural wipes on Nacht. Each run logged a reset and summary with no
+Directives or Bounties. The controller and stage targets varied across runs.
+
+| Attempt | Controller changes | Round reached | Cleared | Kills | Shots | End score |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | Local combat and wall purchase | 2 | 1 | 8 | 25 | 1,030 |
+| 2 | Aim down sights and recheck targets | 3 | 2 | 15 | 68 | 2,530 |
+| 3 | Retry unreadable offers, resume routes and sidestep | 3 | 2 | 13 | 35 | 1,580 |
+
+In the last attempt the controller recognized the wall offer on its second
+read and bought the rifle in Round 1. It moved away from the rear wall in
+Round 3 but died at close range with two rounds loaded and 18 in reserve.
+None of the attempts reached a map transition or verified a wall ammo refill.
+
+Four more attempts on the same build used the Carbine. The game selected the
+target for each attempt. The table records rounds reached, including the round
+in progress at the end.
+
+| Attempt | Target | Round reached | Kills | Result |
+| --- | ---: | ---: | ---: | --- |
+| 4 | 5 | 4 | 38 | Wipe after the Carbine ran dry |
+| 5 | 7 | 3 | 15 | Incomplete after three 25-second strategy timeouts |
+| 6 | 7 | 4 | 32 | Wipe after two successful ammo refills |
+| 7 | 8 | 5 | 53 | Wipe with four rounds cleared, 233 shots and 5,010 points |
+
+Attempt 7 used continuous movement during close combat and bought three
+refills. The last two strategy requests before the interrupted one timed out.
+The controller continued under the last center-defense order. It died with an
+empty magazine and 91 rounds in reserve after repeatedly initiating melee
+during reload attempts. A subsequent offline check covers suppressing those
+melee inputs while the Carbine reloads from Round 3 onward. The effect of
+that change and the Stage 2 arrival check still need live verification.
+
+### Perk shopping results
+
+On 21 December 2026 six fresh OpenCode Mistral 5 Nano attempts on the same
+test build ended in normal solo wipes on Nacht. In order, they reached rounds
+2, 3, 4, 2, 4 and 4 with 5, 18, 33, 8, 33 and 30 kills. The reload protection was
+active throughout. Changes to the route, movement, offer reader and perk priorities
+between runs make these observations unsuitable for estimating perk effects.
+Two Pi attempts that timed out during setup and a stopped local replay are excluded.
+
+The last two runs each bought a Tier I perk in Round 3. The Quick Revive run
+went from 1,540 points to 40. The Juggernog run went from 2,550 to 50.
+Both UI receipts showed OWNED and matched the game events. Neither run bought
+both perks. Neither the consumption of the solo save nor arrival on a second map
+was verified. The Juggernog purchase left 29 Carbine rounds and too little money
+for a refill. The subsequent low-ammo spending rule was tested offline against
+that case and still needs a live run.
+
+### Record a solo run
+
+On the private playtest display, capture the 1280×720 game window from
+the menus through the end of the attempt with
+
+```sh
+python3 scripts/run_finite_survival.py --opencode --reflex --record --max-seconds 2700 --max-decisions 135
+```
+
+FFmpeg records H.264 video at 30 fps. The runner creates a temporary audio sink
+for Wine through PulseAudio or PipeWire and records only its monitor. If the sink
+cannot be created, recording continues without audio. The player's microphone
+and desktop are excluded. The runner removes the sink on exit. Check the output
+level if Wine has a low per-application volume.
+
+The run folder contains `gameplay.mp4` and `recording.log`. The temporary
+`gameplay.mkv` is removed after a successful remux. Timestamps in
+`reflex.jsonl` are in seconds from shortly after capture starts.
+The strategic requests now include the last observed weapon and ammo counts
+alongside the screenshot. Prep requests exclude the previous map's equipment.
+
+### First assisted second-map arrival
+
+On 21 December 2026, OpenCode `tailnet-spark/mistral-5-nano` chose the menus
+and strategy on test build `0.30.0-2f0b86d-dirty`. The local controller handled
+navigation, purchases, aiming and combat. An initial attempt stopped manually
+in Round 3 with 26 kills because the wall showed 1,500 points for the Thompson
+and the reader expected 1,200. It is recorded as incomplete.
+
+After the price and route corrections, run folder `20261221T201803391922Z`
+under `.smoke_logs/finite-survival/` recorded a normal solo Gauntlet run.
+The player bought the M1 in Round 1, crossed HELP in Round 2 and bought the
+Thompson in Round 3. It reached 52 consecutive circuit waypoints and finished
+Round 5 with a melee kill after the Thompson ran dry. The totals were 58 kill
+awards and 336 shots, including 219 with the Thompson. A wall refill remains
+unverified.
+
+The same run ID appeared on Nacht and Verrückt. The log shows a Stage 1 clear,
+solo transition, Stage 2 initialization, 4,240 points restored, the 45-second
+prep phase and a solo Round 6 start. The arrival sample shows 20 rounds loaded
+and 200 in reserve. The player died before the first new strategy reply arrived.
+No shots or kills occurred on Verrückt. See `arrival-2.png`, `events.log`,
+`decisions.jsonl` and `report.json` in that folder.
+
+Following that run, the assisted runner requests a fresh order on the new map
+during prep. It withholds all gameplay input until the new stage, solo round
+and rendered scene pass validation. A rejected handoff discards the reply.
+A `phase` of `prep` in the decision log marks these requests. Their elapsed
+time includes waiting for the round to start. This change still needs live
+handoff verification.
+
+### Recorded attempts to reach Stage 3
+
+On 21 December 2026, four recorded assisted runs with OpenCode Mistral 5 Nano
+ended in solo wipes on Nacht. The game rolled the targets and destinations.
+Each session began in the menus and used normal purchases. The controller changed
+between attempts, so the results do not measure the effect of a single change.
+
+| Run folder | Nacht target | Reached | Kill awards | Shots |
+| --- | ---: | ---: | ---: | ---: |
+| `20261221T204039926685Z` | 5 | 3 | 23 | 124 |
+| `20261221T205009973717Z` | 8 | 5 | 57 | 339 |
+| `20261221T210433855783Z` | 5 | 4 | 29 | 159 |
+| `20261221T211506932768Z` | 5 | 4 | 33 | 179 |
+
+The first attempt missed the Thompson offer because the reader counted a
+digit before the weapon name. The second equipped the Thompson, then a hold
+order interrupted the trip for ammunition. The third repeatedly lost the door
+prompt. The fourth approached the doorway facing through the frame, opened it
+on the first try and later bought the Thompson. The player got stuck near the
+stairs with an empty clip, completed a reload and died at close range. The
+west side of the circuit was moved inward afterward and needs live verification.
+Neither a Thompson wall refill nor the prep-phase order on the second map was
+verified in these attempts.
+
+### Recorded follow-up runs on Nacht
+
+The next attempts used the same OpenCode model in regular solo Gauntlet.
+Mistral chose the menus and strategy. The local controller handled combat,
+movement and buying. Each run started from the menus on the private test build.
+
+| Run folder | Nacht target | Reached | Kill awards | Shots |
+| --- | ---: | ---: | ---: | ---: |
+| `20261221T221158765898Z` | 5 | 4 | 41 | 266 |
+| `20261221T222435951975Z` | 8 | 5 | 59 | 373 |
+| `20261221T223908356200Z` | 5 | 4 | 32 | 190 |
+| `20261221T224959909898Z` | 6 | 5 | 62 | 367 |
+
+The first run equipped the Thompson but reversed into the group during a
+reload against the south wall. The next controller allowed a clear pass
+along the wall. It waited for `WORLD_STATE_CAPTURE` for the Nacht door at
+`178/574` before budgeting the purchase. The second run confirmed that
+event and the crossing. In Round 5 the controller rejected the 600-point
+ammo prompt because it expected 750. See `thompson_wall-7101.png`.
+After 218 Thompson shots the player switched to the Colt and died.
+
+The next two runs allowed for coasting after key release. Both opened HELP
+in Round 2 and equipped the Thompson in Round 3. The third run ended after
+a turn back toward zombies occupying the southwest corner. The fourth run
+skipped that corner at 564.867 seconds and reached the wall in Round 4.
+At 619.055 seconds the reserve rose from 73 to 200 with 20 rounds still
+loaded. Compare `thompson_wall-8035.png` and `032.jpg` for the score change
+from 3,000 to 2,400. The last live sample showed 7 loaded, 85 in reserve and
+five visible enemies. Movement along the x axis stopped at 274 while the
+player tried several directions. All four runs ended in solo wipes on Nacht.
+The changes between attempts preclude a controlled comparison.
+
+### Juggernog before HELP
+
+On 21 December 2026, OpenCode `tailnet-spark/mistral-5-nano` chose the menus
+and strategy on the private test build. The local controller aimed, fired,
+moved and made purchases. Each recorded run began from the offline menu
+with normal points, health and ammo. The game chose the length of Stage 1.
+
+| Run folder | Nacht target | Round reached | Kills | Shots | Juggernog |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `20261221T231456704747Z` | 7 | 4 | 39 | 202 | Round 4, 2,570 to 70 |
+| `20261221T233113422100Z` | 7 | 6 | 66 | 358 | Round 3, 2,540 to 40 |
+| `20261221T235127184355Z` | 7 | 4 | 36 | 174 | No purchase |
+
+The first run replenished the M1 before buying Juggernog. It ended at the
+east wall of spawn. A separate launch between the two runs timed out before
+the first gameplay order and is excluded. The runner now gives a first live
+order 18 seconds and a prep order 30 seconds. While an accepted plan is
+active the next request can still take up to 75 seconds.
+
+The second run used the new route around spawn. The last nine kill awards of
+Round 4 came from melee after the M1 ran dry. The bot refilled the M1,
+opened HELP, equipped the Thompson and reached Round 6. Its last live sample
+showed eight visible enemies near the door frame and 96 rounds left. The
+next revision added clearance around the HELP frame and the stair obstruction.
+The controller can also leave its loop for the M1 wall when the southbound
+path is clear and it has at most 15 rounds left.
+
+In the last run the player twice stalled near (-138, -291) on the way to
+refill the M1 and died with no rounds left. It never reached the HELP room,
+so the revised clearances there remain unverified. The subsequent detour
+uses the successful opening approach from (-67, -269) as an offline
+regression case. It still needs live confirmation. All three solo runs
+ended on Nacht.
+
+### M1 detour and return trips through HELP
+
+The following runs used the same OpenCode Mistral 5 Nano route in regular
+solo Gauntlet. The runner recorded the game window and game audio from
+the menus through the end of each run. Folder names are UTC.
+
+| Run folder | Nacht target | Round reached | Kills | Shots | Purchase order |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `20261222T000522487988Z` | 6 | 4 | 29 | 149 | M1, refill |
+| `20261222T001519300523Z` | 8 | 4 | 35 | 191 | M1, Juggernog, refill |
+| `20261222T002956969625Z` | 6 | 6 | 85 | 527 | M1, Thompson, refill, Juggernog, refill |
+| `20261222T004832648891Z` | 5 | 4 | 36 | 208 | M1, Thompson |
+
+The first player moved around the obstruction from (-78, -278) to
+(-54, -262) and bought the M1. The later refill increased reserve from 45
+to 120 but left the player 80 points short of Juggernog. The runner now
+budgets a confirmed M1 refill before deciding where to go next.
+
+The second run opened the station at 2,550 points, earned 10 damage points,
+then bought Juggernog for 2,500. The original report marked the purchase
+unconfirmed. Replaying the events with the corrected check confirmed the
+exact debit to 60. The check counts only score awards between opening the
+station and the receipt, with a matching balance for every award.
+
+The third run equipped the Thompson in Round 3 and refilled it twice. The
+player went back to spawn, bought Juggernog for 2,500 in Round 5 and
+returned to the Thompson room. The last live sample showed eight enemies,
+seven rounds loaded and 86 in reserve. Round 6 started but did not clear.
+The next revision added the separate Quick Revive trip. The fourth run
+opened HELP in Round 2 and equipped the Thompson in Round 3. It ended
+against the south wall at (675, 641) before either perk trip. Quick Revive
+on this route still needs live verification. All four runs ended on Nacht.
+The different targets and controller changes prevent a controlled comparison.
+
+### Quick Revive and the HELP room
+
+These recorded attempts used OpenCode `tailnet-spark/mistral-5-nano` in
+regular solo Gauntlet. Mistral chose menus and strategy. The local
+controller used the test build's combat samples and real game inputs.
+Each attempt started at the menus. The game chose the target round and
+next map. The controller changed between runs, so the results describe
+individual attempts.
+
+| Run folder (UTC) | Nacht target | Round reached | Kills | Shots |
+| --- | ---: | ---: | ---: | ---: |
+| `20261222T013428990423Z` | 5 | 5 | 41 | 319 |
+| `20261222T014736257821Z` | 8 | 4 | 30 | 197 |
+| `20261222T020127722653Z` | 7 | 3 | 14 | 86 |
+| `20261222T020847327167Z` | 7 | 3 | 16 | 110 |
+| `20261222T021818032728Z` | 8 | 4 | 33 | 161 |
+| `20261222T023020745791Z` | 7 | 4 | 24 | 130 |
+
+Both of the first two runs equipped the Thompson in Round 3 and ended
+near the HELP doorway. In the first run the player refilled the Thompson
+and reached the target round. The wipe reported four completed rounds.
+The next two runs ended before the Thompson purchase. On the fourth run
+the M1 controller started circling when flanked. It reached 20 consecutive
+corners before six enemies trapped it against the south wall.
+
+In the fifth run Mistral chose Quick Revive before HELP. At 423 seconds
+the station charged 1,500 points, reducing the balance from 1,600 to 100.
+`PERK_APPLIED` confirmed Tier I and `027.png` shows `QRx1`. The reserve
+rose from 15 to 120 after the M1 refill. The direct route from the wall
+to HELP climbed the blocked stairs at (144, 35, 142). At about 657 seconds
+in the full video the HUD changed from `QRx1` to `INVULN`. The player
+continued fighting and died at about 670 seconds. The revised route
+passes between the spawn posts at (-24, 201) before turning toward HELP.
+
+The sixth run bought Quick Revive at 461.53 seconds. The HUD again changed
+from `QRx1` to `INVULN` at about 630 seconds. The player reached HELP from
+spawn without refilling, so the stair detour still needs a live check.
+Three reads at (166, 569) and one at (161, 552) yielded no usable door
+offer. The controller now backs away after one missing prompt when still
+against the frame and clear of enemies. This change has offline coverage
+only. All six attempts ended on Nacht. Neither the next map's prep order
+nor recognition of restored perks was exercised in these runs.
+
+### Generic single-arbiter AI playtester · 22 December 2026
+
+Replaced the Nacht-hardcoded reflex heuristics and competing camera writers
+with a map-agnostic five-primitive controller (`finite_world.py`,
+`finite_steering.py`, `finite_arbiter.py`, `finite_planner.py`,
+`finite_replay.py`, and the hard-cut `finite_reflex.py`):
+
+- **Engine & 3D navigation fixes:** `bzt_agent_combat_sample` now sorts and
+  emits the nearest 8 sight-trace-visible zombies (instead of arbitrary array
+  order); read-only `probe interactables` discovers stations, custom wall buys,
+  stock wall buys, Mystery Box, and doors/debris on any map; `Navigator`
+  validates 3D vertical arrival (`z_tol=88u`, `floor="any"`).
+- **Dynamic spatial sensing & open-space steering:** Cached 16-ray `probe walls`
+  scans, walkable cell breadcrumbs, decaying stall-edge memory, and barrier-open
+  invalidation drive open-space steering and obstacle bypass without hardcoded
+  map rectangles or waypoints.
+- **Single action arbiter & offline replay:** `ActionArbiter` owns camera
+  settle (`look_flight`) and enforces reload-safe forward-only sprint and
+  single-camera-writer invariants. `buy_stock_wall()` verifies live weapon/ammo
+  or score changes (with read-only `probe wall_use` glare fallback) before
+  recording coverage. Every tick logs full samples, proposals, rejections, and
+  dispatched inputs to `trace.jsonl` for deterministic offline replay.
+- **Controlled benchmarks & feature runs:** `run_finite_survival.py` supports
+  `--fixed-order` for zero-LLM-variance survival benchmarks alongside live
+  Mistral `--test-everything` strategy using map-agnostic `feasible_summary()`.
+
+Offline suite: `python3 scripts/build_mod.py --profile test` (`audits=pass`,
+`missing=0`) and `python3 -m unittest discover -s tests -p 'test_*.py'` passed
+3,775 tests (1 skipped); post-polish targeted suite passed 278/278 tests.
+
+| Run folder (UTC) | Map & mode | Round / Kills | Verified live | Arbiter violations / Replay |
+| --- | --- | ---: | --- | --- |
+| `20261222T212632472499Z` | Nacht · fixed-order `thompson/save_gun` | R3 · 25 kills | 23 interactables, 39 wall scans, divider bypass → M1 Carbine, 57 ADS shots | 0 look / 0 sprint-reload · 0 final-3s yaw reversals · 5,825/5,825 replayed |
+| `20261222T213747701807Z` | Der Riese · fixed-order `center` | R3 · 25 kills | 31 interactables, 27 wall scans, 900u courtyard walk → Gewehr 43, 47 ADS shots | 0 look / 0 sprint-reload · 0 final-3s yaw reversals · 5,163/5,163 replayed |
+| `20261222T221037954002Z` | Nacht · fixed-order `thompson/save_gun` (`be3b661`) | R3 · 15 kills | 43 wall scans, 0 `turn_stalled`, Kar98k bought, 3D climb to `barrier_debris:167/42` (`z=116`) | 0 look / 0 sprint-reload · 0 final-3s yaw reversals |
+| `20261222T221814949332Z` | Nacht · live Mistral `--test-everything` | R3 · 16 kills | 13 Mistral orders, 7 goals, 3 styles, Kar98k + refill + M1 Carbine, 8 swaps, 104 sprint ticks, 23 jumps | 0 look / 0 sprint-reload · 0 final-3s max-speed yaws & reversals · 4,824/4,824 replayed |
+
+Stage 1 clears into Map 2 on this new generic controller remain open for future tuning.
+
+### Repeat the Kino handoff and perk checks
+
+On Linux, point the route test at a prepared private launcher directory with the verified release and Kino installed. The test uses a separate Xvfb display and copies the game and Proton prefix into temporary storage. Run with WaW closed. Allow space for a copy of both directories if the filesystem cannot use reflinks.
+
+```sh
+kit="$HOME/Games/waw-zombies-dev/kino-compat/playtest-v0.30.0"
+python3 -m tests.scenarios._kino_route --root "$kit" --mode gauntlet
+python3 -m tests.scenarios._kino_route --root "$kit" --mode roguelite
+```
+
+The temporary copy uses an extra test script for a fixed route, one round per Stage, short Prep and automatic round clears. The launcher restarts WaW at both package boundaries. Logs and the local History card remain in `.smoke_logs/kino-route/`. The test checks the same run and build on Der Riese, Kino and Nacht, carried points, the Perk Station, random machine rolls, Directives, Bounties and Boon credits. Leave the Boon menu alone so the test can check whether the same three choices return on Nacht.
+
+For a solo save, `python3 scripts/run_scenarios.py --skip-build --scenario finite_save_return_factory --retries 0` sends two isolated game menu frames to the same Finite model as the shop test above. A zombie claw consumes Tier I Quick Revive between purchases. The test checks health, points and ownership before the model picks the upgrade. The first attempt waited for the Tier II protection event and missed the Tier I save. The current check reads the spent charge directly.
+
+For a guest death, configure the two licensed test clients with `WAW_COOP_CONFIG` and run `python3 scripts/run_scenarios.py --skip-build --scenario coop_guest_bleedout_rebuy --retries 0`. This uses a fresh regular Gauntlet and an accelerated bleed-out. Both players buy Juggernog. The guest spectates the host and returns at the round boundary. Check the guest menu captures, both debits, both drink results and the host's unchanged base perk. A missing peer is reported as blocked. The separate `coop_down_revive_rebuy` test exercises a teammate revive.
+
+### Local results · 21 December 2026
+
+Build `0.30.0-947865d` passed release audits. The Windows kit passed ZIP integrity checks and its mod files matched the Linux playtest byte for byte. In a separate private Proton profile, the packaged launcher reached Round 1 on Kino in each Gauntlet mode. Both started without a Directive. Only Roguelite had a pool for later rolls. These launches did not test a full Kino run or Windows installation.
+
+The live test profile bought Juggernog and Apex Insurance in regular Stage 5 with stale Roguelite settings and no challenges. Roguelite carried a Boon from Der Riese into Nacht, where a mouse click selected it. A separate hitless round paid 1,500 once and dropped one Max Ammo. Recovery respected the short hold and cooldown. Two overlapping Acid Sprayer pools dealt 360 damage over 2.1 seconds at round 10. The Finite pilot picked the base perk, then Tier II, and both point debits and grants matched. Classic isolation passed.
+
+In a follow-up, both modes completed the shortened Der Riese → Kino → Nacht route. The launcher carried 550 points into Kino and 600 into Nacht and recorded one History card per run. Roguelite kept an unclaimed three-card offer across the second restart with two pending credits. Gauntlet kept the Perk Station on all three maps. One headless restart stopped at the optimal settings dialog until it was dismissed. Two experimental runs with a window manager stalled at first spawn and were stopped. Both modes passed unattended reruns with a dedicated X server and the harness dialog responder. Each final History card showed two clears and round 3 on Nacht.
+
+The Finite solo return test recorded a Tier I purchase for 2,500, a Quick Revive purchase for 1,500, a spent charge with 160 HP restored and a Tier II purchase for 5,000. The guest bleed-out test reported blocked because the host had no configured peer. No guest screenshots or two-PC success are claimed.
+
+The browser layout check rendered a populated scorecard at 1280×800 and 460×820. A separate host log import showed one two-player Gauntlet run through round 35. Live two-PC guest respawn, Windows installation and extended Kino stability remain open.
+
 ## v0.29.0 release checks · 20 December 2026
 
 - **Spike 1** — The [solo Kino runs](#kino-directives-and-bounties) exercised Directives, Bounties, payouts, power and traps. Some used forced rolls or accelerated rounds. Offline tests cover guest melee recovery and Acid effect limits. Engine world fire can still flare orange.
@@ -702,7 +1203,7 @@ the status at 0.5 seconds and again half a second after the two-second protectio
 ends. In the six saved frames, look at the top right. The `visible_expiry` step
 checks that the remaining cyan text moves right into the space `INVULN` occupied.
 A blank or unchanged HUD fails. The text probe separately checks the charge count.
-The guest down, revive and repurchase path still needs `coop_down_revive_rebuy`.
+The guest revive path needs `coop_down_revive_rebuy`. Bleeding out and spectating needs `coop_guest_bleedout_rebuy`.
 
 ### Player Bot Station calibration
 
@@ -839,7 +1340,7 @@ Stages 10-14 call Base Zombies GSC functions directly and grade self-reported te
 | `perk_staminup`, `perk_mule_kick_3`, `perk_mule_kick_t2_4`, `perk_ap_t2`, `perk_jugg_t2_220` | `tests/test_bz_perks.py`, `perk_station_first_buy`, `matrix_enhanced_*` |
 | `apex_double_ammo`, `apex_lightweight_heavy`, `apex_blast_shield`, `apex_second_chance_trigger`, `apex_second_chance_recharge` | `tests/test_bz_perks.py` |
 | `class_medic`, `class_daredevil_slam_burst` | `tests/test_bz_classes.py`, `tests/test_bz_lightweight_jump.py`, `lightweight_jump_height` |
-| `down_reset_boundary` | `tests/test_bz_perks.py`, `solo_down_controls`, `coop_down_revive_rebuy` |
+| `down_reset_boundary` | `tests/test_bz_perks.py`, `solo_down_controls`, `coop_down_revive_rebuy`, `coop_guest_bleedout_rebuy` |
 
 ### Class Persistence (ADR-0010)
 

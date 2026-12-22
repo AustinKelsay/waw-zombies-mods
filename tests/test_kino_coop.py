@@ -499,6 +499,18 @@ class Readiness(unittest.TestCase):
 
     def test_capacity_returns_busy_and_releases_slot(self):
         import socket
+        import threading
+
+        # The worker closes its socket before its finally block returns the slot.
+        # Wait for actual cleanup before each request to this one-slot server.
+        released = threading.Event()
+        release = coop.CoordinatorServer.release
+
+        def observe_release(server, ip):
+            release(server, ip)
+            released.set()
+
+        self.enterContext(patch.object(coop.CoordinatorServer, "release", observe_release))
         host = coop.Host(play.Start(play.KINO, "gauntlet"), 28960)
         with patch.object(coop.CoordinatorServer, "max_clients", 1), host.serve("127.0.0.1", 0) as port:
             with socket.create_connection(("127.0.0.1", port), timeout=2) as slow:
@@ -508,5 +520,8 @@ class Readiness(unittest.TestCase):
                 slow.sendall(b"\r\n")
                 while slow.recv(1024):
                     pass
+            self.assertTrue(released.wait(2))
+            released.clear()
             guest = coop.Guest(host.issue_invite())
+            self.assertTrue(released.wait(2))
             self.assertEqual(guest.poll(), host.state)

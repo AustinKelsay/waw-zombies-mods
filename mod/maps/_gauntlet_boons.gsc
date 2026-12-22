@@ -4,7 +4,7 @@ boon_load( key )
 {
 	b = SpawnStruct();
 	b.key = key;
-	b.last_cycle = 0;
+	b.last_stage = 0;
 	b.pending = 0;
 	b.owned = "0";
 	b.offer = "0";
@@ -38,7 +38,7 @@ boon_load( key )
 	{
 		return b;
 	}
-	b.last_cycle = Int( parts[0] );
+	b.last_stage = Int( parts[0] );
 	b.pending = Int( parts[1] );
 	b.owned = parts[2];
 	b.offer = parts[3];
@@ -47,28 +47,28 @@ boon_load( key )
 
 boon_save( b, action )
 {
-	value = "" + b.last_cycle + "|" + b.pending + "|" + b.owned + "|" + b.offer;
+	value = "" + b.last_stage + "|" + b.pending + "|" + b.owned + "|" + b.offer;
 	if ( !maps\_bz_gauntlet_bridge::upsert_dvar_entry( "gauntlet_boons", b.key, value ) )
 	{
 		return false;
 	}
-	maps\_gauntlet_log::emit( "BOON", "player=" + b.key + ";event=" + action + ";cycle=" + b.last_cycle +
+	maps\_gauntlet_log::emit( "BOON", "player=" + b.key + ";event=" + action + ";stage=" + b.last_stage +
 		";pending=" + b.pending + ";owned=" + b.owned + ";offer=" + b.offer );
 	return true;
 }
 
 boon_earn( key )
 {
-	if ( !IsDefined( level.gauntlet_state ) || level.gauntlet_state.stage % 4 != 0 )
+	if ( !IsDefined( level.gauntlet_state ) || GetDvarInt( "gauntlet_roguelite" ) != 1 )
 	{
 		return;
 	}
 	b = boon_load( key );
-	if ( b.last_cycle >= level.gauntlet_state.cycle || b.pending + b.owned.size >= 7 )
+	if ( b.last_stage >= level.gauntlet_state.stage || b.pending + b.owned.size >= 7 )
 	{
 		return;
 	}
-	b.last_cycle = level.gauntlet_state.cycle;
+	b.last_stage = level.gauntlet_state.stage;
 	b.pending++;
 	boon_save( b, "earned" );
 }
@@ -122,6 +122,10 @@ boon_apply( player, b )
 
 boon_restore( player, key )
 {
+	if ( GetDvarInt( "gauntlet_roguelite" ) != 1 )
+	{
+		return;
+	}
 	player.gauntlet_boon_key = key;
 	b = boon_load( key );
 	boon_apply( player, b );
@@ -226,6 +230,10 @@ boon_response( player, response )
 
 boon_prep( active )
 {
+	if ( GetDvarInt( "gauntlet_roguelite" ) != 1 )
+	{
+		return;
+	}
 	level.gauntlet_boon_prep = active;
 	level.gauntlet_boon_response_fn = ::boon_response;
 	players = GetPlayers();

@@ -2,7 +2,7 @@
 
 Arrange: round 10 (zombie health 1,045, the stock round-10 value that the Base Zombies formulas read through
 ``level.zombie_health``), an invulnerable host, every zombie pinned, and one 10,000-health target ``target0``
-60u ahead on the open floor. Act: a real 0.3 s left-click burst of the Acid Sprayer, aimed at the floor 60 degrees down. Each puddle (radius
+60u ahead on the open floor. Act: a real 1.25 s left-click burst of the Acid Sprayer, aimed at the floor 60 degrees down. Each puddle (radius
 128) has a direct splash (radius 84) at its impact, then ticks every 0.25 s for its 6 s life, which is 24 ticks.
 Fire events and the stream watcher share a 450 ms minimum interval per player.
 
@@ -10,7 +10,7 @@ Assert: every puddle's telemetry (``ELEM_ACID_PUDDLE``) carries ``direct_dmg`` 1
 formulas for the base Sprayer at 1,045 HP (``bz_calc_acid_direct_damage``, ``bz_calc_acid_tick_damage``), and
 every ``ELEM_ACID_TICK`` carries damage 40. From the target's health: over a 2 s window of game time after the
 burst (no shot in it), the target loses whole 40 HP ticks, and the count is what the puddles' 250 ms tick
-cadence gives (each puddle ticks 8 or 9 times in 2 s). The direct splash is the spawn-frame hit and is read
+cadence gives (one shared stream ticks 8 or 9 times in 2 s). The direct splash is the spawn-frame hit and is read
 from the telemetry; the Sprayer's own shot damage (its stock hits on the target) falls before the window.
 
 The expected numbers are pinned against the GSC formulas in ``tests/test_bz_damage_live_contracts.py``.
@@ -42,7 +42,7 @@ TARGET_HP = 10000  # far above the puddles' total, so the target never dies mid-
 PUDDLE_TICK_INTERVAL_S = 0.25  # bz_elem_new_acid_puddle_think
 PUDDLE_DURATION_S = 6.0  # bz_get_acid_puddle_duration
 TICKS = int(PUDDLE_DURATION_S / PUDDLE_TICK_INTERVAL_S)  # 24
-BURST_S = 0.3  # Shorter than the 450 ms puddle interval at normal game speed.
+BURST_S = 1.25  # Force overlap from a single shooter.
 TICK_WINDOW_MS = 2000  # a window of game time after the burst: eight ticks per puddle
 # Expected at round 10 (zhp 1045), base Sprayer: direct 12.25% = 128, floor 69; tick 3.92% = 40, floor 22.
 EXPECTED_DIRECT = 128
@@ -91,9 +91,7 @@ def run(ctx) -> None:
 
         ctx.tail.poll()
         puddles = [e.fields for e in ctx.tail.events_since(cursor, "BZ_EVENT", "ELEM_ACID_PUDDLE")]
-        # A short click normally lays one puddle. Count actual requests in case
-        # a delayed release or a later stream contact adds another.
-        ctx.require("puddle_laid", len(puddles) >= 1, "no ELEM_ACID_PUDDLE in the burst")
+        ctx.require("overlap", len(puddles) >= 2, "no ELEM_ACID_PUDDLE in the burst")
         for event in puddles:
             ctx.require("puddle_base_sprayer", event.get("pap") == "0" and event.get("dpap") == "0", str(event))
             ctx.require("telemetry_direct", int(event.get("direct_dmg", -1)) == EXPECTED_DIRECT, str(event))
@@ -112,9 +110,9 @@ def run(ctx) -> None:
         h_b = _health(ctx)
         window = t_b - t_a
         lost = h_a - h_b
-        # Each puddle ticks once per 250 ms of game time, so in the window it ticks floor(W/250) or one more times.
-        per_puddle_lo = window // int(PUDDLE_TICK_INTERVAL_S * 1000)
-        ticks_lo, ticks_hi = n * per_puddle_lo, n * (per_puddle_lo + 1)
+        # Overlapping puddles from one shooter share a 250 ms damage interval.
+        shared_ticks = window // int(PUDDLE_TICK_INTERVAL_S * 1000)
+        ticks_lo, ticks_hi = shared_ticks, shared_ticks + 1
         common.record(ctx, "tick_window_ms", window)
         common.record(ctx, "tick_window_lost", lost)
         common.record(ctx, "tick_window_ticks_range", [ticks_lo, ticks_hi])

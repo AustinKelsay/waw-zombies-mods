@@ -18,6 +18,35 @@ BRIDGE = r"maps\_bz_gauntlet_bridge"
 
 
 class KinoLogChecks(unittest.TestCase):
+    def test_short_route_checks_survival_and_deferred_boons(self):
+        from tests.scenarios._kino import check_stage_rules
+        from tests.scenarios._kino_route import short_route
+
+        seam = short_route((MOD / "profiles/release/maps/_bz_test_seam.gsc").read_text())
+        self.assertIn("nazi_zombie_factory,kinodertoten,nazi_zombie_prototype", seam)
+        with self.assertRaises(ValueError):
+            short_route("")
+        plain = """GAUNTLET_EVENT|DIRECTIVE|ids=none;pool=none
+BZ_EVENT|STATION_SPAWN|station=perks
+"""
+        check_stage_rules(plain, 1, False, None)
+        for extra in ("BOON|event=offer", "BOUNTY|event=roll", "DIRECTIVE_EFFECT|event=apply"):
+            with self.assertRaises(ValueError):
+                check_stage_rules(plain + "GAUNTLET_EVENT|" + extra, 1, False, None)
+
+        kino = """GAUNTLET_EVENT|DIRECTIVE|ids=blitz
+GAUNTLET_EVENT|BOUNTY|event=roll
+GAUNTLET_EVENT|BOON|event=offer;pending=1;offer=0HAE
+GAUNTLET_EVENT|BOON|event=earned;pending=2;offer=0HAE
+"""
+        cards = check_stage_rules(kino, 1, True, None)
+        nacht = kino.replace("pending=1", "pending=2")
+        check_stage_rules(nacht, 2, True, cards)
+        for bad in (nacht.replace("HAE", "TAE"), nacht.replace("pending=2", "pending=1"),
+                    nacht.replace("blitz", "none"), nacht.replace("roll", "expired")):
+            with self.assertRaises(ValueError):
+                check_stage_rules(bad, 2, True, cards)
+
     def test_rejects_partial_rewards_duplicate_payment_and_ugx_errors(self):
         from tests.scenarios._kino import check_blackout_bounty
 

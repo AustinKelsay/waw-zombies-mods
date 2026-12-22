@@ -10,15 +10,19 @@ Unified vanilla Steam 1.7 Call of Duty: World at War Nazi Zombies mod package an
 
 **Choose maps for a Run** — In Solo or Co-op Host Setup, click Included or Excluded beside each map before starting either Gauntlet mode. Choosing a Start Map includes it. If it’s the only map left, it repeats. To avoid Kino restarts, exclude Kino and start on an original map.
 
+**v0.30.0 playtest** — Zombie Gauntlet is straight survival with the full Perk Station. Both run modes keep Requisitions. After Apex Insurance pays out, you can renew it for 12,000 points. Overlapping Acid Sprayer pools from the same shooter share one damage tick per target every quarter second.
+
+Stuck on scenery? Look straight up and hold Use for three seconds. You need a clear spot nearby where you stood recently. Recovery has a one-minute cooldown. Open **History** in the launcher for local scorecards.
+
 **New in v0.29.0** — Open **WaW-Zombies.cmd** in the Windows Friend Kit to choose a mode, host private co-op or check [Steam Online Friends](extras/kino/README.md#steam-online-friends). Install updates in one click with a SHA-256 check. Linux Steam sync is a separate, opt-in command with verified backups. Kino now rolls Directives and Bounties from Stage 2 in both Gauntlet modes.
 
 **Optional Kino playtest** — [Set up A-Grand’s Kino](extras/kino/README.md) for Enhanced, Gauntlet and Roguelite on English Steam WaW 1.7. No T4M needed. The Windows Friend Kit includes the mod, launcher and Python. Each player installs the map separately. Solo runs switch seamlessly across all five maps with dedicated theater artwork, intact zombie models on Linux WineD3D, and no extra profile, vote, or briefing clicks. For the [private co-op playtest](extras/kino/README.md#host-and-join-with-one-invite), use Tailscale or a private LAN. Host sends one five-minute invite per friend. Keep Host and Join open for all five maps. WaW may miss LAN listings over Tailscale even after a successful invite. Guests reselect the host in WaW after each restart. Manual parties stay on Kino or the original four.
 
-Both Gauntlet modes roll [Stage Directives](docs/playtest-guide.md#stage-directives) on every Stage after the first. Stage 1 has none, Stages 2–8 have one each, and Stage 9 onward combines two. The host can disable them with `gauntlet_directives 0` before loading a map.
+Gauntlet Roguelite rolls [Stage Directives](docs/playtest-guide.md#stage-directives) on every Stage after the first. Stage 1 has none, Stages 2–8 have one each, and Stage 9 onward combines two. The host can disable them with `gauntlet_directives 0` before loading a map.
 
-From Stage 2, both Gauntlet modes give the squad a [Bounty](docs/playtest-guide.md#bounties-and-requisitions) for points and Max Ammo. From Stage 5, spend points on Supply Drop, Adrenaline or Apex Insurance at the Squad Station.
+From Stage 2, Roguelite gives the squad a [Bounty](docs/playtest-guide.md#bounties-and-requisitions) for points and Max Ammo. From Stage 5, spend points on Supply Drop, Adrenaline or Apex Insurance at the Squad Station.
 
-In both Gauntlet modes, finishing a four-Stage Cycle earns each player a [Boon](docs/playtest-guide.md#boons). Choose during the next Prep. Your picks last until the Run ends.
+In Roguelite, clearing a Stage earns each player a [Boon](docs/playtest-guide.md#boons). Choose during the next Prep. Your picks last until the Run ends.
 
 Players: the **official player guide** (`WaW_Zombies_v<version>_Guide.pdf`, attached to every [release](https://github.com/AustinKelsay/waw-zombies-mods/releases)) explains every mode and feature in plain language; its source is [docs/guide/](docs/guide/README.md). The [playtest guide](docs/playtest-guide.md) covers what to test in the current batch and what is not verified live yet.
 

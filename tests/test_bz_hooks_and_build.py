@@ -318,7 +318,7 @@ class TestBzHooksAndComposition(unittest.TestCase):
         self.assertEqual(len(round_lines), 1)
         self.assertRegex(round_lines[0], r"^BZ_EVENT\|ROUND_START\|round=5;t=\d+;epoch=\S+$")
         spawn_epoch = spawn_lines[0].split("epoch=", 1)[1]
-        self.assertEqual(round_lines[0].split("epoch=", 1)[1], spawn_epoch)
+        self.assertEqual(round_lines[0].split("epoch=", 1)[1], spawn_epoch + ";players=1")
         self.assertIn("BZ_EVENT|END_GAME|map=nazi_zombie_factory", self.gsc.emitted_events)
         # Fix #6: bz_on_end_game emits level notify("end_game") idempotently after cleanup
         end_notifies = [ev for target, ev in self.gsc.notifies if target is self.gsc.level and ev == "end_game"]

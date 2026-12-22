@@ -98,7 +98,7 @@ class WindowsKit(unittest.TestCase):
             with self.assertRaises(ValueError):
                 build.verify_release(installed, identity)
             member.write_bytes(original)
-        for changes in ({"version": "0.24.0"}, {"sha256": {}}, {"build": "0.29.0-ffffff1"}):
+        for changes in ({"version": "0.24.0"}, {"sha256": {}}, {"build": "0.30.0-ffffff1"}):
             with self.assertRaises(ValueError):
                 build.verify_release(installed, identity | changes)
         self.runtime.write_bytes(b"bogus")

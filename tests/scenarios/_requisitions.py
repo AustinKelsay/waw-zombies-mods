@@ -6,7 +6,7 @@ import _directive as dv
 import _matrix
 
 
-def scenario(short, directive, bounty, *, rogue=False, locked=False):
+def scenario(short, directive, bounty, *, rogue=True, locked=False):
     base = dv.stage_scenario("requisitions", short, directive, rogue=rogue, start=21, prep=110,
                              stage=4 if locked else 5, cycle=1 if locked else 2,
                              extra=(("gauntlet_test_bounty", bounty),))

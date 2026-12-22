@@ -186,6 +186,7 @@ class StageInit(unittest.TestCase):
     def setUp(self) -> None:
         self.dvars = FakeDvarStore()
         self.dvars.set("gauntlet_enabled", "1")
+        self.dvars.set("gauntlet_roguelite", "1")
         self.gsc = GscRuntime(MOD_ROOT, self.dvars)
         self.hooks: list[tuple[str, str]] = []
         ptr = self.gsc.register_py_callback(
@@ -231,6 +232,9 @@ class StageInit(unittest.TestCase):
         for m in MAPS:
             for rogue in ("0", "1"):
                 self.dvars.set("gauntlet_roguelite", rogue)
+                if rogue == "0":
+                    self.assertEqual(self.init(9, 3, m), [])
+                    continue
                 self.assertEqual(len(self.init(2, 1, m)), 1)
                 self.dvars.set("gauntlet_directive_last", "blitz,marked")
                 ids = self.init(9, 3, m)
@@ -302,7 +306,7 @@ class HeadhunterDamage(unittest.TestCase):
 
     def setUp(self) -> None:
         self.dvars = FakeDvarStore()
-        for gate in ("gauntlet_enabled", "bz_enabled"):
+        for gate in ("gauntlet_enabled", "gauntlet_roguelite", "bz_enabled"):
             self.dvars.set(gate, "1")
         self.gsc = BzGscRuntime(MOD_ROOT, self.dvars)
         self.gsc.legacy_noop_async = True
@@ -391,7 +395,7 @@ class HeadhunterDamage(unittest.TestCase):
 class DirectiveEffects(unittest.TestCase):
     def setUp(self):
         self.dvars = FakeDvarStore()
-        for gate in ("gauntlet_enabled", "bz_enabled", "bz_classes"):
+        for gate in ("gauntlet_enabled", "gauntlet_roguelite", "bz_enabled", "bz_classes"):
             self.dvars.set(gate, "1")
         self.gsc = BzGscRuntime(MOD_ROOT, self.dvars)
         self.gsc.legacy_noop_async = True

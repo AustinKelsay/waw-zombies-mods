@@ -1079,6 +1079,192 @@ class TestAgentTh4Probes(unittest.TestCase):
         self.rt.call(AGENT_MODULE, "bzt_agent_trace_origin", self.player, 9, 5)
         self.assertTrue(self.dvars.get("bzt_event").endswith(";stand_up=2;air_prof="), self.dvars.get("bzt_event"))
 
+    def test_combat_sample_selects_nearest_8_visible_zombies_sorted_ascending(self) -> None:
+        from tests.waw_sim import FakeEntity, GscArray
+
+        # 12 zombies: distant ones first in GetAiSpeciesArray, closer ones later, plus 1 dead & 1 occluded close zombie.
+        # Distances from eye (0, 0, 60) to spine (x, 0, 60) are simply |x|.
+        specs = [
+            (10, 900, True, True),
+            (11, 800, True, True),
+            (12, 700, True, True),
+            (13, 600, True, True),
+            (14, 500, True, True),
+            (15, 450, True, True),
+            (16, 400, True, True),
+            (17, 350, True, True),
+            (18, 50, False, True),   # dead, very close -> must be skipped
+            (19, 60, True, False),   # occluded, very close -> must be skipped
+            (20, 120, True, True),   # close -> must be included (#2)
+            (21, 80, True, True),    # closest -> must be included (#1)
+            (22, 250, True, True),   # close -> must be included (#3)
+            (23, 300, True, True),   # close -> must be included (#4)
+        ]
+        zombies = []
+        occluded_x = set()
+        for ent_num, dist_x, alive, visible in specs:
+            z = FakeEntity(f"z{ent_num}", ent_num=ent_num, is_player=False)
+            z.set_field("origin", GscArray([dist_x, 0, 12]))
+            z.set_field("health", 150 if alive else 0)
+            if not visible:
+                occluded_x.add(dist_x)
+            zombies.append(z)
+
+        self.player.current_weapon = "zombie_colt"
+        self.player.weapons.add("zombie_colt")
+
+        def methods(rt, receiver, method, args, line):
+            if method == "geteye":
+                return True, GscArray([0, 0, 60])
+            if method == "getplayerangles":
+                return True, GscArray([0, 0, 0])
+            if method == "gettagorigin" and args == ["j_spine4"]:
+                org = receiver.get_field("origin")
+                return True, GscArray([org[0], org[1], 60])
+            if method in ("isswitchingweapons", "ismeleeing", "isfiring"):
+                return True, False
+            return False, None
+
+        def functions(rt, name, args, line):
+            if name == "getaispeciesarray":
+                return True, GscArray(zombies)
+            if name == "sighttracepassed":
+                target = args[1]
+                return True, int(target[0]) not in occluded_x
+            return False, None
+
+        self.rt.registries = (BuiltinRegistry(functions=functions, methods=methods), *self.rt.registries)
+
+        emitted = []
+        original = self.dvars.set
+
+        def spy(name, value):
+            if name.lower() == "bzt_event":
+                emitted.append(str(value))
+            original(name, value)
+
+        self.dvars.set = spy
+        try:
+            self._send(1, "probe combat_sample")
+        finally:
+            self.dvars.set = original
+
+        targets = [line for line in emitted if ";kind=combat_target;" in line]
+        samples = [line for line in emitted if ";kind=combat_sample;" in line]
+        self.assertEqual(len(targets), 8)
+        self.assertEqual(len(samples), 1)
+        self.assertIn(";version=3;", samples[0])
+        self.assertIn(";count=8;", samples[0])
+
+        from waw_harness.logtail import parse_fields
+
+        emitted_ids = [int(parse_fields(line.split("|", 2)[2])["id"]) for line in targets]
+        # Nearest 8 alive visible zombies: 80(21), 120(20), 250(22), 300(23), 350(17), 400(16), 450(15), 500(14)
+        self.assertEqual(emitted_ids, [21, 20, 22, 23, 17, 16, 15, 14])
+        last_targets = self.player.get_field("bzt_combat_last_targets").to_list()
+        self.assertEqual([z._ent_num for z in last_targets], [21, 20, 22, 23, 17, 16, 15, 14])
+
+    def test_probe_interactables_emits_bounded_groups_and_chunks_large_lists(self) -> None:
+        from tests.waw_sim import FakeEntity, GscArray, GscStruct
+        from waw_harness.logtail import parse_fields
+
+        # Stations and custom wallbuys share level.bz_station_list.
+        st_perks = GscStruct()
+        st_perks.set_field("id", "perks")
+        st_perks.set_field("origin", GscArray([-188, 330, 24]))
+        st_class = GscStruct()
+        st_class.set_field("id", "class")
+        st_class.set_field("origin", GscArray([148, 594, 153]))
+        wb_bowie = GscStruct()
+        wb_bowie.set_field("id", "wb_equip_bowie")
+        wb_bowie.set_field("wall_item", "equip_bowie")
+        wb_bowie.set_field("origin", GscArray([-171, -20, 8]))
+        wb_cluster = GscStruct()
+        wb_cluster.set_field("id", "wb_pap_cluster")
+        wb_cluster.set_field("wall_item", "pap_cluster")
+        wb_cluster.set_field("origin", GscArray([-209, 504, 6]))
+        self.rt.level.set_field("bz_station_list", GscArray([st_perks, st_class, wb_bowie, wb_cluster]))
+
+        # 10 stock walls -> must chunk into 2 PROBE lines (8 + 2).
+        stock_walls = []
+        for idx in range(10):
+            w = FakeEntity(f"w{idx}", ent_num=500 + idx, is_player=False)
+            w.set_field("zombie_weapon_upgrade", f"gun_{idx}")
+            w.set_field("origin", GscArray([idx * 10, idx * 20, 60]))
+            stock_walls.append(w)
+        self.rt.world_entities[("targetname", "weapon_upgrade")] = stock_walls
+
+        # Mystery box: 1 active, 1 hidden/moved-away below z=-5000 (must be skipped).
+        box_active = FakeEntity("box0", ent_num=600, is_player=False)
+        box_active.set_field("origin", GscArray([-118, 694, 38]))
+        box_hidden = FakeEntity("box1", ent_num=601, is_player=False)
+        box_hidden.set_field("origin", GscArray([500, 500, -10000]))
+        self.rt.world_entities[("targetname", "treasure_chest_use")] = [box_active, box_hidden]
+
+        # Barriers: open door with realOrigin, closed door, and debris.
+        door_open = FakeEntity("d0", ent_num=700, is_player=False)
+        door_open.set_field("origin", GscArray([178, 574, -9949]))
+        door_open.set_field("realOrigin", GscArray([178, 574, 51]))
+        door_open.set_field("trigger_off", True)
+        door_open.set_field("zombie_cost", 1000)
+        door_closed = FakeEntity("d1", ent_num=701, is_player=False)
+        door_closed.set_field("origin", GscArray([359, 304, 72]))
+        door_closed.set_field("zombie_cost", 750)
+        debris = FakeEntity("deb0", ent_num=702, is_player=False)
+        debris.set_field("origin", GscArray([167, 42, 51]))
+        debris.set_field("zombie_cost", 1000)
+        self.rt.world_entities[("targetname", "zombie_door")] = [door_open, door_closed]
+        self.rt.world_entities[("targetname", "zombie_debris")] = [debris]
+
+        emitted = []
+        original = self.dvars.set
+
+        def spy(name, value):
+            if name.lower() == "bzt_event":
+                emitted.append(str(value))
+            original(name, value)
+
+        self.dvars.set = spy
+        try:
+            ack = self._send(1, bridge.validate_command("probe interactables"))
+        finally:
+            self.dvars.set = original
+
+        self.assertIn(";ok=1;kind=interactables", ack)
+        probes = [parse_fields(line.split("|", 2)[2]) for line in emitted if line.startswith("BZT|PROBE|")]
+        by_group: dict[str, list[str]] = {}
+        for rec in probes:
+            self.assertEqual(rec["kind"], "interactables")
+            by_group.setdefault(rec["group"], []).append(rec["list"])
+
+        self.assertEqual(by_group["stations"], ["perks/-188,330,24|class/148,594,153"])
+        self.assertEqual(by_group["wallbuys"], ["equip_bowie/-171,-20,8|pap_cluster/-209,504,6"])
+        self.assertEqual(len(by_group["stock_walls"]), 2)
+        self.assertEqual(len(by_group["stock_walls"][0].split("|")), 8)
+        self.assertEqual(len(by_group["stock_walls"][1].split("|")), 2)
+        self.assertEqual(by_group["stock_walls"][0].split("|")[0], "gun_0/0,0,60")
+        self.assertEqual(by_group["stock_walls"][1].split("|")[-1], "gun_9/90,180,60")
+        self.assertEqual(by_group["box"], ["-118,694,38"])
+        self.assertEqual(
+            by_group["barriers"],
+            ["door/178/574/178,574,51/1/1000|door/359/304/359,304,72/0/750|debris/167/42/167,42,51/0/1000"],
+        )
+
+        # Empty groups emit list=- cleanly.
+        self.rt.level.set_field("bz_station_list", GscArray([]))
+        self.rt.world_entities.clear()
+        emitted.clear()
+        self.dvars.set = spy
+        try:
+            self._send(2, "probe interactables")
+        finally:
+            self.dvars.set = original
+        empty_probes = [parse_fields(line.split("|", 2)[2]) for line in emitted if line.startswith("BZT|PROBE|")]
+        self.assertEqual(
+            [(rec["group"], rec["list"]) for rec in empty_probes],
+            [("stations", "-"), ("wallbuys", "-"), ("stock_walls", "-"), ("box", "-"), ("barriers", "-")],
+        )
+
 
 def _check_labels(code: str) -> set[str]:
     """Label (last string literal) of every ``bz_selftest_check( st, ok, "label" )`` call."""

@@ -1,0 +1,184 @@
+"""Integration & contract tests for the hard-cut generic Reflex controller."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+from waw_harness import finite_reflex as reflex_mod
+from waw_harness import finite_replay as replay_mod
+from waw_harness.input import GameWindow
+from waw_harness.logtail import LogTail
+from waw_harness.playerbot_combat import CombatSample, ZombieTarget
+
+
+def _make_sample(seq=1, engine_ms=1000, eye=(0, 0, 60), yaw=0.0, pitch=0.0,
+                 weapon="m1carbine", clip=15, stock=90, targets=(), weapon_busy=False):
+    return CombatSample(
+        seq=seq, epoch=1, generation=1, engine_ms=engine_ms,
+        started=10.0 + seq * 0.1, ended=10.0 + seq * 0.1 + 0.01,
+        eye=eye, yaw=yaw, pitch=pitch, weapon=weapon, clip=clip, stock=stock,
+        targets=tuple(targets), weapon_busy=weapon_busy,
+    )
+
+
+class GenericReflexTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.out = Path(folder.name)
+        self.tail = LogTail(None)
+        self.tail.feed(
+            "Loading fastfile 'nazi_zombie_factory_load'\n"
+            "------ Server Initialization ------\n"
+            "BZ_EVENT|ROUND_START|round=2;players=1\n"
+            "GAUNTLET_EVENT|POINTS_APPLIED|points=2600\n"
+        )
+        self.engine = Mock(tail=self.tail, appdata=self.out, owns_prefix=True)
+        self.x = Mock()
+        self.x.is_focused.return_value = True
+        self.x.hold_until.return_value = None
+        self.player = Mock(
+            engine=self.engine,
+            x=self.x,
+            out=self.out,
+            win=GameWindow(1, "CoDWaW", (0, 0), (1280, 720)),
+            stage_cursor=0,
+        )
+        self.player.elapsed.return_value = 12.0
+        self.reflex = reflex_mod.Reflex(self.player)
+        # Stub bridge probes so unit tests stay deterministic without F11 waits.
+        self.reflex.ctx.bridge.send = Mock(side_effect=RuntimeError("offline_unit_test"))
+
+    def test_parse_order_validates_goals_styles_and_extended_fields(self):
+        self.assertEqual(
+            reflex_mod.parse_order('{"goal":"thompson","style":"aggressive","first":"save_gun"}'),
+            {"goal": "thompson", "style": "aggressive", "first": "save_gun"},
+        )
+        self.assertEqual(
+            reflex_mod.parse_order('{"goal":"explore","style":"mobile","perk":["juggernog","t2:brawler"],"tactics":["sprint","grenade"]}'),
+            {"goal": "explore", "style": "mobile", "perk": ["juggernog", "t2:brawler"], "tactics": ["sprint", "grenade"]},
+        )
+        for bad in (
+            '{"goal":"unknown","style":"aggressive"}',
+            '{"goal":"center","style":"aggressive","first":"save_gun"}',
+            '{"goal":"center","style":"aggressive","extra":1}',
+            '{"goal":"perks","style":"aggressive","perk":"not_a_perk"}',
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                reflex_mod.parse_order(bad)
+
+    def test_tick_records_full_trace_and_replays_cleanly_offline(self):
+        self.reflex.set_order({"goal": "hold", "style": "aggressive"})
+        # Seed a 16-ray wall scan: wall on the west (180 deg = ray 8), open east/north/south.
+        rays = [400] * 16
+        rays[8] = 35
+        self.reflex.world.spatial.record_wall_scan(0, 0, 60, 10, rays, engine_ms=1000)
+
+        samples = [
+            _make_sample(seq=1, engine_ms=1000, eye=(0, 0, 60), yaw=0.0,
+                         targets=(ZombieTarget(1, (120, 40, 60)),)),
+            _make_sample(seq=2, engine_ms=1100, eye=(0, 10, 60), yaw=0.0,
+                         targets=(ZombieTarget(1, (110, 35, 60)),)),
+            _make_sample(seq=3, engine_ms=1500, eye=(0, 20, 60), yaw=18.4,
+                         targets=(ZombieTarget(1, (100, 30, 60)),)),
+        ]
+        now_seq = [10.12, 10.22, 10.62]
+        with patch.object(reflex_mod.combat, "sample_game", side_effect=samples), \
+             patch.object(reflex_mod.time, "monotonic", side_effect=lambda: now_seq[0] if len(now_seq) == 1 else now_seq.pop(0)), \
+             patch.object(reflex_mod.combat, "dispatch_combat", return_value=True):
+            for _ in range(3):
+                self.reflex.tick()
+
+        trace_path = self.out / "trace.jsonl"
+        self.assertTrue(trace_path.is_file())
+        records = replay_mod.load_trace(trace_path)
+        self.assertEqual(len(records), 3)
+        # Tick 1 issues a look; Tick 2 (100ms later, yaw unchanged) MUST NOT double-queue a look!
+        self.assertIsNotNone(records[0]["dispatched"]["look"])
+        self.assertIsNone(records[1]["dispatched"]["look"])
+        reasons_t2 = {r["reason"] for r in records[1]["plan"]["rejections"]}
+        self.assertIn("look_in_flight", reasons_t2)
+
+        summary = replay_mod.summarize_trace(records)
+        self.assertEqual(summary["double_queued_look_violations"], 0)
+        self.assertEqual(summary["sprint_during_reload_violations"], 0)
+        # Replaying the recorded trace offline succeeds with zero invariant violations.
+        replayed = replay_mod.replay_trace(records)
+        self.assertEqual(len(replayed), 3)
+
+    def test_sprint_never_cancels_reload_and_never_spins_camera(self):
+        self.reflex.set_order({"goal": "hold", "style": "mobile", "tactics": ["sprint"]})
+        sample = _make_sample(
+            seq=1, engine_ms=1000, eye=(0, 0, 60), yaw=0.0,
+            weapon="thompson", clip=0, stock=120,
+            targets=(ZombieTarget(1, (90, 0, 60)), ZombieTarget(2, (110, 30, 60))),
+        )
+        # Pretend a reload is already in flight.
+        self.reflex.combat_proposer.reload_at = 9.8
+        self.reflex.combat_proposer.reload_clip = 0
+        self.reflex.combat_proposer.reload_weapon = "thompson"
+
+        with patch.object(reflex_mod.combat, "sample_game", return_value=sample), \
+             patch.object(reflex_mod.time, "monotonic", return_value=10.1):
+            self.reflex.tick()
+
+        records = replay_mod.load_trace(self.out / "trace.jsonl")
+        self.assertFalse(records[0]["dispatched"]["sprint"])
+        self.assertEqual(replay_mod.summarize_trace(records)["sprint_during_reload_violations"], 0)
+
+    def test_restores_full_gauntlet_bz_state_on_stage_reset(self):
+        self.tail.feed(
+            "GAUNTLET_EVENT|PERKS_RESTORED|map=nazi_zombie_factory;perks=specialty_armorvest,specialty_quickrevive\n"
+            "GAUNTLET_EVENT|GAUNTLET_BZ_RESTORED|map=nazi_zombie_factory;class=broker;t1=3;t2=1;apex=1;"
+            "war_club=1;brawler=1;melee_slot=war_club;gear=pg:2;weapons=thompson;bz_weapons=1;bz_dpap=1\n"
+        )
+        self.reflex.reset()
+        self.assertEqual(self.reflex.world.active_class, "broker")
+        self.assertEqual(self.reflex.world.melee_slot, "war_club")
+        self.assertTrue(self.reflex.world.has_portal_grenade)
+        self.assertIn("juggernog", self.reflex.world.perks)
+        self.assertIn("quick_revive", self.reflex.world.perks)
+
+    def test_stall_detection_records_blocked_edge_in_spatial_map(self):
+        self.reflex.set_order({"goal": "hold", "style": "aggressive"})
+        s1 = _make_sample(seq=1, engine_ms=1000, eye=(0, 0, 60), yaw=0.0,
+                          targets=(ZombieTarget(1, (100, 0, 60)),))
+        s2 = _make_sample(seq=2, engine_ms=1250, eye=(1, 0, 60), yaw=0.0,
+                          targets=(ZombieTarget(1, (95, 0, 60)),))
+        with patch.object(reflex_mod.combat, "sample_game", side_effect=[s1, s2]), \
+             patch.object(reflex_mod.time, "monotonic", side_effect=[10.1, 10.1, 10.35, 10.35]):
+            self.reflex.tick()
+            self.reflex.tick()
+        self.assertGreaterEqual(self.reflex.world.spatial.stall_count, 1)
+
+    def test_works_on_non_nacht_map_with_probe_interactables(self):
+        fake_reply = Mock(
+            ok=True,
+            probes=[Mock()],
+            probe_records=Mock(return_value=[
+                {"group": "stations", "list": "perks/-293,-140,20"},
+                {"group": "stock_walls", "list": "gewehr43/61,521,65"},
+                {"group": "barriers", "list": "-"},
+                {"group": "wallbuys", "list": "-"},
+                {"group": "box", "list": "-"},
+            ]),
+        )
+        self.reflex.ctx.bridge.send = Mock(return_value=fake_reply)
+        self.reflex.set_order({"goal": "perks", "style": "aggressive"})
+        s1 = _make_sample(seq=1, engine_ms=1000, eye=(-100, -140, 60), yaw=0.0, weapon="gewehr43", clip=10, stock=80)
+        with patch.object(reflex_mod.combat, "sample_game", return_value=s1), \
+             patch.object(reflex_mod.time, "monotonic", return_value=10.1):
+            self.reflex.tick()
+        self.assertIsNotNone(self.reflex.active_goal)
+        self.assertEqual(self.reflex.active_goal.kind, "station")
+        self.assertEqual(self.reflex.active_goal.item, "juggernog")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1749,6 +1749,38 @@ class TestBzStationUiSyncAndPurchases(unittest.TestCase):
         self.gsc.call(BZ_HOOKS_MOD, "bz_pre_init")
         self.gsc.call(BZ_HOOKS_MOD, "bz_init")
 
+    def test_downed_guest_cannot_reimport_stock_flags_during_ui_refresh(self):
+        guest = self.p2
+        guest.set_field("score", 15131)
+        self.p1.give_perk("specialty_armorvest")
+        for action in ("buy_perk:juggernog", "buy_t2:juggernog"):
+            self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", guest, "bz_station_perks", action)
+        self.assertEqual(guest.get_field("score"), 7631)
+        guest.set_field("is_in_laststand", True)
+        self.gsc.call(r"maps\_bz_perks", "bz_perks_on_player_downed", guest)
+        # The engine briefly exposes the outgoing perk before switching to spectator.
+        guest.give_perk("specialty_armorvest")
+        self.gsc.call(BZ_STATIONS_MOD, "bz_stations_sync_player_ui", guest)
+        guest.set_field("is_in_laststand", False)
+        guest.set_field("sessionstate", "spectator")
+        for key in ("specialty_fastreload", "specialty_quickrevive", "specialty_rof"):
+            guest.give_perk(key)
+        self.gsc.call(r"maps\_bz_perks", "bz_perks_sync_stock_perks", guest)
+        self.gsc.call(BZ_STATIONS_MOD, "bz_stations_sync_player_ui", guest)
+        guest.clear_perks()
+        guest.set_field("sessionstate", "playing")
+        self.assertTrue(self.gsc.call(BZ_STATIONS_MOD, "bz_stations_open_for_player", guest, "perks"))
+        self.assertEqual(guest.client_dvars["ui_bz_perk_juggernog"], "BUY 2500")
+        for perk in ("juggernog", "speed_cola", "quick_revive", "double_tap"):
+            self.assertEqual(guest.client_dvars["ui_bz_t2_" + perk], "REQ TIER 1")
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", guest, "bz_station_perks", "buy_t2:juggernog")
+        self.assertEqual(guest.get_field("score"), 7631)
+        for _ in range(2):
+            self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", guest, "bz_station_perks", "buy_perk:juggernog")
+            self.assertEqual(guest.get_field("score"), 5131)
+        self.assertTrue(self.p1.has_perk("specialty_armorvest"))
+        self.assertEqual(self.p1.get_field("score"), 50000)
+
     def test_open_and_close_station_menu_are_strictly_per_player_in_coop(self) -> None:
         # Clear any connect-time dvars on p2 to verify p1 opening a menu never touches p2
         self.p2.client_dvars.clear()

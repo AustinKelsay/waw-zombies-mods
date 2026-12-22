@@ -60,7 +60,7 @@ ARRANGE_VERBS = (
     "hud_peak_reset", "hud_fill",
 )
 PROBE_KINDS = ("hud", "perks", "weapons", "melee_slot", "world", "players", "ai", "companions", "wall_use", "class", "wallbuys", "station_motion", "walls", "box", "box_draw", "powerups", "variant", "directive", "bounty", "perks_owned", "stock_jugg",
-               "perk_row", "hud_census", "hud_now")
+               "perk_row", "hud_census", "hud_now", "interactables")
 COMBAT_COMMAND = "probe combat_sample"
 # The only mutation the declared test-profile aid may send (#252 finish line). Its owner
 # is refused everywhere else; the observer and the pilot never reach it.

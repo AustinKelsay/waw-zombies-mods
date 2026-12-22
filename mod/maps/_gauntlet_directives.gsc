@@ -474,12 +474,16 @@ gauntlet_directives_stage_init( state, stage_info )
 	previous = directive_parse_ids( GetDvar( "gauntlet_directive_last" ) );
 
 	pool = [];
-	if ( directives_enabled() )
+	if ( GetDvarInt( "gauntlet_roguelite" ) == 1 && directives_enabled() )
 	{
 		pool = directive_pool( map_name, stage_info.start_round );
 	}
 
-	forced = directive_forced_ids( level.gauntlet_test_directive );
+	forced = undefined;
+	if ( GetDvarInt( "gauntlet_roguelite" ) == 1 )
+	{
+		forced = directive_forced_ids( level.gauntlet_test_directive );
+	}
 	if ( IsDefined( forced ) )
 	{
 		ids = forced;

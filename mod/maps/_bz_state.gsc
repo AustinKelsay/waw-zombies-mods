@@ -794,7 +794,7 @@ bz_state_on_player_downed( player, current_primary_count )
 	player.bz_perks_t2 = [];
 	if ( summary.insured )
 	{
-		// Do not re-arm a spent Second Chance or allow another insurance purchase.
+		// Do not re-arm a spent Second Chance when a policy pays out.
 		player.gauntlet_insured = false;
 	}
 	else

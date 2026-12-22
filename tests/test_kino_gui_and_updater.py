@@ -89,7 +89,7 @@ class Updates(unittest.TestCase):
         self.base = build.install(fixture.kino, fixture.release, mods, fixture.root)
         (self.root / ".kino-private").touch()
         with ZipFile(fixture.release / "waw_gauntlet.iwd") as original:
-            iwd = packed([(n, original.read(n).replace(b"0.29.0", b"1.2.3")) for n in original.namelist()])
+            iwd = packed([(n, original.read(n).replace(b"0.30.0", b"1.2.3")) for n in original.namelist()])
         self.files[1] = ("waw_gauntlet/waw_gauntlet.iwd", iwd)
         self.publish(self.files)
 
@@ -495,6 +495,11 @@ class LauncherHTTP(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("chromium"), "Chromium required for the visual gate")
     def test_headless_layout(self):
+        from tests.test_kino_run_history import START, END
+        folder = self.root / "sessions/20261220-122200-example"
+        folder.mkdir(parents=True)
+        (folder / "001.log").write_text(START + END)
+        self.assertEqual(self.request("/api/history")[0]["round"], 7)
         target = Path(os.environ.get("KINO_SCREENSHOTS", self.root))
         target.mkdir(exist_ok=True)
         checks = [dict(label=n, ok=True, fix="") for n in ("WaW 1.7", "Mod + Kino", "Steam runtime", "Tailscale")]
@@ -560,7 +565,7 @@ class LauncherHTTP(unittest.TestCase):
             self.fail("Preflight never rendered")
         for width, height in ((1280, 800), (460, 820)):
             call("Emulation.setDeviceMetricsOverride", width=width, height=height, deviceScaleFactor=1, mobile=False)
-            for panel in ("solo", "coop", "setup"):
+            for panel in ("solo", "coop", "setup", "history"):
                 probe = """
                 document.querySelector('[data-panel="%s"]').click();
                 $('mode').value='roguelite';
@@ -571,6 +576,14 @@ class LauncherHTTP(unittest.TestCase):
                   && innerWidth===%d && innerHeight===%d && !$('launch').disabled
                 """ % (panel, width, height)
                 result = call("Runtime.evaluate", expression=probe)
+                if panel == "history":
+                    for _ in range(100):
+                        text = call("Runtime.evaluate", expression="$('runs').innerText")["result"]["value"]
+                        if "Gauntlet · Co-op · Round 7" in text:
+                            break
+                        time.sleep(.03)
+                    self.assertIn("Team wipe", text)
+                    result = call("Runtime.evaluate", expression=probe)
                 shot = target / f"{panel}-{width}.png"
                 shot.write_bytes(base64.b64decode(call("Page.captureScreenshot")["data"]))
                 self.assertTrue(result["result"].get("value"), (panel, width))

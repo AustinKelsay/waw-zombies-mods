@@ -224,15 +224,15 @@ def exercise(pair, role, item, *, bleed_out):
     melee_works(pair, role, name, item, label, measure=not bleed_out)
 
 
-def start_bleed_out_stage(pair):
-    # Round 1 skips prep even with an override. Use a two-round Stage so
+def start_bleed_out_stage(pair, *, stage_span=2):
+    # Round 1 skips prep even with an override. Use at least two rounds so
     # autoclear starts only after bleed-out and the first round end stays on Der Riese.
     pair.setup_lobby("gauntlet", NACHT)
     first = start_map(pair, NACHT)
     wait_parity(pair, first["host"])
     pair.wait_host(first["host"], "GAUNTLET_EVENT", "STAGE_TRANSITION", timeout=240,
                    next_map=FACTORY, mode="coop", player_count=2)
-    pair.handoff(first, FACTORY, "NEXT STAGE: C1 S2 - Der Riese (Starting R3)")
+    pair.handoff(first, FACTORY, f"NEXT STAGE: C1 S2 - Der Riese (Starting R{stage_span + 1})")
     boot = start_map(pair, FACTORY)
     wait_parity(pair, boot["host"])
     pair.wait_host(boot["host"], "GAUNTLET_EVENT", "PREP_PHASE_START", stage=2, map=FACTORY)

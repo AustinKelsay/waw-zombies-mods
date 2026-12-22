@@ -209,7 +209,7 @@ def run(pair):
         arrange(pair, name, "points 60000")
         time.sleep(0.45)
         empty = capture.read_png(pair.capture("carried_before_purchase", role))
-        original = buy_perk(pair, role, name, "carried_purchase")
+        original = buy_perk(pair, role, name, "carried_purchase", NACHT)
         cursors = pair.cursors()
         pair.wait_host(cursors["host"], "GAUNTLET_EVENT", "STAGE_TRANSITION", timeout=120,
                        next_map=ASYLUM, mode="coop", player_count=2)

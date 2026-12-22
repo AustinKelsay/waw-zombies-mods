@@ -2268,7 +2268,10 @@ bz_stations_cleanup()
 
 bz_stations_sync_stock_perks( player )
 {
-	if ( !IsDefined( player ) )
+	// The down hook clears ownership before stock Last Stand finishes teardown.
+	// A UI refresh must not copy the outgoing specialties back into that empty row.
+	if ( !IsDefined( player ) || !IsAlive( player ) || bz_stations_is_player_downed( player ) ||
+		( IsDefined( player.sessionstate ) && player.sessionstate != "playing" ) )
 	{
 		return;
 	}
@@ -2660,6 +2663,11 @@ bz_stations_requisition_quote( player, id, score )
 	{
 		base = 5000;
 		q.title = "Apex Insurance";
+		if ( IsDefined( player.gauntlet_insurance_bought ) && player.gauntlet_insurance_bought )
+		{
+			base = 12000;
+			q.title = "Insurance renewal";
+		}
 	}
 	else
 	{
@@ -2681,11 +2689,16 @@ bz_stations_requisition_quote( player, id, score )
 		return q;
 	}
 	if ( ( id == "adrenaline" && IsDefined( player.gauntlet_adrenaline ) && player.gauntlet_adrenaline ) ||
-		( id == "apex_insurance" && IsDefined( player.gauntlet_insurance_bought ) && player.gauntlet_insurance_bought ) )
+		( id == "apex_insurance" && IsDefined( player.gauntlet_insured ) && player.gauntlet_insured ) )
 	{
 		q.status = "stage_limit";
 		q.label = "NEXT STAGE";
 		q.feedback = "Already purchased this Stage.";
+		if ( id == "apex_insurance" )
+		{
+			q.label = "INSURED";
+			q.feedback = "Already insured. Renew after a down.";
+		}
 		return q;
 	}
 
@@ -3059,6 +3072,11 @@ bz_stations_open_for_player( player, station_id, source )
 	{
 		return false;
 	}
+	// Let a held Use reopen the shop after settlement, never during the paid bottle.
+	if ( sid == "perks" && IsDefined( player.bz_drink ) )
+	{
+		return false;
+	}
 	// A player at a Station needs its rows now, restore or not (#294).
 	player.bz_ui_sync_hold_until = undefined;
 	if ( bz_wallbuy_is_id( sid ) )
@@ -3257,6 +3275,10 @@ bz_stations_format_feedback( category, item_id, res )
 		if ( category == "class" )
 		{
 			return disp + " already active";
+		}
+		if ( category == "perk" )
+		{
+			return disp + " owned. Check Tier II.";
 		}
 		return disp + " already owned";
 	}

@@ -37,7 +37,7 @@ class ParityHandshakeTests(unittest.TestCase):
         from tests.test_bz_hooks_and_build import BZ_HOOKS_MOD, MOD_ROOT, BzGscRuntime, FakeEntity
 
         for response, expected, reason in (
-            ("build:0.29.0-dev", "0.29.0-dev", ""),
+            ("build:0.30.0-dev", "0.30.0-dev", ""),
             ("build:older", "older", "different_build"),
             ("", "none", "timeout"),
         ):
@@ -55,7 +55,7 @@ class ParityHandshakeTests(unittest.TestCase):
                     runtime.call(BZ_HOOKS_MOD, "bz_on_menu_response", guest, "bz_parity", response)
                 runtime.call(BZ_HOOKS_MOD, "bz_expire_build_parity", guest)
                 runtime.call(BZ_HOOKS_MOD, "bz_on_menu_response", guest, "bz_parity", "build:late")
-                fields = f"player=Guest;client_build={expected};host_build=0.29.0-dev;match={int(not reason)}"
+                fields = f"player=Guest;client_build={expected};host_build=0.30.0-dev;match={int(not reason)}"
                 acks = [line for line in runtime.emitted_events if "|BUILD_PARITY_ACK|" in line]
                 self.assertEqual(acks, ["BZ_EVENT|BUILD_PARITY_ACK|" + fields] if response else [])
                 mismatches = [line for line in runtime.emitted_events if "|BUILD_PARITY_MISMATCH|" in line]
@@ -68,8 +68,8 @@ class ParityHandshakeTests(unittest.TestCase):
         from tests.test_bz_hooks_and_build import BZ_HOOKS_MOD, MOD_ROOT, BzGscRuntime, FakeEntity
 
         for menu_arg, response, expected, reason in (
-            ("ui/scriptmenus/bz_parity.menu", "build:0.29.0-dev", "0.29.0-dev", ""),
-            ("-1", "build:0.29.0-dev", "0.29.0-dev", ""),
+            ("ui/scriptmenus/bz_parity.menu", "build:0.30.0-dev", "0.30.0-dev", ""),
+            ("-1", "build:0.30.0-dev", "0.30.0-dev", ""),
             ("bz_parity", "unexpected", "invalid", "invalid_response"),
         ):
             with self.subTest(menu_arg=menu_arg, response=response):
@@ -82,7 +82,7 @@ class ParityHandshakeTests(unittest.TestCase):
                 runtime.call(BZ_HOOKS_MOD, "bz_on_player_spawned", guest)
                 runtime.call(BZ_HOOKS_MOD, "bz_begin_build_parity", guest)
                 runtime.call(BZ_HOOKS_MOD, "bz_on_menu_response", guest, menu_arg, response)
-                fields = f"player=Guest;client_build={expected};host_build=0.29.0-dev;match={int(not reason)}"
+                fields = f"player=Guest;client_build={expected};host_build=0.30.0-dev;match={int(not reason)}"
                 acks = [line for line in runtime.emitted_events if "|BUILD_PARITY_ACK|" in line]
                 self.assertEqual(acks, ["BZ_EVENT|BUILD_PARITY_ACK|" + fields])
                 mismatches = [line for line in runtime.emitted_events if "|BUILD_PARITY_MISMATCH|" in line]
@@ -224,6 +224,44 @@ class PairedSessionTests(unittest.TestCase):
                 host.open.assert_called_once_with((("net_port", "28960"),))
         self.assertIs(pair.endpoints["guest"], normal_guest)
 
+    def test_guest_rebuy_rejects_stale_tier_and_checks_exact_charge(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from waw_harness.scenarios import ScenarioFailure
+
+        with patch.object(sys, "path", [str(Path(__file__).parent / "scenarios"), *sys.path]):
+            import coop_guest_bleedout_rebuy as rebuy
+        check = rebuy.check_tiers
+        check({"t1": "speed_cola", "t2": "-"}, (False, False))
+        for tier in ("t1", "t2"):
+            state = dict(t1="-", t2="-")
+            state[tier] = "juggernog"
+            with self.assertRaises(ScenarioFailure):
+                check(state, (False, False))
+
+        pair = Mock()
+        pair.host.config.dist_test_dir = Path(".")
+        pair.config = {"guest_name": "guest"}
+        pair.endpoints = {"guest": Mock()}
+        pair.cursors.return_value = {"host": 0}
+        rects = {"menus": {rebuy.MENU: {"items": {"btn_perk_juggernog": {"rect": [0, 0, 20, 30]}}}}}
+        with (patch.object(rebuy, "arrange"),
+              patch.object(rebuy, "player_probe", return_value=dict(t1="juggernog", t2="-")),
+              patch.object(rebuy.time, "sleep"),
+              patch.object(rebuy.menu_rects, "load_menu_rects", return_value=rects)):
+            for status, score in (("ok", "5131"), ("owned", "7631"), ("ok", "2631")):
+                pair.wait_host.side_effect = [
+                    SimpleNamespace(fields=dict(score="7631")),
+                    SimpleNamespace(fields=dict(status=status, source="ui", cost="2500", score=score), raw=status),
+                    SimpleNamespace(fields=dict(result="applied")),
+                ]
+                if score == "5131":
+                    rebuy.buy(pair, "guest", "rebuy")
+                    pair.endpoints["guest"].click.assert_called_once_with(10, 15)
+                else:
+                    with self.assertRaises(ScenarioFailure):
+                        rebuy.buy(pair, "guest", "rebuy")
+
     def test_no_config_blocks_every_nightly_scenario_without_opening_the_host(self):
         import json
         from tempfile import TemporaryDirectory
@@ -233,7 +271,8 @@ class PairedSessionTests(unittest.TestCase):
 
         selected = scenarios.select(scenarios.discover(), ["coop_*"], "nightly")
         self.assertEqual({s.spec.id for s in selected}, {
-            "coop_gauntlet_transitions", "coop_down_revive_rebuy", "coop_client_visuals", "coop_puddle_overlap",
+            "coop_gauntlet_transitions", "coop_down_revive_rebuy", "coop_guest_bleedout_rebuy",
+            "coop_client_visuals", "coop_puddle_overlap",
             "coop_puddle_round", "coop_mutual_pause",
             "coop_class_persistence", "coop_borrowed_weapon_revive", "coop_melee_slot_revive",
         })

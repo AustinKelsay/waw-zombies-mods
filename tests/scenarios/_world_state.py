@@ -309,7 +309,7 @@ def run_revisit(ctx, plan: Plan) -> None:
         ctx.require("replay_power", replay.fields.get("power") == ("1" if plan.power_switch else "0"), replay.raw)
         prep = ctx.wait_event("GAUNTLET_EVENT", "PREP_PHASE_START", since=stage.offset, timeout_s=15.0)
         ctx.require("replay_before_prep", replay.offset < prep.offset, f"{replay.offset} vs {prep.offset}")
-        defer_revisit_boon(ctx, prep.offset)
+        ctx.require("survival_no_boons", not ctx.tail.events_since(stage.offset, "GAUNTLET_EVENT", "BOON"), "")
         ready(ctx)
         time.sleep(4.0)  # movers, electric doors
         world, restored = read_world(ctx, "visit_2")

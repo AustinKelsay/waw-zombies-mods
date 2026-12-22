@@ -29,6 +29,10 @@ def gauntlet_dvars(map_short: str, *, cycle: int, stage: int, start_round: int, 
     order = [*others[:index], map_short, *others[index:]]
     dvars = dict(ws.run_dvars(cycle, stage, order, ("gauntlet_test_target_round", str(target_round)),
                               ("gauntlet_test_prep_duration", str(prep_s)), *extra))
+    # Fresh boots have no saved perks. Leave room for +map under WaW's command limit.
+    if not dvars.get("gauntlet_player_perks"):
+        dvars.pop("gauntlet_player_perks", None)
+    dvars.setdefault("gauntlet_roguelite", "1")
     dvars.update(gauntlet_start_round=str(start_round), gauntlet_total_rounds=str(start_round - 1),
                  gauntlet_target_round=str(target_round))
     return tuple(dvars.items())
@@ -108,11 +112,8 @@ def arrange_target(ctx) -> None:
     pl.reload(ctx)
 
 
-def stage_scenario(kind, short, ids, *, rogue=False, start=7, prep=12, extra=(), stage=2, cycle=1):
-    # WaW drops +map at 32 startup commands. Omit the disabled, non-archived default.
-    options = [*extra]
-    if rogue:
-        options.append(("gauntlet_roguelite", "1"))
+def stage_scenario(kind, short, ids, *, rogue=True, start=7, prep=12, extra=(), stage=2, cycle=1):
+    options = [*extra, ("gauntlet_roguelite", str(int(rogue)))]
     if ids:
         options.append(("gauntlet_test_directive", ids))
     return Scenario(id=f"directive_{kind}_{short}", title=f"{kind} on {short} in Gauntlet (Roguelite={rogue})",

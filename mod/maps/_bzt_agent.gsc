@@ -56,7 +56,7 @@
 // position, so a solo scenario can stream the npc aliases a co-op guest's shots would).
 // refill_ammo (#282: max reserve and a full clip for the held weapon, so a real held trigger can fire for a
 // whole round).
-// Read-only Probe vocabulary: probe hud|perks|weapons|world|players|ai|companions|class|station_motion|wall_use|powerups|variant|stock_jugg|directive|bounty.
+// Read-only Probe vocabulary: probe hud|perks|weapons|world|players|ai|companions|class|station_motion|wall_use|powerups|variant|stock_jugg|directive|bounty|interactables.
 // probe directive (#426): this Stage's Directive ids, the badge and Prep texts, the saved last roll and the
 // Headhunter hit counters. The roll knob is the dvar gauntlet_test_directive <id[,id]|none> (set at boot).
 // Read-only sampler (TH-T4, #141): trace weapon|origin|spine|melee|titan|vend ticks (1-80) ACKs at once,
@@ -1416,6 +1416,10 @@ bzt_agent_probe( seq, toks, p )
 		bzt_agent_emit( "PROBE", head + bzt_agent_probe_world() );
 		return bzt_agent_result( true, "", "kind=world" );
 	}
+	if ( kind == "interactables" )
+	{
+		return bzt_agent_probe_interactables( seq, p );
+	}
 	if ( kind == "variant" )
 	{
 		bzt_agent_emit( "PROBE", head + bzt_agent_probe_variant() );
@@ -2386,6 +2390,151 @@ bzt_agent_probe_wallbuys( p )
 		text = p.bz_station_prompt_text;
 	}
 	return "count=" + count + ";list=" + bzt_agent_dash( list ) + ";prompt=" + prompt + ";prompt_text=" + text;
+}
+
+// Read-only live world interactables, emitted in bounded chunks (<= 8 items per dvar write)
+// so every BZT|PROBE line stays well below WaW's dvar string limit.
+bzt_agent_emit_interactable_group( seq, group, items )
+{
+	if ( items.size == 0 )
+	{
+		bzt_agent_emit( "PROBE", "seq=" + seq + ";kind=interactables;group=" + group + ";list=" + bzt_agent_dash( "" ) );
+		return;
+	}
+	chunk = "";
+	chunk_n = 0;
+	for ( i = 0; i < items.size; i++ )
+	{
+		if ( chunk != "" )
+		{
+			chunk = chunk + "|";
+		}
+		chunk = chunk + items[i];
+		chunk_n++;
+		if ( chunk_n >= 8 )
+		{
+			bzt_agent_emit( "PROBE", "seq=" + seq + ";kind=interactables;group=" + group + ";list=" + chunk );
+			chunk = "";
+			chunk_n = 0;
+		}
+	}
+	if ( chunk_n > 0 )
+	{
+		bzt_agent_emit( "PROBE", "seq=" + seq + ";kind=interactables;group=" + group + ";list=" + chunk );
+	}
+}
+
+bzt_agent_probe_interactables( seq, p )
+{
+	stations = [];
+	wallbuys = [];
+	if ( IsDefined( level.bz_station_list ) )
+	{
+		for ( i = 0; i < level.bz_station_list.size; i++ )
+		{
+			st = level.bz_station_list[i];
+			if ( !IsDefined( st ) || !IsDefined( st.origin ) )
+			{
+				continue;
+			}
+			if ( IsDefined( st.wall_item ) )
+			{
+				wallbuys[wallbuys.size] = st.wall_item + "/" + bzt_agent_vec( st.origin );
+			}
+			else if ( IsDefined( st.id ) )
+			{
+				stations[stations.size] = st.id + "/" + bzt_agent_vec( st.origin );
+			}
+		}
+	}
+	bzt_agent_emit_interactable_group( seq, "stations", stations );
+	bzt_agent_emit_interactable_group( seq, "wallbuys", wallbuys );
+
+	stock_walls = [];
+	walls = GetEntArray( "weapon_upgrade", "targetname" );
+	for ( i = 0; IsDefined( walls ) && i < walls.size; i++ )
+	{
+		w = walls[i];
+		if ( !IsDefined( w ) || !IsDefined( w.zombie_weapon_upgrade ) || !IsDefined( w.origin ) )
+		{
+			continue;
+		}
+		stock_walls[stock_walls.size] = w.zombie_weapon_upgrade + "/" + bzt_agent_vec( w.origin );
+	}
+	bzt_agent_emit_interactable_group( seq, "stock_walls", stock_walls );
+
+	boxes = [];
+	chests = GetEntArray( "treasure_chest_use", "targetname" );
+	for ( i = 0; IsDefined( chests ) && i < chests.size; i++ )
+	{
+		c = chests[i];
+		if ( !IsDefined( c ) || !IsDefined( c.origin ) || c.origin[2] < -5000 )
+		{
+			continue;
+		}
+		boxes[boxes.size] = bzt_agent_vec( c.origin );
+	}
+	bzt_agent_emit_interactable_group( seq, "box", boxes );
+
+	barriers = [];
+	doors = GetEntArray( "zombie_door", "targetname" );
+	for ( i = 0; IsDefined( doors ) && i < doors.size; i++ )
+	{
+		d = doors[i];
+		if ( !IsDefined( d ) || !IsDefined( d.origin ) )
+		{
+			continue;
+		}
+		pos = d.origin;
+		is_open = IsDefined( d.trigger_off ) && d.trigger_off;
+		if ( IsDefined( d.realOrigin ) )
+		{
+			pos = d.realOrigin;
+		}
+		cost = -1;
+		if ( IsDefined( d.zombie_cost ) )
+		{
+			cost = d.zombie_cost;
+		}
+		barriers[barriers.size] = "door/" + Int( pos[0] ) + "/" + Int( pos[1] ) + "/" + bzt_agent_vec( pos ) +
+			"/" + bzt_agent_bool( is_open ) + "/" + bzt_agent_int_field( cost );
+	}
+	ddoors = GetEntArray( "zombie_double_door", "targetname" );
+	for ( i = 0; IsDefined( ddoors ) && i < ddoors.size; i++ )
+	{
+		dd = ddoors[i];
+		if ( !IsDefined( dd ) || !IsDefined( dd.origin ) )
+		{
+			continue;
+		}
+		pos = dd.origin;
+		cost = -1;
+		if ( IsDefined( dd.zombie_cost ) )
+		{
+			cost = dd.zombie_cost;
+		}
+		barriers[barriers.size] = "door/" + Int( pos[0] ) + "/" + Int( pos[1] ) + "/" + bzt_agent_vec( pos ) +
+			"/0/" + bzt_agent_int_field( cost );
+	}
+	debris = GetEntArray( "zombie_debris", "targetname" );
+	for ( i = 0; IsDefined( debris ) && i < debris.size; i++ )
+	{
+		deb = debris[i];
+		if ( !IsDefined( deb ) || !IsDefined( deb.origin ) )
+		{
+			continue;
+		}
+		pos = deb.origin;
+		cost = -1;
+		if ( IsDefined( deb.zombie_cost ) )
+		{
+			cost = deb.zombie_cost;
+		}
+		barriers[barriers.size] = "debris/" + Int( pos[0] ) + "/" + Int( pos[1] ) + "/" + bzt_agent_vec( pos ) +
+			"/0/" + bzt_agent_int_field( cost );
+	}
+	bzt_agent_emit_interactable_group( seq, "barriers", barriers );
+	return bzt_agent_result( true, "", "kind=interactables" );
 }
 
 bzt_agent_probe_world()
@@ -3529,6 +3678,9 @@ bzt_agent_combat_sample( seq, p )
 	eye = p GetEye();
 	view = p GetPlayerAngles();
 	ai = GetAiSpeciesArray( "axis", "all" );
+	best_z = [];
+	best_pos = [];
+	best_d2 = [];
 	count = 0;
 	if ( IsDefined( p.bzt_combat_last_targets ) )
 	{
@@ -3537,7 +3689,7 @@ bzt_agent_combat_sample( seq, p )
 	}
 	p.bzt_combat_last_targets = [];
 	p.bzt_combat_last_t = t;
-	for ( i = 0; i < ai.size && count < 8; i++ )
+	for ( i = 0; i < ai.size; i++ )
 	{
 		z = ai[i];
 		if ( !IsDefined( z ) || !IsAlive( z ) )
@@ -3549,10 +3701,36 @@ bzt_agent_combat_sample( seq, p )
 		{
 			continue;
 		}
+		d2 = DistanceSquared( eye, target );
+		if ( count == 8 && d2 >= best_d2[7] )
+		{
+			continue;
+		}
+		pos = count;
+		if ( count < 8 )
+		{
+			count++;
+		}
+		else
+		{
+			pos = 7;
+		}
+		while ( pos > 0 && d2 < best_d2[pos - 1] )
+		{
+			best_z[pos] = best_z[pos - 1];
+			best_pos[pos] = best_pos[pos - 1];
+			best_d2[pos] = best_d2[pos - 1];
+			pos--;
+		}
+		best_z[pos] = z;
+		best_pos[pos] = target;
+		best_d2[pos] = d2;
+	}
+	for ( i = 0; i < count; i++ )
+	{
 		bzt_agent_emit( "PROBE", "seq=" + seq + ";kind=combat_target;t=" + t +
-			";id=" + ( z GetEntityNumber() ) + ";target=" + bzt_agent_vec( target ) + ";visible=1" );
-		p.bzt_combat_last_targets[count] = z;
-		count++;
+			";id=" + ( best_z[i] GetEntityNumber() ) + ";target=" + bzt_agent_vec( best_pos[i] ) + ";visible=1" );
+		p.bzt_combat_last_targets[i] = best_z[i];
 	}
 	bzt_agent_emit( "PROBE", "seq=" + seq + ";kind=combat_sample;version=3;t=" + t +
 		";solo=1;alive=1;eye=" + bzt_agent_vec( eye ) + ";yaw_cdeg=" + Int( view[1] * 100 ) +

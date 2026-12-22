@@ -15,11 +15,12 @@ import time
 import webbrowser
 
 if __package__:
-    from . import build, coop, play, steam_sync, updater
+    from . import build, coop, play, run_history, steam_sync, updater
 else:
     import build
     import coop
     import play
+    import run_history
     import steam_sync
     import updater
 
@@ -145,6 +146,15 @@ class Launcher:
             if self.stop.is_set() and self.job:
                 data["message"] = "Stopping…"
             return data
+
+    def history(self):
+        game = self.game or steam_sync.find_game()
+        folders = [steam_sync.default_mods()]
+        if game:
+            folders.append((game.parent if game.is_file() else game) / "mods")
+        logs = [folder / play.MOD / suffix for folder in folders
+                for suffix in ("console.log", "kino/console.log")]
+        return run_history.read(self.root, logs)
 
     def updates(self):
         try:
@@ -318,7 +328,7 @@ class Handler(BaseHTTPRequestHandler):
         app = self.server.app
         if self.path == "/":
             return self.reply(200, self.server.page, html=True)
-        route = {"/api/status": app.status, "/api/preflight": app.preflight,
+        route = {"/api/history": app.history, "/api/status": app.status, "/api/preflight": app.preflight,
                  "/api/update/check": app.updates}.get(self.path)
         if not route:
             return self.send_error(404)
@@ -384,6 +394,8 @@ def main():
     with Server(Launcher(args.root, args.game, args.release_url), args.port) as server:
         url = f"http://127.0.0.1:{server.server_port}/"
         print("WaW Zombies", url, flush=True)
+        # Capture the previous Steam run before a new match replaces console.log.
+        threading.Thread(target=server.app.history, daemon=True).start()
         if not args.no_browser:
             webbrowser.open(url)
         try:
