@@ -88,7 +88,7 @@ class Target:
     z: float | None
     radius: float
     face: bool = False
-    # "ground" is the spawn floor, where this navigation is defined. "upper" targets are refused: the walk is 2D only.
+    # "ground" is the spawn floor, "any" allows any floor (checked by z_tol at arrival), and "upper" is refused up front.
     floor: str = "ground"
 
     @property
@@ -146,7 +146,7 @@ class Navigator:
     """One navigation to one target. ``tick`` decides one command from a fresh pose; it never sleeps or dispatches."""
 
     def __init__(self, target: Target, *, started: float, yaw_per_count: float = YAW_DEG_PER_COUNT,
-                 threat_units: float = THREAT_UNITS, max_s: float = NAV_MAX_S):
+                 threat_units: float = THREAT_UNITS, max_s: float = NAV_MAX_S, z_tol: float = 88.0):
         if not math.isfinite(started):
             raise ValueError("A navigation needs a finite start time")
         self.target = target
@@ -154,6 +154,7 @@ class Navigator:
         self.yaw_per_count = yaw_per_count
         self.threat_units = threat_units
         self.max_s = max_s
+        self.z_tol = z_tol
         self.outcome = None
         self.abort_reason = None
         self.arrival = None
@@ -173,7 +174,7 @@ class Navigator:
             return Command("done", reason=self.abort_reason)
         if eye is None or yaw is None:
             return self._abort("no_engine_sample")
-        if self.target.floor != "ground":
+        if self.target.floor not in ("ground", "any"):
             return self._abort("other_floor")
         x, y = float(eye[0]), float(eye[1])
         if self.start is None:
@@ -188,8 +189,13 @@ class Navigator:
         dist = math.hypot(dx, dy)
         err = wrap(bearing_deg(dx, dy) - yaw) if dist > 1e-6 else 0.0
         if dist <= self.target.radius:
+            z_diff = None
+            if self.target.z is not None and len(eye) >= 3:
+                z_diff = abs(float(eye[2]) - float(self.target.z))
+                if z_diff > self.z_tol:
+                    return self._abort("other_floor")
             if not self.target.face or abs(err) <= TURN_TOL_DEG:
-                return self._arrive(dist)
+                return self._arrive(dist, z_diff=z_diff)
             return self._turn(err, now)
         lateral, _ = _frame(dx, dy, yaw)
         if self._stalled(now, x, y):
@@ -220,9 +226,11 @@ class Navigator:
                 "turn_applied_counts": self.turn_applied, "path": list(self.path),
                 "path_truncated": len(self.path) >= PATH_MAX}
 
-    def _arrive(self, dist: float) -> Command:
+    def _arrive(self, dist: float, *, z_diff: float | None = None) -> Command:
         self.outcome = "arrived"
         self.arrival = {"units": round(dist, 1), "reach": self.target.radius}
+        if z_diff is not None:
+            self.arrival["z_diff"] = round(z_diff, 1)
         return Command("done")
 
     def _abort(self, reason: str) -> Command:

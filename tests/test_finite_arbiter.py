@@ -1,0 +1,540 @@
+"""Offline sequence tests for single-owner action arbitration, CombatProposer, and replay."""
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from waw_harness import finite_arbiter as arbiter_mod
+from waw_harness import finite_replay as replay_mod
+from waw_harness import playerbot_combat as combat
+from waw_harness.finite_arbiter import (
+    ActionArbiter,
+    AimProposal,
+    CombatProposer,
+    InteractProposal,
+    MovementProposal,
+    TickRecord,
+    WeaponProposal,
+    deserialize_sample,
+    serialize_sample,
+)
+
+
+def make_sample(
+    weapon: str = "m1carbine",
+    distance: float = 180.0,
+    *,
+    seq: int = 1,
+    epoch: int = 1,
+    generation: int = 0,
+    engine_ms: int = 1000,
+    now: float = 10.0,
+    eye: tuple[int, int, int] = (0, 0, 50),
+    yaw: float = 0.0,
+    pitch: float = 0.0,
+    clip: int = 15,
+    stock: int = 90,
+    targets: tuple[combat.ZombieTarget, ...] | None = None,
+    weapon_busy: bool = False,
+    ack_offset: int | None = 42,
+) -> combat.CombatSample:
+    if targets is None:
+        targets = (combat.ZombieTarget(2, (eye[0] + int(round(distance)), eye[1], eye[2])),)
+    return combat.CombatSample(
+        seq=seq,
+        epoch=epoch,
+        generation=generation,
+        engine_ms=engine_ms,
+        started=now,
+        ended=now,
+        eye=eye,
+        yaw=yaw,
+        pitch=pitch,
+        weapon=weapon,
+        clip=clip,
+        stock=stock,
+        targets=targets,
+        weapon_busy=weapon_busy,
+        ack_offset=ack_offset,
+    )
+
+
+class ActionArbiterCameraAndInvariantsTests(unittest.TestCase):
+    def test_zero_double_queued_looks_and_resume_on_land_or_settle(self):
+        arbiter = ActionArbiter()
+        s1 = make_sample(seq=1, engine_ms=1000, now=10.0, yaw=0.0, pitch=0.0)
+        aim1 = AimProposal(look=(-100, 0), source="combat", priority=60, reason="target_align")
+
+        # Tick 1: look is accepted and committed (+11.0 deg yaw since yaw rate is -0.11).
+        plan1 = arbiter.resolve(s1, now=10.0, aim_proposals=[aim1], threat_distance=180.0)
+        self.assertEqual(plan1.aim, aim1)
+        arbiter.commit_look(s1, 10.0, *plan1.aim.look)
+        self.assertTrue(arbiter.look_in_flight(s1, 10.05))
+
+        # Tick 2: 50ms later, camera yaw hasn't moved yet -> MUST reject with look_in_flight.
+        s2 = make_sample(seq=2, engine_ms=1050, now=10.05, yaw=0.0, pitch=0.0)
+        plan2 = arbiter.resolve(s2, now=10.05, aim_proposals=[aim1], threat_distance=180.0)
+        self.assertIsNone(plan2.aim)
+        self.assertIn({"kind": "aim", "source": "combat", "reason": "look_in_flight"}, plan2.rejections)
+
+        # Tick 3: camera lands within LOOK_LANDED_DEG (11.0 deg -> 10.8 deg) -> immediately resumes!
+        s3 = make_sample(seq=3, engine_ms=1100, now=10.10, yaw=10.8, pitch=0.0)
+        aim3 = AimProposal(look=(-20, 0), source="combat", priority=60, reason="fine_align")
+        plan3 = arbiter.resolve(s3, now=10.10, aim_proposals=[aim3], threat_distance=180.0)
+        self.assertEqual(plan3.aim, aim3)
+        arbiter.commit_look(s3, 10.10, *plan3.aim.look)
+
+        # Tick 4: camera never moves, but LOOK_SETTLE_S (0.35s) elapses -> timeout unlocks camera.
+        s4 = make_sample(seq=4, engine_ms=1500, now=10.50, yaw=10.8, pitch=0.0)
+        plan4 = arbiter.resolve(s4, now=10.50, aim_proposals=[aim3], threat_distance=180.0)
+        self.assertEqual(plan4.aim, aim3)
+
+    def test_single_camera_owner_blocks_escape_spin_and_prefers_combat(self):
+        arbiter = ActionArbiter()
+        sample = make_sample(seq=1, now=10.0, yaw=0.0)
+        breakaway_aim = AimProposal(look=(256, 0), source="sprint_breakaway", priority=90, reason="spin")
+        nav_aim = AimProposal(look=(120, 0), source="navigation", priority=60, reason="route_turn")
+        combat_aim = AimProposal(look=(-45, 5), source="combat", priority=60, reason="target_align")
+
+        plan = arbiter.resolve(
+            sample,
+            now=10.0,
+            aim_proposals=[breakaway_aim, nav_aim, combat_aim],
+            threat_distance=150.0,
+        )
+        self.assertEqual(plan.aim, combat_aim)
+        reasons = {(r["source"], r["reason"]) for r in plan.rejections}
+        self.assertIn(("sprint_breakaway", "escape_cannot_spin_camera"), reasons)
+        self.assertIn(("navigation", "combat_owns_camera"), reasons)
+
+        # When route is completely clear of threats, navigation aim is allowed.
+        clear = make_sample(seq=2, now=10.5, targets=())
+        plan_clear = arbiter.resolve(clear, now=10.5, aim_proposals=[nav_aim], threat_distance=float("inf"))
+        self.assertEqual(plan_clear.aim, nav_aim)
+
+    def test_simultaneous_firing_and_strafing_and_ads_downgrade(self):
+        arbiter = ActionArbiter()
+        sample = make_sample("m1carbine", 140.0, seq=1, now=10.0)
+        strafe = MovementProposal(keys="a", sprint=False, source="steering", priority=60, reason="kite")
+        hipfire = WeaponProposal(action="fire", entity=2, source="combat", priority=70, reason="close_passing_fire")
+
+        plan = arbiter.resolve(
+            sample,
+            now=10.0,
+            movement_proposals=[strafe],
+            weapon_proposals=[hipfire],
+            threat_distance=140.0,
+        )
+        self.assertEqual(plan.movement.keys, "a")
+        self.assertEqual(plan.weapon.action, "fire")
+        self.assertEqual(plan.rejections, [])
+
+        # ADS fire while moving downgrades to hipfire and logs rejection; ads_only rejects to wait.
+        ads_wp = WeaponProposal(action="ads_fire", entity=2, source="combat", priority=65, reason="ads_rifle")
+        plan_ads = arbiter.resolve(
+            sample, now=10.1, movement_proposals=[strafe], weapon_proposals=[ads_wp], threat_distance=200.0,
+        )
+        self.assertEqual(plan_ads.weapon.action, "fire")
+        self.assertIn(
+            {"kind": "weapon", "source": "combat", "reason": "ads_downgraded_while_moving"},
+            plan_ads.rejections,
+        )
+
+        ads_only = WeaponProposal(action="ads_fire", entity=2, source="combat", priority=65, reason="ads_only")
+        plan_ads_only = arbiter.resolve(
+            sample, now=10.2, movement_proposals=[strafe], weapon_proposals=[ads_only], threat_distance=200.0,
+        )
+        self.assertEqual(plan_ads_only.weapon.action, "wait")
+        self.assertIn(
+            {"kind": "weapon", "source": "combat", "reason": "ads_requires_still"},
+            plan_ads_only.rejections,
+        )
+
+    def test_reload_blocks_sprint_and_holds_heading_on_dry_escape(self):
+        arbiter = ActionArbiter()
+        dry = make_sample("thompson", 120.0, seq=1, now=10.0, clip=0, stock=120)
+        move = MovementProposal(keys="w", sprint=True, source="steering", priority=60, reason="kite")
+        aim = AimProposal(look=(-80, 0), source="combat", priority=50, reason="track_during_reload")
+
+        plan = arbiter.resolve(
+            dry,
+            now=10.0,
+            reloading=True,
+            movement_proposals=[move],
+            aim_proposals=[aim],
+            threat_distance=120.0,
+        )
+        self.assertEqual(plan.movement.keys, "w")
+        self.assertFalse(plan.movement.sprint)
+        self.assertIsNone(plan.aim)
+        reasons = {r["reason"] for r in plan.rejections}
+        self.assertIn("reload_blocks_sprint", reasons)
+        self.assertIn("hold_heading_during_dry_reload", reasons)
+
+        # Firing or starting reload also strips sprint so firing/reloading is never cancelled.
+        loaded = make_sample("thompson", 120.0, seq=2, now=10.2, clip=20, stock=120)
+        fire = WeaponProposal(action="fire", entity=2, source="combat", priority=70, reason="ranged_fire")
+        plan_fire = arbiter.resolve(
+            loaded,
+            now=10.2,
+            reloading=False,
+            movement_proposals=[move],
+            weapon_proposals=[fire],
+            threat_distance=120.0,
+        )
+        self.assertFalse(plan_fire.movement.sprint)
+        self.assertEqual(plan_fire.weapon.action, "fire")
+        self.assertIn({"kind": "movement", "source": "steering", "reason": "action_disables_sprint"}, plan_fire.rejections)
+
+    def test_sprint_requires_forward_and_crouch_requires_still(self):
+        arbiter = ActionArbiter()
+        sample = make_sample(seq=1, now=10.0)
+
+        for bad_keys in ("s", "a", "d", "sa", "sd", ""):
+            mv = MovementProposal(keys=bad_keys, sprint=True, source="nav", priority=50)
+            plan = arbiter.resolve(sample, now=10.0, movement_proposals=[mv], threat_distance=400.0)
+            self.assertFalse(plan.movement.sprint, f"sprint should be stripped for keys={bad_keys!r}")
+            self.assertIn({"kind": "movement", "source": "nav", "reason": "sprint_requires_forward"}, plan.rejections)
+
+        for good_keys in ("w", "wa", "wd"):
+            mv = MovementProposal(keys=good_keys, sprint=True, source="nav", priority=50)
+            plan = arbiter.resolve(sample, now=10.0, movement_proposals=[mv], threat_distance=400.0)
+            self.assertTrue(plan.movement.sprint, f"sprint should be allowed for keys={good_keys!r}")
+
+        # Crouch stripped when moving or jumping.
+        crouch_move = MovementProposal(keys="a", crouch=True, source="tactics", priority=50)
+        plan_cm = arbiter.resolve(sample, now=10.0, movement_proposals=[crouch_move], threat_distance=400.0)
+        self.assertFalse(plan_cm.movement.crouch)
+        self.assertIn({"kind": "movement", "source": "tactics", "reason": "crouch_requires_still"}, plan_cm.rejections)
+
+        crouch_still = MovementProposal(keys="", crouch=True, source="tactics", priority=50)
+        plan_cs = arbiter.resolve(sample, now=10.0, movement_proposals=[crouch_still], threat_distance=400.0)
+        self.assertTrue(plan_cs.movement.crouch)
+
+    def test_blocking_interaction_gate_and_safety_checks(self):
+        arbiter = ActionArbiter()
+        sample = make_sample(seq=1, now=10.0)
+        ix = InteractProposal(action="station", target_name="perks", payload={"item": "juggernog"}, priority=80)
+        mv = MovementProposal(keys="w", sprint=True, source="nav", priority=50)
+        wp = WeaponProposal(action="fire", entity=2, source="combat", priority=60)
+        aim = AimProposal(look=(-30, 0), source="combat", priority=60)
+
+        # Threat too close -> interact rejected, combat proceeds.
+        unsafe = arbiter.resolve(
+            sample, now=10.0, movement_proposals=[mv], aim_proposals=[aim],
+            weapon_proposals=[wp], interact_proposals=[ix], threat_distance=180.0,
+        )
+        self.assertIsNone(unsafe.interact)
+        self.assertIn({"kind": "interact", "source": "planner", "reason": "threat_close"}, unsafe.rejections)
+        self.assertEqual(unsafe.weapon.action, "fire")
+
+        # Reloading -> interact rejected.
+        reloading_plan = arbiter.resolve(
+            sample, now=10.0, reloading=True, interact_proposals=[ix], threat_distance=500.0,
+        )
+        self.assertIsNone(reloading_plan.interact)
+        self.assertIn({"kind": "interact", "source": "planner", "reason": "reloading"}, reloading_plan.rejections)
+
+        # Weapon busy -> interact rejected AND weapon rejected.
+        busy_sample = make_sample(seq=2, now=10.1, weapon_busy=True)
+        busy_plan = arbiter.resolve(
+            busy_sample, now=10.1, weapon_proposals=[wp], interact_proposals=[ix], threat_distance=500.0,
+        )
+        self.assertIsNone(busy_plan.interact)
+        self.assertEqual(busy_plan.weapon.action, "wait")
+        reasons = {(r["kind"], r["reason"]) for r in busy_plan.rejections}
+        self.assertIn(("interact", "weapon_busy"), reasons)
+        self.assertIn(("weapon", "weapon_busy"), reasons)
+
+        # Safe -> interact wins and suppresses movement, weapon, and lower-priority aim.
+        safe = arbiter.resolve(
+            sample, now=10.2, movement_proposals=[mv], aim_proposals=[aim],
+            weapon_proposals=[wp], interact_proposals=[ix], threat_distance=400.0,
+        )
+        self.assertEqual(safe.interact, ix)
+        self.assertEqual(safe.movement.keys, "")
+        self.assertFalse(safe.movement.sprint)
+        self.assertEqual(safe.weapon.action, "wait")
+        self.assertIsNone(safe.aim)
+
+
+class CombatProposerTests(unittest.TestCase):
+    def test_close_range_combat_passing_shot_dry_reload_splash_and_bounded_pitch(self):
+        # Attach a real CombatPolicy to confirm CombatProposer NEVER mutates it post-hoc.
+        policy = combat.CombatPolicy(combat.AimSettings(0, 0), arbiter_mod.DEFAULT_AXES)
+        proposer = CombatProposer(policy=policy)
+
+        # 1. Close-range off-axis zombie at 25u below eye level -> bounded pitch |dy| <= 60!
+        close_off = make_sample(
+            "m1carbine", 25.0, seq=1, now=10.0, clip=9, stock=53,
+            eye=(110, 266, 61), yaw=0.0, pitch=0.0,
+            targets=(combat.ZombieTarget(2, (110, 291, 42)),),
+        )
+        aim, wp = proposer.propose(close_off, now=10.0, round_number=3, style="aggressive", evading=True)
+        self.assertIsNotNone(aim)
+        self.assertLessEqual(abs(aim.look[1]), 60)
+        self.assertLessEqual(abs(aim.look[0]), 256)
+        self.assertEqual(wp.action, "wait")
+
+        # 2. Close-range passing hipfire while strafing (aligned within torso cone) -> fire!
+        passing = make_sample(
+            "m1carbine", 90.0, seq=2, now=10.2, clip=9, stock=53,
+            eye=(0, 0, 50), yaw=4.0, pitch=0.0,
+            targets=(combat.ZombieTarget(2, (90, 0, 50)),),
+        )
+        aim_p, wp_p = proposer.propose(passing, now=10.2, round_number=3, style="aggressive", evading=True)
+        self.assertIsNone(aim_p)
+        self.assertEqual(wp_p.action, "fire")
+        self.assertEqual(wp_p.reason, "close_passing_fire")
+        # Calling propose() does NOT commit cooldown until commit_dispatched() is called.
+        self.assertEqual(proposer.next_action, 0.0)
+
+        # 3. Close-range dry clip -> reload without fighting policy.reload_at!
+        dry_close = make_sample(
+            "m1carbine", 40.0, seq=3, now=10.3, clip=0, stock=53,
+            eye=(0, 0, 50), yaw=0.0, pitch=0.0,
+            targets=(combat.ZombieTarget(2, (40, 0, 50)),),
+        )
+        aim_d, wp_d = proposer.propose(dry_close, now=10.3, round_number=3, style="aggressive", evading=True)
+        self.assertIsNone(aim_d)
+        self.assertEqual(wp_d.action, "reload")
+        self.assertIsNone(proposer.reload_at)
+        # Commit dispatched reload -> sets reload_at cleanly.
+        plan_reload = ActionArbiter().resolve(dry_close, now=10.3, weapon_proposals=[wp_d], threat_distance=40.0)
+        proposer.commit_dispatched(plan_reload, dry_close, 10.3)
+        self.assertEqual(proposer.reload_at, 10.3)
+        self.assertTrue(proposer.is_reloading(dry_close))
+
+        # 4. Splash safety for Ray Gun at 90u without Blast Shield -> refuses fire!
+        ray_close = make_sample("ray_gun", 90.0, seq=4, now=15.0, clip=20, stock=160, yaw=0.0, pitch=0.0)
+        _, wp_ray = proposer.propose(ray_close, now=15.0, round_number=4, style="aggressive", perks=set())
+        self.assertEqual(wp_ray.action, "wait")
+        self.assertEqual(wp_ray.reason, "splash_danger")
+
+        # With Blast Shield, 90u is safe -> fires!
+        _, wp_ray_bs = proposer.propose(ray_close, now=15.1, round_number=4, style="aggressive", perks={"blast_shield"})
+        self.assertEqual(wp_ray_bs.action, "fire")
+
+        # 5. ADS rifle fire when still at range >= ads_min_dist (175u for m1carbine).
+        # Target at z=38 so headshot aim point (z + headshot_z=12 -> z=50) aligns with pitch=0.
+        ranged_m1 = make_sample(
+            "m1carbine", 250.0, seq=5, now=15.5, clip=10, stock=80, yaw=0.0, pitch=0.0,
+            targets=(combat.ZombieTarget(2, (250, 0, 38)),),
+        )
+        _, wp_ads = proposer.propose(ranged_m1, now=15.5, round_number=4, style="careful", evading=False)
+        self.assertEqual(wp_ads.action, "ads_fire")
+
+        # 6. Reload window during a safe gap when clip is low.
+        low_gap = make_sample("thompson", 300.0, seq=6, now=16.0, clip=5, stock=100, yaw=0.0, pitch=0.0)
+        _, wp_rw = proposer.propose(low_gap, now=16.0, round_number=4, want_reload_window=True)
+        self.assertEqual(wp_rw.action, "reload")
+        self.assertEqual(wp_rw.reason, "reload_window")
+
+        # 7. Melee preference (melee style + boomerang reach).
+        melee_sample = make_sample("thompson", 180.0, seq=7, now=16.5, clip=20, stock=100, yaw=0.0, pitch=0.0)
+        _, wp_melee = proposer.propose(
+            melee_sample, now=16.5, round_number=4, style="melee", melee_slot="boomerang",
+        )
+        self.assertEqual(wp_melee.action, "knife")
+        self.assertEqual(wp_melee.reason, "prefer_melee")
+
+        # Confirm attached CombatPolicy was NEVER mutated!
+        self.assertIsNone(policy.look_flight)
+        self.assertEqual(policy.next_action, 0.0)
+        self.assertIsNone(policy.reload_at)
+
+
+class OfflineReplayAndMetricsTests(unittest.TestCase):
+    def test_roundtrip_serialize_replay_and_summarize_trace(self):
+        arbiter = ActionArbiter()
+        proposer = CombatProposer()
+
+        # Sequence:
+        # 1) Off-axis target -> combat look dispatched.
+        # 2) 50ms later, yaw hasn't moved -> look rejected with look_in_flight (0 double-queued violations).
+        # 3) Camera lands aligned, strafe 'a' + fire both dispatch simultaneously.
+        # 4) Dry clip -> reload dispatched while attempting sprint -> sprint stripped (0 sprint-reload violations).
+        # 5) Stalled movement ticks while clip restores.
+        steps = [
+            (
+                10.00,
+                make_sample("m1carbine", 140.0, seq=1, engine_ms=1000, now=10.00, eye=(0, 0, 50), yaw=0.0, pitch=0.0,
+                            clip=10, stock=90, targets=(combat.ZombieTarget(2, (120, 65, 50)),)),
+                [MovementProposal(keys="a", sprint=False, source="steering", priority=60)],
+                {"round_number": 3, "style": "aggressive", "evading": True},
+            ),
+            (
+                10.05,
+                make_sample("m1carbine", 140.0, seq=2, engine_ms=1050, now=10.05, eye=(0, 5, 50), yaw=0.0, pitch=0.0,
+                            clip=10, stock=90, targets=(combat.ZombieTarget(2, (120, 65, 50)),)),
+                [MovementProposal(keys="a", sprint=False, source="steering", priority=60)],
+                {"round_number": 3, "style": "aggressive", "evading": True},
+            ),
+            (
+                10.12,
+                make_sample("m1carbine", 140.0, seq=3, engine_ms=1120, now=10.12, eye=(0, 5, 50), yaw=28.0, pitch=0.0,
+                            clip=10, stock=90, targets=(combat.ZombieTarget(2, (120, 65, 50)),)),
+                [MovementProposal(keys="a", sprint=False, source="steering", priority=60)],
+                {"round_number": 3, "style": "aggressive", "evading": True},
+            ),
+            (
+                10.35,
+                make_sample("m1carbine", 140.0, seq=4, engine_ms=1350, now=10.35, eye=(0, 35, 50), yaw=28.0, pitch=0.0,
+                            clip=0, stock=90, targets=(combat.ZombieTarget(2, (120, 65, 50)),)),
+                [MovementProposal(keys="w", sprint=True, source="steering", priority=60)],
+                {"round_number": 3, "style": "aggressive", "evading": True},
+            ),
+            (
+                10.60,
+                make_sample("m1carbine", 140.0, seq=5, engine_ms=1600, now=10.60, eye=(0, 35, 50), yaw=28.0, pitch=0.0,
+                            clip=0, stock=90, targets=(combat.ZombieTarget(2, (120, 65, 50)),)),
+                [MovementProposal(keys="w", sprint=True, source="steering", priority=60)],
+                {"round_number": 3, "style": "aggressive", "evading": True, "reloading": True},
+            ),
+        ]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            trace_path = Path(tmp) / "trace.jsonl"
+            for now, sample, mv_props, ctx in steps:
+                # Verify sample serialization round-trip preserves every field.
+                rt = deserialize_sample(serialize_sample(sample))
+                self.assertEqual(rt, sample)
+
+                aim_p, wp_p = proposer.propose(
+                    sample,
+                    now=now,
+                    round_number=ctx["round_number"],
+                    style=ctx["style"],
+                    evading=ctx["evading"],
+                )
+                reloading = ctx.get("reloading", proposer.is_reloading(sample))
+                threat = min(
+                    (
+                        ((t.position[0] - sample.eye[0]) ** 2
+                         + (t.position[1] - sample.eye[1]) ** 2
+                         + (t.position[2] - sample.eye[2]) ** 2) ** 0.5
+                        for t in sample.targets
+                    ),
+                    default=float("inf"),
+                )
+                plan = arbiter.resolve(
+                    sample,
+                    now=now,
+                    reloading=reloading,
+                    movement_proposals=mv_props,
+                    aim_proposals=[aim_p] if aim_p else [],
+                    weapon_proposals=[wp_p] if wp_p.action != "wait" else [],
+                    threat_distance=threat,
+                )
+                if plan.aim is not None:
+                    arbiter.commit_look(sample, now, *plan.aim.look)
+                proposer.commit_dispatched(plan, sample, now)
+
+                rec = TickRecord.build(
+                    at=now,
+                    now=now,
+                    sample=sample,
+                    movement_proposals=mv_props,
+                    aim_proposals=[aim_p] if aim_p else [],
+                    weapon_proposals=[wp_p] if wp_p.action != "wait" else [],
+                    interact_proposals=[],
+                    plan=plan,
+                    context={**ctx, "reloading": reloading, "threat_distance": threat},
+                )
+                replay_mod.record_tick(trace_path, rec)
+
+            loaded = replay_mod.load_trace(trace_path)
+            self.assertEqual(len(loaded), len(steps))
+
+            replayed = replay_mod.replay_trace(loaded)
+            self.assertEqual(len(replayed), len(steps))
+            for entry in replayed:
+                self.assertEqual(entry["violations"], [])
+                self.assertTrue(entry["matches_recorded"])
+
+            summary = replay_mod.summarize_trace(loaded)
+            self.assertEqual(summary["ticks"], 5)
+            self.assertEqual(summary["samples"], 5)
+            self.assertEqual(summary["looks"], 1)
+            self.assertEqual(summary["fires"], 1)
+            self.assertEqual(summary["reloads"], 1)
+            self.assertEqual(summary["dodges"], 5)
+            self.assertEqual(summary["sprints"], 0)
+            self.assertEqual(summary["sprint_during_reload_violations"], 0)
+            self.assertEqual(summary["double_queued_look_violations"], 0)
+            self.assertEqual(summary["stalled_ticks"], 1)
+            self.assertEqual(summary["weapons_seen"], ["m1carbine"])
+            self.assertEqual(summary["rounds_seen"], [3])
+            self.assertEqual(summary["rejection_counts"].get("look_in_flight"), 1)
+            self.assertEqual(summary["rejection_counts"].get("action_disables_sprint"), 1)
+            self.assertEqual(summary["rejection_counts"].get("reload_blocks_sprint"), 1)
+            self.assertEqual(summary["rejection_counts"].get("hold_heading_during_dry_reload"), 1)
+
+    def test_summarize_trace_flags_legacy_oscillation_regression(self):
+        # Legacy reflex.jsonl rows mimicking pre-arbiter max-speed yaw ping-pong in final 3s.
+        legacy = [
+            {"at": 10.00, "kind": "look", "yaw": 0.0, "pitch": 0.0, "eye": [0, 0, 50], "look": [256, 0], "weapon": "thompson"},
+            {"at": 10.05, "kind": "look", "yaw": 0.0, "pitch": 0.0, "eye": [0, 0, 50], "look": [-256, 0], "weapon": "thompson"},
+            {"at": 10.10, "kind": "look", "yaw": -28.0, "pitch": 0.0, "eye": [0, 0, 50], "look": [256, 0], "weapon": "thompson"},
+        ]
+        summary = replay_mod.summarize_trace(legacy)
+        self.assertEqual(summary["max_speed_yaws_final_3s"], 3)
+        self.assertEqual(summary["yaw_reversals_final_3s"], 2)
+        self.assertGreaterEqual(summary["double_queued_look_violations"], 1)
+
+
+    def test_live_pack_strafe_fire_settle_regression_has_zero_violations(self):
+        """Regression pinned to a live Der Riese Round 3 close-pack strafe+fire sequence."""
+        arbiter = ActionArbiter()
+        proposer = CombatProposer()
+        records = []
+        # 4 ticks across 0.45s: target right of view -> look -> settle -> strafe + fire.
+        frames = [
+            (613.66, 250, 200, 86, 104.7, 5, 27, (258, 259, 80)),
+            (613.75, 245, 199, 83, 104.7, 5, 27, (254, 258, 80)),  # still settling
+            (613.90, 232, 206, 77, 84.2, 5, 27, (238, 262, 77)),   # landed & aligned -> fire
+            (614.05, 223, 213, 72, 84.2, 4, 27, (240, 260, 72)),
+        ]
+        for idx, (now, ex, ey, ez, yaw, clip, stock, tpos) in enumerate(frames, start=1):
+            sample = make_sample(
+                "zombie_gewehr43", 58.0, seq=idx, engine_ms=int(now * 1000), now=now,
+                eye=(ex, ey, ez), yaw=yaw, pitch=0.0, clip=clip, stock=stock,
+                targets=(combat.ZombieTarget(1, tpos),),
+            )
+            mv = [MovementProposal(keys="a", source="steering", priority=45, reason="open_space")]
+            aim_p, wp_p = proposer.propose(sample, now=now, round_number=3, style="aggressive", evading=True)
+            plan = arbiter.resolve(
+                sample, now=now, reloading=False, movement_proposals=mv,
+                aim_proposals=[aim_p] if aim_p else [],
+                weapon_proposals=[wp_p] if wp_p.action != "wait" else [],
+                threat_distance=58.0,
+            )
+            if plan.aim is not None:
+                arbiter.commit_look(sample, now, *plan.aim.look)
+            proposer.commit_dispatched(plan, sample, now)
+            records.append(TickRecord.build(
+                at=now, now=now, sample=sample, movement_proposals=mv,
+                aim_proposals=[aim_p] if aim_p else [],
+                weapon_proposals=[wp_p] if wp_p.action != "wait" else [],
+                interact_proposals=[], plan=plan,
+                context={"round": 3, "style": "aggressive", "evading": True, "reloading": False, "threat_distance": 58.0},
+            ).to_dict())
+
+        replayed = replay_mod.replay_trace(records)
+        self.assertTrue(all(r["violations"] == [] for r in replayed))
+        summary = replay_mod.summarize_trace(records)
+        self.assertEqual(summary["double_queued_look_violations"], 0)
+        self.assertEqual(summary["sprint_during_reload_violations"], 0)
+        self.assertEqual(summary["yaw_reversals_final_3s"], 0)
+        self.assertEqual(summary["rounds_seen"], [3])
+        self.assertGreaterEqual(summary["fires"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

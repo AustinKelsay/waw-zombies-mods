@@ -1,0 +1,347 @@
+"""Offline boundaries for the opt-in solo visual player. No live provider calls."""
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+import run_finite_survival as pilot
+from waw_harness.input import GameWindow
+from waw_harness.logtail import LogTail
+
+
+class FiniteSurvivalTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.out = Path(folder.name)
+        self.engine = Mock(tail=LogTail(None))
+        self.controls = Mock(log=[])
+        self.controls.find_game_window.return_value = GameWindow(1, "CoDWaW", (0, 0), (1280, 720))
+        self.player = pilot.Player(self.engine, self.controls, self.out, 5, 60)
+        self.action = dict(seen="pillar on right", turn=-25, pitch=6, move="right", action="knife")
+
+    def test_only_the_expected_menu_row_can_be_clicked(self):
+        self.assertEqual(pilot.parse_choice('{"select":"solo"}', "solo"), {"select": "solo"})
+        for raw in ('{"select":"gauntlet"}', '{"select":"quit"}', '{"select":"solo","x":50}', 'null'):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                pilot.parse_choice(raw, "solo")
+
+    def test_only_bounded_game_controls(self):
+        self.assertEqual(pilot.parse_choice(json.dumps(self.action)), self.action)
+        for invalid in (dict(turn=91), dict(pitch=-13), dict(pitch=True), dict(turn=1.1),
+                        dict(action="console"), dict(move=[]), dict(key="Escape")):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                pilot.parse_choice(json.dumps({**self.action, **invalid}))
+
+    def test_pi_request_is_scoped_to_a_frame(self):
+        with patch.object(pilot.subprocess, "run", return_value=Mock(stdout="{}")) as call:
+            pilot.ask(self.out / "001.png", "play")
+        cmd = call.call_args.args[0]
+        self.assertEqual(cmd[cmd.index("--model")+1], "finite/mistral-5-nano")
+        self.assertEqual(cmd[-2:], ["@" + str(self.out / "001.png"), "play"])
+        for flag in ("--no-context-files", "--no-tools", "--no-mcp", "--no-session", "--no-extensions"):
+            self.assertIn(flag, cmd)
+
+    def test_no_more_knife_presses_after_wipe(self):
+        self.player.knife_until = float("inf")
+        self.engine.tail.feed("dvar set gauntlet_event GAUNTLET_EVENT|RUN_WIPE|run_id=run_1\n")
+        with self.assertRaises(pilot.Wipe):
+            self.player.tick()
+        self.controls.press.assert_not_called()
+
+    def test_lost_focus_cancels_queued_input(self):
+        self.controls.is_focused.return_value = False
+        with self.assertRaisesRegex(RuntimeError, "focus"):
+            self.player.act(self.action)
+        self.controls.move_relative.assert_not_called()
+
+    def test_time_and_call_caps_prevent_inference(self):
+        self.player.seconds = 0
+        pool = Mock()
+        with self.assertRaisesRegex(RuntimeError, "time limit"):
+            self.player.choose(pool)
+        self.player.seconds = 60
+        self.player.limit = 0
+        with self.assertRaisesRegex(RuntimeError, "decision limit"):
+            self.player.choose(pool)
+        pool.submit.assert_not_called()
+
+    @patch.object(pilot.time, "sleep")
+    def test_wipe_needs_matching_run_and_gameplay(self, _sleep):
+        self.player.play = Mock(side_effect=pilot.Wipe)
+        self.player.snap = Mock()
+        self.engine.tail.feed("dvar set gauntlet_event GAUNTLET_EVENT|RUN_WIPE|run_id=run_1\n")
+        self.player.run_id = "run_1"
+        self.assertFalse(self.player.run())
+        self.player.history.append(dict(turn=0, pitch=0, action="idle", move="still"))
+        self.assertFalse(self.player.run())
+        self.player.history.append(self.action)
+        self.player.run_id = "different"
+        self.assertFalse(self.player.run())
+        self.player.run_id = "run_1"
+        self.assertTrue(self.player.run())
+        self.controls.release_all.assert_called()
+
+    def test_cancel_only_before_solo(self):
+        self.assertEqual(pilot.parse_choice('{"select":"cancel"}', "solo"), {"select": "cancel"})
+        with self.assertRaises(ValueError):
+            pilot.parse_choice('{"select":"cancel"}', "nacht")
+
+    def test_no_input_during_stage_transition(self):
+        self.player.run_id = "run_1"
+        self.engine.tail.feed("dvar set gauntlet_event GAUNTLET_EVENT|STAGE_CLEAR|next_stage=2\n")
+        with self.assertRaises(pilot.StageClear):
+            self.player.act(self.action)
+        self.controls.move_relative.assert_not_called()
+
+    def test_wrong_mode_fails_before_play(self):
+        self.engine.tail.feed(
+            "dvar set gauntlet_event GAUNTLET_EVENT|STAGE_INIT|roguelite=1;run_id=run_1\n"
+            "dvar set bz_event BZ_EVENT|ROUND_START|round=1;players=1\n"
+        )
+        with self.assertRaisesRegex(RuntimeError, "mode"):
+            self.player.wait_for_stage()
+        self.controls.key_down.assert_not_called()
+
+    def test_releases_on_early_stop_during_movement(self):
+        self.player.tick = Mock(side_effect=pilot.Wipe)
+        with self.assertRaises(pilot.Wipe):
+            self.player.act({**self.action, "turn": 0, "pitch": 0})
+        self.controls.key_down.assert_called_once_with("d")
+        self.controls.release_all.assert_called_once()
+
+    @patch.object(pilot.time, "sleep")
+    def test_no_fallback_clicks_on_invalid_output(self, _sleep):
+        self.player.snap = Mock(return_value=self.out / "frame.png")
+        pool = Mock()
+        pool.submit.return_value.result.return_value = '{"select":"nacht"}'
+        with self.assertRaisesRegex(RuntimeError, "unsuccessful"):
+            self.player.play(pool)
+        self.assertEqual(pool.submit.call_count, 3)
+        self.controls.click.assert_not_called()
+        self.controls.press.assert_not_called()
+
+    @patch.object(pilot.time, "sleep")
+    @patch.object(pilot, "wait_rendered")
+    def test_continuation_needs_new_stage_same_run(self, wait, _sleep):
+        self.engine.tail.feed(
+            "dvar set gauntlet_event GAUNTLET_EVENT|STAGE_INIT|roguelite=0;run_id=run_1;stage=1;"
+            "map=nazi_zombie_prototype;start_round=1\n"
+            "dvar set bz_event BZ_EVENT|ROUND_START|round=1;players=1\n"
+        )
+        self.player.wait_for_stage()
+        self.assertEqual(self.player.run_id, "run_1")
+        self.player.stage_cursor = self.engine.tail.cursor()
+        self.engine.tail.feed(
+            "dvar set gauntlet_event GAUNTLET_EVENT|STAGE_INIT|roguelite=0;run_id=run_2;stage=2\n"
+            "dvar set bz_event BZ_EVENT|ROUND_START|round=7;players=1\n"
+        )
+        with self.assertRaisesRegex(RuntimeError, "run changed"):
+            self.player.wait_for_stage()
+        wait.assert_called_once()
+
+    @patch.object(pilot, "resize")
+    def test_assisted_wipe_discards_outstanding_request(self, resize):
+        resize.return_value = self.out / "001.jpg"
+        self.player.snap = Mock()
+        self.player.reflex = Mock(order=None)
+        self.player.reflex.tick.side_effect = pilot.Wipe
+        pool = Mock()
+        future = pool.submit.return_value
+        future.done.return_value = False
+        with self.assertRaises(pilot.Wipe):
+            self.player.play_assisted(pool)
+        future.cancel.assert_called_once()
+        future.result.assert_not_called()
+        self.player.reflex.set_order.assert_not_called()
+        record = json.loads((self.out / "decisions.jsonl").read_text())
+        self.assertEqual(record["discarded"], "interrupted")
+
+    @patch.object(pilot, "resize")
+    def test_assisted_order_survives_timeout_until_failure_cap(self, resize):
+        resize.return_value = self.out / "frame.jpg"
+        self.player.snap = Mock()
+        self.player.reflex = Mock(order=None)
+        pool = Mock()
+        order = dict(goal="center", style="careful")
+        pool.submit.return_value.result.side_effect = [
+            json.dumps(order), pilot.subprocess.TimeoutExpired("pi", 25), "{}", "invalid"
+        ]
+        clock = [0]
+        self.player.elapsed = lambda: clock[0]
+        self.player.reflex.tick.side_effect = lambda: clock.__setitem__(0, clock[0] + 1)
+        with self.assertRaisesRegex(RuntimeError, "unsuccessful strategy"):
+            self.player.play_assisted(pool)
+        self.player.reflex.set_order.assert_called_once_with(order)
+        self.assertEqual(self.player.history, [order])
+        self.assertEqual(self.player.calls, 4)
+        self.assertEqual(clock[0], 18)
+
+    @patch.object(pilot.subprocess, "run")
+    def test_timed_out_answer_cannot_be_replayed(self, _resize):
+        self.player.snap = Mock(return_value=self.out / "frame.png")
+        pool = Mock()
+        pool.submit.return_value.result.side_effect = pilot.subprocess.TimeoutExpired("pi", 25)
+        with self.assertRaisesRegex(RuntimeError, "unsuccessful"):
+            self.player.choose(pool)
+        self.assertEqual(self.player.calls, 3)
+        self.controls.key_down.assert_not_called()
+
+    @patch.object(pilot, "wait_rendered")
+    def test_second_map_needs_load_and_live_round_after_clear(self, wait):
+        tail = self.engine.tail
+        self.player.snap = Mock()
+        tail.feed("Loading fastfile 'nazi_zombie_prototype_load'\n------ Server Initialization ------\n"
+                  "GAUNTLET_EVENT|STAGE_INIT|roguelite=0;run_id=x;stage=1;map=nazi_zombie_prototype;start_round=1\n"
+                  "BZ_EVENT|ROUND_START|round=1;players=1\n")
+        self.player.wait_for_stage()
+        tail.feed("GAUNTLET_EVENT|STAGE_CLEAR|stage=1;map=nazi_zombie_prototype;next_stage=2;next_map=nazi_zombie_sumpf\n")
+        with self.assertRaises(pilot.StageClear):
+            self.player.check()
+        self.player.stage_cursor = self.player.clear.offset + 1
+        tail.feed("Loading fastfile 'nazi_zombie_sumpf_load'\n------ Server Initialization ------\n"
+                  "GAUNTLET_EVENT|STAGE_INIT|roguelite=0;run_id=x;stage=2;map=nazi_zombie_sumpf;start_round=6\n"
+                  "BZ_EVENT|ROUND_START|round=6;players=1\n")
+        self.player.wait_for_stage()
+        self.assertEqual(self.player.stages[-1]["map"], "nazi_zombie_sumpf")
+        self.player.snap.assert_called_once_with("arrival-2")
+        self.assertEqual(wait.call_count, 2)
+
+    def test_slow_menu_requires_identical_recheck_and_assisted_mode(self):
+        menu = self.out / "menu.png"
+        menu.write_bytes(b"initial")
+        changed = self.out / "changed.png"
+        changed.write_bytes(b"changed")
+        pool = Mock()
+        pool.submit.return_value.result.return_value = '{"select":"solo"}'
+        self.player.check = Mock()
+        self.player.reflex = Mock()
+        self.player.elapsed = Mock(side_effect=[0, 20, 20, 21, 40, 40])
+        self.player.snap = Mock(side_effect=[menu, changed, menu, menu])
+        self.assertEqual(self.player.choose(pool, "solo"), {"select": "solo"})
+        self.assertEqual(pool.submit.call_count, 2)
+        records = [json.loads(line) for line in (self.out / "decisions.jsonl").read_text().splitlines()]
+        self.assertEqual(records[0]["discarded"], "stale response")
+        self.assertTrue(records[1]["unchanged_menu"])
+
+    @patch.object(pilot.subprocess, "run")
+    def test_opencode_isolated_image_only_and_rejects_tool_events(self, run):
+        with patch.object(pilot.Path, "home", return_value=self.out):
+            config = self.out / ".config/opencode/opencode.json"
+            config.parent.mkdir(parents=True)
+            config.write_text(json.dumps({"mcp": {"fixture": {}}, "provider": {"ignored": {}}}))
+            response = json.dumps(dict(type="text", part=dict(text='{"select":"solo"}')))
+            run.return_value.stdout = response
+            frame = self.out / "001.png"
+            self.assertEqual(pilot.ask_opencode(frame, "Play"), '{"select":"solo"}')
+            cmd = run.call_args.args[0]
+            self.assertEqual(cmd[cmd.index("--model") + 1], "tailnet-spark/mistral-5-nano")
+            self.assertEqual(cmd[cmd.index("--file") + 1], str(frame))
+            settings = json.loads(run.call_args.kwargs["env"]["OPENCODE_CONFIG_CONTENT"])
+            self.assertEqual(settings["permission"], {"*": "deny"})
+            self.assertEqual(settings["mcp"], {"fixture": {"enabled": False}})
+            self.assertEqual(settings["share"], "disabled")
+            self.assertNotIn("provider", settings)
+            self.assertFalse(Path(run.call_args.kwargs["cwd"]).exists())
+            for kind in ("tool_use", "error"):
+                run.return_value.stdout = response + "\n" + json.dumps(dict(type=kind))
+                with self.assertRaises(pilot.subprocess.SubprocessError):
+                    pilot.ask_opencode(frame, "Play")
+
+    def load_prep(self):
+        tail = self.engine.tail
+        self.player.snap = Mock()
+        tail.feed("Loading fastfile 'nazi_zombie_prototype_load'\n------ Server Initialization ------\n"
+                  "GAUNTLET_EVENT|STAGE_INIT|roguelite=0;run_id=x;stage=1;map=nazi_zombie_prototype;start_round=1\n"
+                  "BZ_EVENT|ROUND_START|round=1;players=1\n")
+        self.player.wait_for_stage()
+        tail.feed("GAUNTLET_EVENT|STAGE_CLEAR|stage=1;map=nazi_zombie_prototype;next_stage=2;next_map=nazi_zombie_asylum\n")
+        with self.assertRaises(pilot.StageClear):
+            self.player.check()
+        self.player.stage_cursor = self.player.clear.offset + 1
+        tail.feed("Loading fastfile 'nazi_zombie_asylum_load'\n------ Server Initialization ------\n"
+                  "GAUNTLET_EVENT|STAGE_INIT|roguelite=0;run_id=x;stage=2;map=nazi_zombie_asylum;start_round=6\n"
+                  "GAUNTLET_EVENT|PREP_PHASE_START|cycle=1;stage=2;map=nazi_zombie_asylum;duration=45\n")
+        self.player.reflex = Mock(order={"goal": "thompson", "style": "careful"})
+        self.player.reflex.tick.side_effect = pilot.Wipe
+
+    @patch.object(pilot, "wait_rendered")
+    @patch.object(pilot, "resize")
+    @patch.object(pilot.time, "sleep")
+    def test_prep_requests_new_order_but_does_not_act_before_live_round(self, sleep, resize, render):
+        self.load_prep()
+        resize.return_value = self.out / "041.jpg"
+        pool = Mock()
+        order = dict(goal="hold", style="aggressive")
+        pool.submit.return_value.result.return_value = json.dumps(order)
+
+        def start_round(_):
+            pool.submit.assert_called_once()
+            self.assertTrue(pool.submit.call_args.args[2].endswith("null"))
+            self.assertEqual(len(self.player.stages), 1)
+            self.player.reflex.tick.assert_not_called()
+            self.player.reflex.set_order.assert_not_called()
+            self.controls.press.assert_not_called()
+            self.engine.tail.feed("BZ_EVENT|ROUND_START|round=6;players=1\n")
+
+        sleep.side_effect = start_round
+        opening = self.player.wait_for_stage(pool)
+        self.assertEqual(len(self.player.stages), 2)
+        self.player.reflex.set_order.assert_not_called()
+        with self.assertRaises(pilot.Wipe):
+            self.player.play_assisted(pool, opening)
+        self.player.reflex.set_order.assert_called_once_with(order)
+        pool.submit.assert_called_once()
+        self.assertEqual(self.player.calls, 1)
+        self.assertEqual(json.loads((self.out / "decisions.jsonl").read_text())["phase"], "prep")
+
+    @patch.object(pilot, "wait_rendered")
+    @patch.object(pilot, "resize")
+    @patch.object(pilot.time, "sleep")
+    def test_wrong_round_discards_prep_order(self, sleep, resize, render):
+        self.load_prep()
+        resize.return_value = self.out / "041.jpg"
+        pool = Mock()
+        sleep.side_effect = lambda _: self.engine.tail.feed("BZ_EVENT|ROUND_START|round=1;players=1\n")
+        with self.assertRaisesRegex(RuntimeError, "unverified"):
+            self.player.wait_for_stage(pool)
+        pool.submit.return_value.cancel.assert_called_once()
+        self.player.reflex.set_order.assert_not_called()
+        self.assertEqual(len(self.player.stages), 1)
+
+    @patch.object(pilot, "resize")
+    def test_strategy_gets_current_ammo_but_never_previous_stage_loadout(self, resize):
+        self.engine.tail.feed("Loading fastfile 'nazi_zombie_prototype_load'\n------ Server Initialization ------\n")
+        self.player.snap = Mock()
+        self.player.reflex = Mock(loadout=dict(weapon="thompson", loaded=4, reserve=91))
+        resize.return_value = self.out / "011.jpg"
+        pool = Mock()
+        record, _ = self.player.request_strategy(pool, None)
+        self.assertEqual(record["loadout"]["reserve"], 91)
+        prompt = pool.submit.call_args.args[2]
+        self.assertIn('"reserve": 91', prompt)
+        self.assertIn('Play solo WaW Zombies on any map', prompt)
+        self.assertEqual(pool.submit.call_args.args[-1], 18)
+        self.player.request_strategy(pool, {"goal": "thompson", "style": "aggressive"})
+        self.assertEqual(pool.submit.call_args.args[-1], 75)
+        opening, _ = self.player.request_strategy(pool, None, prep=True)
+        self.assertEqual(pool.submit.call_args.args[-1], 30)
+        self.assertNotIn("loadout", opening)
+        self.assertNotIn('"reserve": 91', pool.submit.call_args.args[2])
+
+    def test_fixed_order_runs_without_llm_calls(self):
+        self.player.fixed_order = {"goal": "thompson", "style": "aggressive", "first": "save_gun"}
+        self.player.reflex = Mock(order=None)
+        self.player.reflex.tick.side_effect = pilot.Wipe
+        pool = Mock()
+        with self.assertRaises(pilot.Wipe):
+            self.player.play_assisted(pool)
+        pool.submit.assert_not_called()
+        self.player.reflex.set_order.assert_called_once_with(self.player.fixed_order)
+        record = json.loads((self.out / "decisions.jsonl").read_text())
+        self.assertTrue(record["fixed"])
+        self.assertEqual(record["choice"], self.player.fixed_order)
