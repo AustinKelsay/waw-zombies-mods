@@ -96,6 +96,38 @@ class StageEconomy(unittest.TestCase):
         self.g.call(BOUNTY, "bounty_round_start", 14)
         self.assertEqual(self.g.level.get_field("gauntlet_bounty_token"), "")
 
+    def test_rejoining_guest_keeps_bounty_and_bonus_points_during_stock_score_init(self):
+        mode = r"maps\_gauntlet_mode"
+        state = r"maps\_gauntlet_state"
+        self.start("untouchable")
+        self.g.call(BOUNTY, "bounty_round_start", 13)
+        guest = FakeEntity("Guest", ent_num=1)
+        guest.set_field("guid", "541")
+        guest.set_field("initialized", False)
+        guest.set_field("sessionstate", "spectator")
+        guest.set_field("score", 0)
+        self.g.players.append(guest)
+        self.g.call(state, "record_player_points", "541", "Guest", 8500)
+        self.g.level.set_field("gauntlet_stage_info", fields(start_round=13))
+        self.g.level.set_field("round_number", 13)
+
+        def during_join(_self, name, args):
+            if name != "wait" or guest.get_field("initialized"):
+                return
+            self.g.call(BOUNTY, "bounty_round_end", 13)
+            self.assertEqual(self.g.call(state, "get_recorded_player_points", "541", "Guest"), 10000)
+            self.g.call(r"maps\_bz_powerups", "bz_bonus_points_pay")
+            # Stock finishes spawn setup after both rewards and resets its temporary balance.
+            guest.set_field("score", 500)
+            guest.set_field("initialized", True)
+
+        self.g.async_driver = during_join
+        self.g.call(mode, "apply_player_starting_points", guest, 13, "nazi_zombie_factory", True)
+        self.assertEqual(self.p.get_field("score"), 52150)
+        self.assertEqual(guest.get_field("score"), 10650)
+        self.assertEqual(guest.get_field("score_total"), 10650)
+        self.assertEqual(self.g.call(state, "get_recorded_player_points", "541", "Guest"), 10650)
+
     def test_untouchable(self):
         self.start("untouchable")
         self.g.call(BOUNTY, "bounty_round_start", 13)
@@ -132,6 +164,25 @@ class StageEconomy(unittest.TestCase):
             self.g.call(BOUNTY, "bounty_round_end", 14)
         self.assertEqual([p.get_field("score") for p in self.g.players], [51500, 1500])
         self.assertEqual(refresh, [self.p, guest] * 3)
+
+    def test_untouchable_drops_ammo_at_a_living_player_even_if_the_host_is_spectating(self):
+        guest = FakeEntity("Guest", ent_num=1)
+        guest.set_field("score", 0)
+        guest.set_field("origin", (120, 240, 10))
+        self.g.players.append(guest)
+        self.p.set_field("sessionstate", "spectator")
+        drops = []
+
+        def drop(_self, origin, name):
+            drops.append((origin, name))
+            return GscStruct()
+
+        self.g.level.set_field("bz_powerup_force_drop_fn", self.g.register_py_callback("drop", drop))
+        self.start("untouchable")
+        self.g.call(BOUNTY, "bounty_round_start", 13)
+        self.g.call(BOUNTY, "bounty_round_end", 13)
+        self.assertEqual(drops, [((120, 240, 10), "full_ammo")])
+        self.assertEqual([p.get_field("score") for p in self.g.players], [51500, 1500])
 
     def buy(self, item):
         return self.g.call(STATION, "bz_stations_buy_requisition", self.p, item).get_field("status")

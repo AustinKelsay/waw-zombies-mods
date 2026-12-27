@@ -593,6 +593,7 @@ bz_class_teardown( player, previous_class )
 	{
 		player.bz_revive_time = undefined;
 		player.bz_instant_revive = false;
+		player.bz_medic_regen_start_ms = undefined;
 	}
 	else if ( prev == "titan" )
 	{
@@ -634,6 +635,11 @@ bz_class_apply( player, class_id )
 
 	if ( id == "medic" )
 	{
+		// Revive, spawn and watchdog repairs replace both loops mid-interval.
+		if ( !IsDefined( player.bz_medic_regen_start_ms ) )
+		{
+			player.bz_medic_regen_start_ms = player.bz_class_applied_ms;
+		}
 		bz_medic_sync_revive_state( player );
 		player thread bz_medic_ammo_regen_loop();
 		player thread bz_medic_revive_watch();
@@ -1466,9 +1472,8 @@ bz_medic_ammo_regen_loop()
 	self endon( "bz_class_changed" );
 	level endon( "end_game" );
 
-	// Half-second slices (one tick every interval, as before) keep the watchdog heartbeat fresh.
-	interval = maps\_bz_rules::bz_get_medic_ammo_regen_interval();
-	elapsed = 0.0;
+	// Poll the game clock in half-second slices to keep the watchdog heartbeat fresh.
+	interval = int( maps\_bz_rules::bz_get_medic_ammo_regen_interval() * 1000 );
 	for ( ;; )
 	{
 		bz_class_beat( self, "medic_regen" );
@@ -1477,10 +1482,12 @@ bz_medic_ammo_regen_loop()
 		{
 			return;
 		}
-		elapsed = elapsed + 0.5;
+		now = GetTime();
+		elapsed = now - self.bz_medic_regen_start_ms;
 		if ( elapsed >= interval )
 		{
-			elapsed = 0.0;
+			// Consume the interval even when downed or full. Never bank missed grants.
+			self.bz_medic_regen_start_ms = now;
 			bz_medic_ammo_regen_tick( self );
 		}
 	}

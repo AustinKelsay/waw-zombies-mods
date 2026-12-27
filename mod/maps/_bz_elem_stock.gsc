@@ -441,10 +441,15 @@ bz_elem_stock_on_actor_damage( zombie, ctx )
 		return;
 	}
 
-	// Optional fallback stun seam if Wunderwaffe actor damage arrives directly
+	// The stock wrapper can supply the held gun for a melee hit. Match the
+	// projectile and splash hits that start a Wunderwaffe chain in _bz_box.
 	if ( bz_is_wunderwaffe_weapon( ctx.weapon ) )
 	{
-		bz_tesla_on_chain_hit( zombie, attacker );
+		mod = bz_normalize_id( ctx.mod );
+		if ( mod == "mod_projectile" || mod == "mod_projectile_splash" )
+		{
+			bz_tesla_on_chain_hit( zombie, attacker );
+		}
 		return;
 	}
 

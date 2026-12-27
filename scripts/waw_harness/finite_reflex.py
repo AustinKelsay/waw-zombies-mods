@@ -186,6 +186,7 @@ class Reflex:
         self.wall_box_shopper.box_state = "idle"
         self.tactics_ctrl.crouched = False
         self.tactics_ctrl.sprinting = False
+        self.tactics_ctrl.reset_recovery()
 
     def log(self, kind: str, **fields) -> None:
         row = dict(at=self.p.elapsed(), kind=kind, **fields)
@@ -548,7 +549,7 @@ class Reflex:
         if action == "companion_order":
             return self.tactics_ctrl.try_companion_order(sample, self.world.companions_hired, now)
         if action == "unstuck":
-            return self.tactics_ctrl.check_and_unstuck(sample, now, moving=True)
+            return self.tactics_ctrl.try_unstuck(sample, self.ctx)
         return False
 
     # ------------------------------------------------------------------
@@ -858,6 +859,11 @@ class Reflex:
             interact_proposals.append(
                 arbiter.InteractProposal(action="companion_order", target_name="companion", payload={}, source="tactical", priority=20)
             )
+
+        if self.tactics_ctrl.recovery_due(sample, moving="unstuck" in tactics and bool(self._held_keys)):
+            interact_proposals.append(arbiter.InteractProposal(
+                action="unstuck", target_name="previous_floor", source="tactical", priority=100,
+            ))
 
         # 6. Single Action Arbiter resolves all proposals under engine invariants!
         plan = self.arbiter.resolve(

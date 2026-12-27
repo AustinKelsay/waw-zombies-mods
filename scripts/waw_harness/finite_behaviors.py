@@ -735,9 +735,12 @@ class TacticalActions:
         self.next_frag_at = 0.0
         self.next_tactical_at = 0.0
         self.next_companion_order_at = 0.0
-        self.next_unstuck_at = 0.0
+        self.reset_recovery()
+
+    def reset_recovery(self) -> None:
+        self._next_unstuck_ms = 0
         self._anchor_pos: tuple[float, float, float] | None = None
-        self._anchor_since = 0.0
+        self._anchor_ms = 0
 
     def release_stance(self) -> None:
         if self.sprinting:
@@ -920,32 +923,65 @@ class TacticalActions:
             return True
         return False
 
-    def check_and_unstuck(self, sample, now: float, *, moving: bool) -> bool:
-        """Trigger v0.30.0 unstuck recovery (look straight up + hold Use 3s) if trapped."""
-        if not moving:
+    def recovery_due(self, sample, *, moving: bool) -> bool:
+        """Watch attempted movement across direction changes, using the server clock."""
+        if not moving or sample.engine_ms < self._next_unstuck_ms:
             self._anchor_pos = None
             return False
         if self._anchor_pos is None or math.dist(sample.eye, self._anchor_pos) >= 8.0:
             self._anchor_pos = sample.eye
-            self._anchor_since = now
+            self._anchor_ms = sample.engine_ms
             return False
-        if now - self._anchor_since < 8.0 or now < self.next_unstuck_at:
-            return False
-        if any(math.dist(t.position, sample.eye) < 200.0 for t in sample.targets):
-            return False
+        return (sample.engine_ms - self._anchor_ms >= 8000
+                and all(math.dist(t.position, sample.eye) >= 200 for t in sample.targets))
+
+    def _pitch_to(self, ctx, sample, pitch):
+        # Bounded mouse steps with feedback. A repeated, clipped delta can leave
+        # the camera pointing at the ceiling after the gesture.
+        for _ in range(8):
+            if abs(sample.pitch - pitch) <= 2:
+                break
+            self.p.check()
+            dy = max(-256, min(256, round((pitch - sample.pitch) / 0.11)))
+            self.x.move_relative(0, dy)
+            # A dropped probe must not repeat the turn or strand the view overhead.
+            for _probe in range(3):
+                time.sleep(0.1)
+                fresh = combat.sample_game(ctx)
+                self.p.check()
+                if fresh:
+                    break
+            if not fresh or fresh.epoch != sample.epoch or fresh.generation != sample.generation:
+                return None
+            sample = fresh
+        return sample
+
+    def try_unstuck(self, sample, ctx) -> bool:
+        """Hold Use until the game confirms a rescue. A failed attempt earns no coverage."""
+        self._anchor_pos = None
+        self._next_unstuck_ms = sample.engine_ms + 5000
         self.p.check()
         self.release_stance()
-        # Look straight up (pitch -> -85 deg) and hold Use for 3.2s.
-        up_counts = max(-256, min(256, round((-85.0 - sample.pitch) / 0.11)))
-        for _ in range(3):
-            if up_counts:
-                self.x.move_relative(0, up_counts)
-                time.sleep(0.08)
-        self.x.press("f", 3.2)
-        self.x.move_relative(0, -up_counts)
-        self._anchor_pos = None
-        self.next_unstuck_at = now + 65.0
+        up = self._pitch_to(ctx, sample, -80)
+        if not up:
+            return False
+        if up.pitch > -65 or any(math.dist(t.position, up.eye) < 200 for t in up.targets):
+            self._pitch_to(ctx, up, sample.pitch)
+            return False
+        cursor = self.tail.cursor()
+
+        def recovered():
+            self.p.check()
+            return self.tail.first_since(cursor, "BZ_EVENT", "UNSTUCK")
+
+        event = self.x.hold_until("f", recovered, max_s=10)
+        self.p.check()
+        self._pitch_to(ctx, up, sample.pitch)
+        if not event:
+            self.log("tactic", action="unstuck", result="unconfirmed", eye=sample.eye)
+            return False
+        self._next_unstuck_ms = up.engine_ms + 65000
         self.coverage.tactics["unstuck"] += 1
         self.coverage.situations["unstuck"] += 1
-        self.log("tactic", action="unstuck", eye=sample.eye)
+        self.log("tactic", action="unstuck", result="recovered", eye=sample.eye)
         return True

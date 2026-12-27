@@ -355,11 +355,9 @@ class TestLoopHeartbeats(ClassPersistenceCase):
         self.gsc.sim_time_ms += 60000
         self.assertEqual(self.gsc.call(CLASSES, "bz_class_reassert", self.p1), "")
 
-    def test_medic_regen_still_ticks_once_per_23_seconds_in_half_second_slices(self) -> None:
-        self.enable()
-        self.buy(self.p1, "medic")
-        self.p1.ammo_stock["thompson"] = 40
-        stop_at = self.gsc.sim_time_ms + 47000
+    def run_medic_loop_for(self, duration_ms: int) -> list[int]:
+        """Run one copy of the real loop up to a simulated class change or test boundary."""
+        stop_at = self.gsc.sim_time_ms + duration_ms
 
         class Stop(Exception):
             pass
@@ -370,17 +368,61 @@ class TestLoopHeartbeats(ClassPersistenceCase):
             if name != "wait":
                 return
             beats.append(int(self.p1.get_field("bz_class_beats")["medic_regen"]))
-            self.gsc.sim_time_ms += round(float(args[0]) * 1000)
-            if self.gsc.sim_time_ms > stop_at:
+            if self.gsc.sim_time_ms >= stop_at:
                 raise Stop
+            self.gsc.sim_time_ms += round(float(args[0]) * 1000)
 
         self.gsc.async_driver = drive
-        with self.assertRaises(Stop):
-            self.gsc.call_on(self.p1, CLASSES, "bz_medic_ammo_regen_loop")
+        try:
+            with self.assertRaises(Stop):
+                self.gsc.call_on(self.p1, CLASSES, "bz_medic_ammo_regen_loop")
+        finally:
+            self.gsc.async_driver = None
+        self.assertEqual(self.gsc.sim_time_ms, stop_at)
+        return beats
+
+    def test_medic_regen_still_ticks_once_per_23_seconds_in_half_second_slices(self) -> None:
+        self.enable()
+        self.buy(self.p1, "medic")
+        beats = self.run_medic_loop_for(47000)
         self.assertEqual(len(self.events("MEDIC_AMMO_REGEN")), 2, "47 s of loop: ticks at 23 s and 46 s")
         self.assertEqual(self.p1.ammo_stock["thompson"], 80)
         gaps = {b - a for a, b in zip(beats, beats[1:])}
         self.assertEqual(gaps, {500}, "a heartbeat every half second")
+
+    def test_repairing_stale_revive_watch_preserves_medic_and_ally_regen(self) -> None:
+        self.enable()
+        self.buy(self.p1, "medic")
+        self.run_medic_loop_for(22000)
+        # Only the regen loop has been beating. The watchdog replaces both threads.
+        self.assertEqual(self.gsc.call(CLASSES, "bz_class_watchdog_tick", self.p1), "loop_medic_revive")
+        self.run_medic_loop_for(24000)
+        self.assertEqual([e.split(";t=")[1] for e in self.events("MEDIC_AMMO_REGEN")], ["33000", "56000"])
+        self.assertEqual(self.p1.ammo_stock["thompson"], 80)
+        self.assertEqual(self.p2.ammo_stock["thompson"], 50)
+
+    def test_medic_revive_preserves_progress_but_skips_a_tick_while_downed(self) -> None:
+        self.enable()
+        self.buy(self.p1, "medic")
+        self.down(self.p1)
+        self.run_medic_loop_for(25000)
+        self.assertEqual(self.events("MEDIC_AMMO_REGEN"), [])
+        self.p1.set_field("revivetrigger", UNDEFINED)
+        self.p1.set_field("health", 100)
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_player_revived", self.p1, self.p2)
+        self.run_medic_loop_for(21000)
+        self.assertEqual([e.split(";t=")[1] for e in self.events("MEDIC_AMMO_REGEN")], ["56000"])
+        self.assertEqual(self.p1.ammo_stock["thompson"], 60)
+        self.assertEqual(self.p2.ammo_stock["thompson"], 45)
+
+    def test_swapping_away_and_buying_medic_again_starts_a_fresh_interval(self) -> None:
+        self.enable()
+        self.buy(self.p1, "medic")
+        self.run_medic_loop_for(22000)
+        self.buy(self.p1, "broker")
+        self.buy(self.p1, "medic")
+        self.run_medic_loop_for(23000)
+        self.assertEqual([e.split(";t=")[1] for e in self.events("MEDIC_AMMO_REGEN")], ["55000"])
 
 
 class TestWatchdog(ClassPersistenceCase):

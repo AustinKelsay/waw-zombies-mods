@@ -3351,15 +3351,23 @@ bz_companions_tick_swing( z, comp, now_ms )
 		bz_companions_end_swing( z, now_ms );
 		return;
 	}
-	z.bz_companion_swing_at = comp;
-	if ( !IsDefined( z.bz_companion_swing_ms ) )
+	if ( !IsDefined( z.bz_companion_swing_at ) || z.bz_companion_swing_at != comp )
 	{
+		// A new target needs its own wind-up, even if the old swing was due.
+		bz_companions_stop_swing_anim( z, now_ms );
+		z.bz_companion_swing_at = comp;
 		z.bz_companion_swing_ms = now_ms + bz_companions_get_swing_windup_ms();
+		// Downing the old target clears its swing, but the attacker is still recovering.
+		if ( IsDefined( z.bz_companion_recover_until ) && z.bz_companion_recover_until > z.bz_companion_swing_ms )
+		{
+			z.bz_companion_swing_ms = z.bz_companion_recover_until;
+		}
 		z.bz_companion_swing_played = false;
 	}
 	if ( now_ms >= z.bz_companion_swing_ms && now_ms >= comp.bz_hurt_ok_ms )
 	{
 		z.bz_companion_swing_ms = now_ms + bz_companions_get_swing_interval_ms();
+		z.bz_companion_recover_until = z.bz_companion_swing_ms;
 		z.bz_companion_swing_played = false;
 		comp.bz_hurt_ok_ms = now_ms + bz_companions_get_hurt_window_ms();
 		bz_companions_damage( comp, bz_companions_get_swing_damage(), "zombie" );

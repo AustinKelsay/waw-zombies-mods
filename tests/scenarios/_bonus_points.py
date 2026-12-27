@@ -28,7 +28,9 @@ LANES = {
     "prototype": ((840, -235, 24), 270),
     "asylum": ((-100, 120, 72), 0),
     "sumpf": ((11050, 390, -670), 270),
-    "factory": ((-40, -620, 1), 90),
+    # At y=-620 the spawn pushes the player to the edge of a blocker at -589.
+    # Walking north from there can stop just outside pickup range.
+    "factory": (common.FACTORY_OPEN_FLOOR, 90),
 }
 STOCK_POOL = {
     "prototype": {"nuke", "insta_kill", "double_points", "full_ammo"},

@@ -245,9 +245,13 @@ bounty_round_end( round_num )
 		players = GetPlayers();
 		for ( i = 0; i < players.size; i++ )
 		{
-			if ( IsAlive( players[i] ) )
+			// A spectator camera can still pass IsAlive. Pay the whole squad,
+			// but put Max Ammo at a player's feet.
+			p = players[i];
+			if ( IsAlive( p ) && ( !IsDefined( p.sessionstate ) || p.sessionstate == "playing" ) &&
+				( !IsDefined( p.is_zombie ) || !p.is_zombie ) )
 			{
-				bounty_advance( b, players[i] );
+				bounty_advance( b, p );
 				return;
 			}
 		}
@@ -302,18 +306,26 @@ bounty_advance( b, player )
 	for ( i = 0; i < players.size; i++ )
 	{
 		p = players[i];
-		p.score += b.reward;
-		if ( IsDefined( p.score_total ) )
+		if ( IsDefined( p.gauntlet_join_credit_fn ) )
 		{
-			p.score_total += b.reward;
+			balance = [[ p.gauntlet_join_credit_fn ]]( p, b.reward );
 		}
-		if ( IsDefined( level.bz_powerup_score_hud_fn ) )
+		else
 		{
-			p [[ level.bz_powerup_score_hud_fn ]]();
+			p.score += b.reward;
+			balance = p.score;
+			if ( IsDefined( p.score_total ) )
+			{
+				p.score_total += b.reward;
+			}
+			if ( IsDefined( level.bz_powerup_score_hud_fn ) )
+			{
+				p [[ level.bz_powerup_score_hud_fn ]]();
+			}
 		}
 		p IPrintLnBold( message );
 		p PlayLocalSound( "cha_ching" );
-		bounty_log( "BOUNTY_PAID", "slot=" + i + ";amount=" + b.reward + ";score=" + p.score );
+		bounty_log( "BOUNTY_PAID", "slot=" + i + ";amount=" + b.reward + ";score=" + balance );
 	}
 	bounty_update( b );
 	bounty_event( b, "complete" );

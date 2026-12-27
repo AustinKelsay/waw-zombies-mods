@@ -566,6 +566,31 @@ class TestWunderwaffeChainStunAndSplashGuard(unittest.TestCase):
             elem_entries = [entries[i] for i in range(entries.size) if entries[i].get_field("gate") == "elements"]
             self.assertEqual(len(elem_entries), 1, f"Hook {hook_name} must register exactly once under 'elements'")
 
+    def test_melee_with_wunderwaffe_equipped_cannot_trigger_a_chain_stun(self) -> None:
+        for weapon, shot in (("tesla_gun", "MOD_PROJECTILE"), ("tesla_gun_upgraded", "MOD_PROJECTILE_SPLASH")):
+            with self.subTest(weapon=weapon):
+                _, gsc, player = _setup_elem_stock_env()
+                player.give_weapon(weapon, make_current=True)
+                target = ElemStockFakeEntity("Target", ent_num=10, is_player=False)
+                nearby = ElemStockFakeEntity("Nearby", ent_num=11, is_player=False)
+                for zombie, x in ((target, 50), (nearby, 220)):
+                    zombie.set_field("health", 2000)
+                    zombie.set_field("origin", GscArray([x, 0, 0]))
+                    gsc.ai_enemies.append(zombie)
+
+                # No damageweapon on the actor, so the stock wrapper supplies the held gun.
+                target.set_field("damagetaken", 150)
+
+                def hit(mod: str) -> None:
+                    gsc.call_on(target, BZ_HOOKS_MOD, "bz_global_damage_wrapper", mod, "none",
+                                target.get_field("origin"), player, False)
+
+                hit("MOD_MELEE")
+                self.assertFalse(any(z.get_field("bz_tesla_stunned") for z in gsc.ai_enemies))
+                self.assertFalse(any("|ELEM_TESLA_STUN|" in event for event in gsc.emitted_events))
+                hit(shot)
+                self.assertTrue(all(z.get_field("bz_tesla_stunned") for z in gsc.ai_enemies))
+
     def test_wunderwaffe_chain_hit_stuns_nearby_zombies_for_3_5s_and_emits_telemetry(self) -> None:
         import build_mod
 

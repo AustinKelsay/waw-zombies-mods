@@ -197,6 +197,23 @@ get_player_score_safe( player )
 	return pts;
 }
 
+save_player_points( guid, name, points )
+{
+	maps\_gauntlet_state::record_player_points( guid, name, points );
+}
+
+// A late joiner's temporary score is overwritten by stock spawn setup. Credit
+// the host ledger so even a Stage Clear during the wait carries the reward.
+credit_joining_player( player, amount )
+{
+	guid = get_player_guid( player );
+	name = get_player_name( player );
+	start_round = level.gauntlet_stage_info.start_round;
+	points = maps\_gauntlet_state::resolve_player_starting_points( guid, name, start_round ) + amount;
+	save_player_points( guid, name, points );
+	return points;
+}
+
 is_player_spectating( player )
 {
 	if ( !IsDefined( player ) )
@@ -693,7 +710,7 @@ watch_player_disconnect()
 	{
 		if ( IsDefined( cache.points_sampled ) && cache.points_sampled )
 		{
-			maps\_gauntlet_state::record_player_points( cache.guid, cache.name, cache.score );
+			save_player_points( cache.guid, cache.name, cache.score );
 		}
 		maps\_gauntlet_state::mark_player_disconnected( cache.guid, cache.name );
 		if ( IsDefined( cache.perks_sampled ) && cache.perks_sampled )
@@ -778,6 +795,7 @@ apply_player_starting_points( player, start_round, current_map, is_late_join )
 		return;
 	}
 	player.gauntlet_points_initializing = true;
+	player.gauntlet_join_credit_fn = ::credit_joining_player;
 	// A1/S2: Mark stock perks as deferred before the initialization wait so a round-end
 	// checkpoint firing mid-wait never overwrites saved stock perks with [].
 	if ( !IsDefined( player.gauntlet_perks_applied ) || !player.gauntlet_perks_applied )
@@ -818,6 +836,7 @@ apply_player_starting_points( player, start_round, current_map, is_late_join )
 	player.score_total = roster_entry.points;
 	player.old_score = roster_entry.points;
 	player.gauntlet_points_applied = true;
+	player.gauntlet_join_credit_fn = undefined;
 
 	roster_fields = [];
 	roster_fields[0] = maps\_gauntlet_log::kv( "player", roster_entry.player_key );
@@ -1124,7 +1143,7 @@ checkpoint_all_players_points()
 		else
 		{
 			pts = get_player_score_safe( player );
-			maps\_gauntlet_state::record_player_points( guid, name, pts );
+			save_player_points( guid, name, pts );
 		}
 		maps\_gauntlet_perks::snapshot_player_perks( player, get_current_map_name() );
 		if ( maps\_bz_hooks::bz_enabled() )
@@ -1227,7 +1246,7 @@ snapshot_all_players_points( current_map )
 		{
 			maps\_gauntlet_boons::boon_earn( player_key );
 			pts = get_player_score_safe( player );
-			maps\_gauntlet_state::record_player_points( guid, name, pts );
+			save_player_points( guid, name, pts );
 
 			fields = [];
 			fields[0] = maps\_gauntlet_log::kv( "player", player_key );

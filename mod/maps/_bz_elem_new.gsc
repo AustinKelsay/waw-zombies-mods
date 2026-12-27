@@ -986,14 +986,19 @@ bz_elem_new_thaw_zombie( zombie )
 	return bz_elem_new_recompute_zombie_move_rate( zombie );
 }
 
-bz_elem_new_is_shatter_mod( mod )
+bz_elem_new_is_shatter_hit( mod, weapon )
 {
 	m = bz_normalize_id( mod );
-	if ( m == "mod_pistol_bullet" || m == "mod_rifle_bullet" || m == "mod_head_shot" )
+	// With no damageweapon the stock wrapper reports the held gun, even for a knife hit.
+	if ( m == "mod_melee" )
 	{
 		return true;
 	}
-	if ( m == "mod_melee" )
+	if ( bz_strip_pap_suffix( weapon ) == "bz_cryo_cannon" )
+	{
+		return false;
+	}
+	if ( m == "mod_pistol_bullet" || m == "mod_rifle_bullet" || m == "mod_head_shot" )
 	{
 		return true;
 	}
@@ -1015,13 +1020,7 @@ bz_elem_new_can_shatter_hit( zombie, ctx )
 		return false;
 	}
 
-	weap = bz_strip_pap_suffix( ctx.weapon );
-	if ( weap == "bz_cryo_cannon" )
-	{
-		return false;
-	}
-
-	return bz_elem_new_is_shatter_mod( ctx.mod );
+	return bz_elem_new_is_shatter_hit( ctx.mod, ctx.weapon );
 }
 
 // Four bursts per kind per 450 ms across all players. Direct freeze tags and
@@ -1903,8 +1902,7 @@ bz_elem_new_apply_status_damage_mult( zombie, dmg, mod, weapon, attacker, point 
 		mult = mult * bz_get_acid_brittle_mult();
 	}
 
-	norm_weap = bz_strip_pap_suffix( weapon );
-	if ( bz_elem_new_is_cryo_frozen( zombie ) && norm_weap != "bz_cryo_cannon" && bz_elem_new_is_shatter_mod( mod ) )
+	if ( bz_elem_new_is_cryo_frozen( zombie ) && bz_elem_new_is_shatter_hit( mod, weapon ) )
 	{
 		shatter_mult = bz_elem_new_execute_cryo_shatter( zombie, attacker, weapon, mod, point );
 		mult = mult * shatter_mult;

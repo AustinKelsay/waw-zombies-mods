@@ -502,6 +502,35 @@ Use. It checks the 1,500-point debit, one solo charge, restored health after a
 zombie claw and a spent charge on the next perk check. The nightly tier includes
 this scenario.
 
+### Check wall recovery and elemental knife hits on Der Riese
+
+```sh
+python3 scripts/run_scenarios.py --skip-build --retries 0 --scenario finite_unstuck_factory elemental_melee_factory
+```
+
+`finite_unstuck_factory` walks into the courtyard wall. After eight game seconds
+of pushing against it, the solo controller must look up, hold Use until the game
+reports `UNSTUCK`, move back at least 50 units and restore its view within five
+degrees. This test runs only when selected explicitly. To let the controller
+recover during a survival run, include `unstuck` in the order's `tactics` list.
+
+`elemental_melee_factory` swings the knife with the Wunderwaffe drawn and
+checks that the zombie takes damage without a chain or stun. It then freezes
+the same zombie and presses V with the Cryo Cannon drawn. The game must
+report a melee shatter with a 2.5× multiplier. The nightly tier includes this check.
+
+### Check Companion attack timing
+
+```sh
+python3 scripts/run_scenarios.py --skip-build --retries 0 --scenario companion_recovery_factory
+```
+
+The test hires two Companions on Der Riese and places a Hellhound within
+reach of both. It samples health on the game clock to bracket the time from
+the first hire going down to the second taking damage. With a 1.2-second
+recovery and a 250 ms tick, the next hit should land after 1.25 seconds.
+The old behavior allowed a hit after 750 ms.
+
 ### Repeat the Kino handoff and perk checks
 
 On Linux, point the route test at a prepared private launcher directory with the verified release and Kino installed. The test uses a separate Xvfb display and copies the game and Proton prefix into temporary storage. Run with WaW closed. Allow space for a copy of both directories if the filesystem cannot use reflinks.

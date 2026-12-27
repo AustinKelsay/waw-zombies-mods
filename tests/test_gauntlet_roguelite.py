@@ -582,6 +582,8 @@ class TestPlayerWatch(RogueliteCase):
             ("stage_cleared", lambda: self.gsc.level.set_field("gauntlet_stage_cleared", True)),
             ("intermission", lambda: self.gsc.level.set_field("intermission", True)),
             ("station_open", lambda: self.player.set_field("bz_station_open", True)),
+            ("boon_open", lambda: self.player.set_field("gauntlet_boon_open", "0HEA")),
+            ("spectator", lambda: self.player.set_field("is_zombie", True)),
             ("dead", lambda: self.player.set_field("health", 0)),
         )
         for label, arrange in cases:
@@ -1263,6 +1265,28 @@ class TestPerkDrink(RogueliteCase):
         self.assertEqual(self.player.current_weapon, "ray_gun")
         self.assertEqual([d["result"] for d in _events(self.gsc, "PERK_DRINK")], ["stage_clear"])
         self.assertNotIn("roguelite_feed_rack", [f for _, f, _ in self.gsc.thread_intents])
+
+    def test_down_mid_drink_still_refunds_if_stage_clear_or_instant_revive_beats_the_poll(self):
+        for stage_clear in (False, True):
+            with self.subTest(stage_clear=stage_clear):
+                self.setUp()
+                self.arrange("nazi_zombie_factory")
+                self.assertTrue(self.buy("lightweight"))
+
+                def interrupt(player):
+                    # The next 50 ms tick may see an already revived player.
+                    self.gsc.call(BZ_HOOKS_MOD, "bz_on_player_downed", player)
+                    if stage_clear:
+                        drink = player.get_field("bz_drink")
+                        self.gsc.call_on(player, RL_MOD, "roguelite_drink_watch_stage_clear", drink)
+                        self.assertEqual(player.get_field("score"), 20000)
+                    player.set_field("bz_drink_raised", True)
+
+                self.drive(interrupt)
+                self.finish_drinks()
+                self.assertEqual(self.player.get_field("score"), 20000)
+                self.assertFalse(self.player.get_field("bz_perks").get_item("lightweight"))
+                self.assertEqual([d["result"] for d in _events(self.gsc, "PERK_DRINK")], ["refunded"])
 
     def test_the_gun_to_return_to(self) -> None:
         self.arrange("nazi_zombie_factory")

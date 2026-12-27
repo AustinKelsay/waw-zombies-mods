@@ -128,6 +128,12 @@ bz_bonus_points_pay()
 		{
 			continue;
 		}
+		// Stock spawn setup will replace the temporary score of a joining player.
+		if ( IsDefined( p.gauntlet_join_credit_fn ) )
+		{
+			[[ p.gauntlet_join_credit_fn ]]( p, amount );
+			continue;
+		}
 		p.score += amount;
 		if ( IsDefined( p.score_total ) )
 		{

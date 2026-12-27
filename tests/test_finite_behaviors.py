@@ -302,7 +302,7 @@ class BehaviorsAndIntegrationTests(unittest.TestCase):
         self.assertIn("flame_acid", self.bot.coverage.weapon_families_fired)
 
     @patch.object(behaviors.time, "sleep")
-    def test_melee_style_war_club_smash_crouch_slide_frag_tactical_and_unstuck(self, _sleep):
+    def test_melee_style_war_club_smash_crouch_slide_frag_tactical_and_order(self, _sleep):
         # Melee style proposes knife even with full clip.
         near = make_sample("thompson", 70, clip=20, stock=200)
         _aim, wprop = self.bot.combat_proposer.propose(
@@ -338,15 +338,63 @@ class BehaviorsAndIntegrationTests(unittest.TestCase):
         # Tactical / Portal grenade uses bridge.TACTICAL_KEY (F3)
         self.assertTrue(self.bot.tactics_ctrl.try_tactical(cluster, 30.0, force_if_any=True))
         self.assertIn("F3", [c.args[0] for c in self.player.x.press.call_args_list])
-        # Unstuck recovery looks up and holds Use 3.2s after 8s trapped
-        stuck = make_sample("thompson", 400, eye=(10, 10, 50), pitch=0.0)
-        self.assertFalse(self.bot.tactics_ctrl.check_and_unstuck(stuck, 100.0, moving=True))
-        self.assertTrue(self.bot.tactics_ctrl.check_and_unstuck(stuck, 109.0, moving=True))
-        self.assertIn(("f", 3.2), [c.args for c in self.player.x.press.call_args_list])
         # Companion order checks BZ_EVENT|COMPANION_ORDER
         self.player.x.press.side_effect = lambda *_a: self.tail.feed("BZ_EVENT|COMPANION_ORDER|order=spare_crawlers\n")
-        self.assertTrue(self.bot.tactics_ctrl.try_companion_order(stuck, 1, 120.0))
+        self.assertTrue(self.bot.tactics_ctrl.try_companion_order(far, 1, 120.0))
         self.assertEqual(self.bot.coverage.companion_orders, 1)
+
+    def test_stuck_against_a_wall_dispatches_recovery_instead_of_walking_forever(self):
+        self.bot.set_order({"goal": "hold", "style": "careful", "tactics": ["unstuck"]})
+        sample = make_sample(targets=())
+        walk = arbiter.MovementProposal(keys="w", source="navigation", priority=70)
+        self.bot._held_keys = "w"
+        with patch.object(combat, "sample_game", return_value=sample) as observe, \
+             patch.object(self.bot, "_propose_navigation", return_value=(walk, None, None)), \
+             patch.object(self.bot, "_probe_interactables_once"), patch.object(self.bot, "_maybe_scan_walls"), \
+             patch.object(self.bot, "_dispatch_interact", return_value=True) as dispatch:
+            self.bot.tick()
+            dispatch.assert_not_called()
+            observe.return_value = replace(sample, engine_ms=9000)
+            self.bot.tick()
+        dispatch.assert_called_once()
+        self.assertEqual(dispatch.call_args.args[0].action, "unstuck")
+        self.assertFalse(self.bot._held_keys)
+
+    @patch.object(behaviors.time, "sleep")
+    def test_recovery_rechecks_pitch_and_only_counts_a_fresh_receipt(self, _sleep):
+        ctrl = self.bot.tactics_ctrl
+        sample = make_sample(pitch=20.0, targets=())
+        self.tail.feed("BZ_EVENT|UNSTUCK|player=Tester;distance=96\n")
+
+        def hold(key, predicate, **kwargs):
+            self.assertEqual(key, "f")
+            self.assertIsNone(predicate())
+            self.tail.feed("BZ_EVENT|UNSTUCK|player=Tester;distance=96\n")
+            return predicate()
+
+        self.player.x.hold_until.side_effect = hold
+        frames = [replace(sample, pitch=pitch) for pitch in (-8, -36, -64, -80, -52, -24, 4, 20)]
+        frames.insert(4, None)  # lost reply on the first turn back after Use
+        with patch.object(combat, "sample_game", side_effect=frames):
+            self.assertTrue(ctrl.try_unstuck(sample, self.bot.ctx))
+        self.assertEqual(ctrl.coverage.tactics["unstuck"], 1)
+        self.assertEqual(len(self.player.x.move_relative.call_args_list), 8)
+        self.player.x.hold_until.side_effect = None
+        self.player.x.hold_until.return_value = None
+        self.assertFalse(ctrl.try_unstuck(replace(sample, pitch=-80), self.bot.ctx))
+        self.assertEqual(ctrl.coverage.tactics["unstuck"], 1)
+
+    def test_recovery_requires_sustained_attempted_motion_and_no_nearby_threat(self):
+        ctrl = self.bot.tactics_ctrl
+        sample = make_sample(targets=())
+        self.assertFalse(ctrl.recovery_due(sample, moving=True))
+        self.assertFalse(ctrl.recovery_due(replace(sample, engine_ms=9100), moving=False))
+        self.assertFalse(ctrl.recovery_due(replace(sample, engine_ms=9200), moving=True))
+        self.assertFalse(ctrl.recovery_due(make_sample(distance=90, engine_ms=18000), moving=True))
+        self.assertFalse(ctrl.recovery_due(replace(sample, engine_ms=18100, eye=(100, 0, 50)), moving=True))
+        self.bot.reset()
+        self.assertFalse(self.bot.tactics_ctrl.recovery_due(
+            replace(sample, engine_ms=27000, eye=(100, 0, 50)), moving=True))
 
     def test_runner_supports_roguelite_enhanced_and_start_maps(self):
         tmp = tempfile.TemporaryDirectory()

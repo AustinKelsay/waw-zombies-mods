@@ -666,6 +666,52 @@ class TestScriptedSwingAnim(unittest.TestCase):
     def test_standing_zombie_plays_the_maps_own_melee_anim(self) -> None:
         self.assertEqual(self._swing(), 1)
 
+    def test_switching_companions_restarts_windup_without_shortening_recovery(self) -> None:
+        gsc, player, first, z = self._arm()
+        _hire(gsc, player)
+        second = _companions(gsc)[1]
+        second.set_pos(100.0, 0.0, 0.0)
+        _threat(gsc, 5000)
+        _threat(gsc, 5250)
+        self.assertIs(z.get_field("bz_companion_swing_at"), first)
+        self.assertEqual((_starts(z), _stops(z)), (1, 0))
+
+        # The second soldier steps closer on the hit tick, on the opposite side.
+        second.set_pos(70.0, 0.0, 0.0)
+        _threat(gsc, 5500)
+        self.assertIs(z.get_field("bz_companion_swing_at"), second)
+        self.assertEqual(second.get_field("bz_health"), MAX_HEALTH)
+        self.assertEqual((_starts(z), _stops(z)), (2, 1))
+        _threat(gsc, 5750)
+        self.assertEqual(second.get_field("bz_health"), MAX_HEALTH)
+        _threat(gsc, 6000)
+        self.assertEqual(second.get_field("bz_health"), MAX_HEALTH - SWING_DAMAGE)
+
+        # A 1.2 s recovery takes five 250 ms ticks.
+        second.set_pos(100.0, 0.0, 0.0)
+        for now in (6250, 6500, 6750, 7000):
+            _threat(gsc, now)
+            self.assertEqual(first.get_field("bz_health"), MAX_HEALTH)
+        _threat(gsc, 7250)
+        self.assertEqual(first.get_field("bz_health"), MAX_HEALTH - SWING_DAMAGE)
+
+    def test_downing_one_companion_does_not_reset_the_attackers_recovery(self) -> None:
+        gsc, player, first, z = self._arm()
+        first.set_field("bz_health", SWING_DAMAGE)
+        _hire(gsc, player)
+        second = _companions(gsc)[1]
+        second.set_pos(100.0, 0.0, 0.0)
+        for now in (5000, 5250, 5500):
+            _threat(gsc, now)
+        self.assertTrue(first.get_field("bz_down"))
+        self.assertIs(z.get_field("bz_companion_swing_at"), UNDEFINED)
+        second.set_pos(70.0, 0.0, 0.0)
+        for now in (5750, 6000, 6250, 6500):
+            _threat(gsc, now)
+            self.assertEqual(second.get_field("bz_health"), MAX_HEALTH, now)
+        _threat(gsc, 6750)
+        self.assertEqual(second.get_field("bz_health"), MAX_HEALTH - SWING_DAMAGE)
+
     def test_one_start_per_swing_never_again_when_the_hit_lands(self) -> None:
         gsc, _, comp, z = self._arm()
         starts, hits = [], []

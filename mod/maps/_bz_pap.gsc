@@ -2211,11 +2211,9 @@ bz_pap_prune_unheld_weapons( player )
 	{
 		return 0;
 	}
-	if ( bz_pap_is_native_console_busy() )
-	{
-		return 0;
-	}
 
+	// Only unupgraded guns enter the stock rollers. A busy machine must not
+	// prevent a teammate's weapon_change from clearing a traded gun's upgrades.
 	primaries = player GetWeaponsListPrimaries();
 	if ( !IsDefined( primaries ) || primaries.size == 0 )
 	{

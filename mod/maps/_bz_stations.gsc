@@ -1838,6 +1838,9 @@ bz_station_trigger_think()
 			continue;
 		}
 		is_wallbuy = bz_wallbuy_is_id( target_id );
+		// Last Stand spawns a trigger_radius, outside the stock trigger_use
+		// watcher. An instant Medic revive can finish during our frame wait.
+		reviving = bz_stations_is_player_reviving( player );
 		if ( !is_wallbuy )
 		{
 			// A stock Use trigger can take this same press, as the Nacht spawn Kar98k does (#371).
@@ -1845,10 +1848,20 @@ bz_station_trigger_think()
 			// Use must still be down: the spent press's timer clears on its release, which can land in
 			// this very frame, so a released press would otherwise open the menu (#399).
 			wait( 0.05 );
-			if ( !IsDefined( player ) || IsDefined( player.bz_station_use_consumed ) || !player UseButtonPressed() )
+			if ( !IsDefined( player ) || !player UseButtonPressed() )
 			{
 				continue;
 			}
+		}
+		if ( IsDefined( player.bz_station_use_consumed ) )
+		{
+			continue;
+		}
+		if ( reviving || ( !is_wallbuy && bz_stations_is_player_reviving( player ) ) )
+		{
+			// The same held Use stays spent after the revive trigger disappears.
+			player thread bz_stations_consume_held_use();
+			continue;
 		}
 		player.bz_station_next_use_time = GetTime() + 450;
 
@@ -2108,7 +2121,7 @@ bz_stations_update_prompt_hud( player )
 
 	best = bz_stations_find_nearest_in_range( player );
 
-	if ( !IsDefined( best ) )
+	if ( !IsDefined( best ) || bz_stations_is_player_reviving( player ) )
 	{
 		bz_stations_hide_prompt_hud( player );
 		return;

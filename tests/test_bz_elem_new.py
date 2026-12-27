@@ -1135,6 +1135,23 @@ class TestCryoCannonWeapon(unittest.TestCase):
         self.assertFalse(bool(z_cone.get_field("bz_is_frozen")))
         self.assertAlmostEqual(float(z_cone.get_field("moveplaybackrate")), 1.0)
 
+    def test_melee_with_cryo_cannon_equipped_still_shatters_once(self) -> None:
+        _, gsc, player = _setup_elem_new_env()
+        for weapon in ("bz_cryo_cannon", "bz_cryo_cannon_pap1", "bz_cryo_cannon_pap2"):
+            with self.subTest(weapon=weapon):
+                player.give_weapon(weapon, make_current=True)
+                z = ElemNewFakeEntity("Target", ent_num=10, is_player=False, origin=(50, 0, 0))
+                z.set_field("health", 2000)
+                z.set_field("damagetaken", 150)
+                gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_freeze_zombie", z, player, 5.0, UNDEFINED)
+                # Without damageweapon the stock wrapper reports the held gun even on a knife hit.
+                for _ in range(2):
+                    gsc.call_on(z, BZ_HOOKS_MOD, "bz_global_damage_wrapper", "MOD_MELEE", "none",
+                                z.get_field("origin"), player, False)
+                self.assertFalse(z.get_field("bz_is_frozen"))
+                # The engine already dealt 150. Only the first hit gets the extra 225.
+                self.assertEqual([event["damage"] for event in z.damage_events], [225])
+
     def test_cryo_shatter_applies_2_5x_on_bullet_melee_explosive_and_ignores_self_freeze(self) -> None:
         _, gsc, player = _setup_elem_new_env(map_name="nazi_zombie_factory")
         gsc.sim_time_ms = 3000

@@ -1019,12 +1019,22 @@ roguelite_on_player_downed( player )
 {
 	if ( IsDefined( player ) )
 	{
+		// An instant revive or Stage Clear can beat the bottle's next 50 ms poll.
+		if ( IsDefined( player.bz_drink ) )
+		{
+			player.bz_drink.interrupted = true;
+		}
 		roguelite_hide_prompt( player );
 	}
 }
 
 roguelite_is_player_downed( player )
 {
+	if ( ( IsDefined( player.sessionstate ) && player.sessionstate != "playing" ) ||
+		( IsDefined( player.is_zombie ) && player.is_zombie ) )
+	{
+		return true;
+	}
 	if ( IsDefined( player.revivetrigger ) )
 	{
 		return true;
@@ -1069,7 +1079,7 @@ roguelite_use_cooldown_ms()
 roguelite_can_shop( player )
 {
 	if ( !IsAlive( player ) || roguelite_is_player_downed( player ) || roguelite_is_player_reviving( player ) ||
-		( IsDefined( player.sessionstate ) && player.sessionstate != "playing" ) )
+		IsDefined( player.gauntlet_boon_open ) )
 	{
 		return false;
 	}
@@ -1632,7 +1642,7 @@ roguelite_drink_begin( player, bottle )
 		player SetStance( "crouch" );
 	}
 	gun = player GetCurrentWeapon();
-	if ( !IsAlive( player ) || roguelite_is_player_downed( player ) )
+	if ( roguelite_drink_interrupted( player ) )
 	{
 		// Downed in the first frame: Last Stand has the hands, so no bottle.
 		return gun;
@@ -1666,6 +1676,12 @@ roguelite_drink_watch_raise( bottle )
 	}
 }
 
+roguelite_drink_interrupted( player )
+{
+	return !IsAlive( player ) || roguelite_is_player_downed( player ) ||
+		( IsDefined( player.bz_drink ) && IsDefined( player.bz_drink.interrupted ) );
+}
+
 // True once the bottle is drunk; false on a down or death first. A raise that never completes
 // (6 s; the first raise takes 2.8 s after the gun's drop) counts as drunk: the player has paid.
 roguelite_drink_wait( player )
@@ -1673,7 +1689,7 @@ roguelite_drink_wait( player )
 	for ( i = 0; i < 120; i++ )
 	{
 		wait( 0.05 );
-		if ( !IsAlive( player ) || roguelite_is_player_downed( player ) )
+		if ( roguelite_drink_interrupted( player ) )
 		{
 			return false;
 		}
@@ -1731,7 +1747,7 @@ roguelite_drink_watch_stage_clear( drink )
 	self endon( "disconnect" );
 	self endon( "bz_drink_over" );
 	level waittill( "gauntlet_stage_clear" );
-	roguelite_drink_settle( self, drink, true, "stage_clear" );
+	roguelite_drink_settle( self, drink, !roguelite_drink_interrupted( self ), "stage_clear" );
 }
 
 // Applies (drank) or refunds a held drink purchase, once.

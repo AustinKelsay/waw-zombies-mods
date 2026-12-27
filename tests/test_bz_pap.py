@@ -944,6 +944,41 @@ class TestBzNativePapConsoleIntegration(unittest.TestCase):
         gsc.call(BZ_PAP_MOD, "bz_pap_on_native_weapon_taken", player, "stg44_upgraded")
         self.assertEqual(player.weapon_stock["stg44_upgraded"], 480)  # 240 * 2.0 Double Ammo
 
+    def test_trading_during_teammates_native_pap_does_not_upgrade_a_fresh_copy(self) -> None:
+        _, gsc, owner = _setup_pap_env(native_weapons={"thompson": "thompson_upgraded"})
+        trig, machine, rollers = self._make_native_console_entities(gsc)
+        buyer = PapFakeEntity("PlayerTwo", ent_num=1)
+        buyer.set_field("score", 50000)
+        buyer.give_weapon("zombie_colt")
+        buyer.give_weapon("springfield", make_current=True)
+        gsc.players.append(buyer)
+
+        # The Der Riese box imports the Springfield without a native upgrade.
+        upgrade = "bz_pap_try_native_console_upgrade"
+        for _ in range(2):
+            self.assertTrue(gsc.call(BZ_PAP_MOD, upgrade, trig, buyer, "springfield", machine, rollers))
+            gsc.sim_time_ms += 900
+        self.assertTrue(gsc.call(BZ_STATE_MOD, "bz_state_is_weapon_double_pap", buyer, "springfield"))
+
+        self.assertFalse(gsc.call(BZ_PAP_MOD, upgrade, trig, owner, "thompson", machine, rollers))
+        trig.set_field("bz_pap_stock_busy", True)
+        buyer.weapons.remove("springfield")
+        buyer.give_weapon("ray_gun", make_current=True)
+        gsc.call(BZ_PAP_MOD, "bz_pap_prune_unheld_weapons", buyer)
+
+        # The next weapon_change comes when the buyer gets another Springfield.
+        trig.set_field("bz_pap_stock_busy", False)
+        buyer.weapons.remove("ray_gun")
+        buyer.give_weapon("springfield", make_current=True)
+        gsc.call(BZ_PAP_MOD, "bz_pap_prune_unheld_weapons", buyer)
+        zombie = PapFakeEntity("Target", ent_num=20, is_player=False)
+        damage = gsc.call(
+            BZ_HOOKS_MOD, "bz_actor_damage_dispatch", zombie, buyer, buyer, 100, 0,
+            "MOD_RIFLE_BULLET", "springfield", UNDEFINED, UNDEFINED, "torso_upper", 0,
+        )
+        self.assertEqual(damage, 100)
+        self.assertEqual(gsc.call(BZ_PAP_MOD, "bz_pap_format_hud_text", buyer, "springfield"), "")
+
     def test_coop_safe_native_pap_proximity_prompt_hud_and_zero_leak_cleanup(self) -> None:
         _dvars, gsc, p1 = _setup_pap_env(
             map_name="nazi_zombie_factory",

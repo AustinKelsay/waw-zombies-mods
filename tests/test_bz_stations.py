@@ -1615,6 +1615,44 @@ class TestBzStationSpentUse(unittest.TestCase):
         self.player.use_pressed = True
         self.assertTrue(self.press_at_perks())
 
+    def test_revive_owns_use_at_the_perk_station_until_release(self) -> None:
+        teammate = FakeEntity("Downed", ent_num=1)
+        self.gsc.players.append(teammate)
+        trigger = FakeEntity("trigger_radius", ent_num=55, is_player=False)
+        teammate.set_field("revivetrigger", trigger)
+        self.player.__dict__["touching"] = [trigger]
+        self.assertFalse(self.press_at_perks(), "the first press must reach the revive before its bar appears")
+        self.assertEqual(len(self.threads(self.player, "bz_stations_consume_held_use")), 1)
+        self.hold_use(release_at_ms=5000, stop_at_ms=3200)
+        teammate.set_field("revivetrigger", UNDEFINED)
+        self.assertFalse(self.press_at_perks(), "finishing the revive must not reopen the shop")
+        self.hold_use(release_at_ms=0)
+        self.player.use_pressed = True
+        self.assertTrue(self.press_at_perks())
+
+    def test_revive_starting_during_the_station_frame_still_wins(self) -> None:
+        def start_revive():
+            self.player.set_field("reviveProgressBar", GscStruct())
+
+        self.assertFalse(self.press_at_perks(during_frame=start_revive))
+        self.assertEqual(len(self.threads(self.player, "bz_stations_consume_held_use")), 1)
+
+    def test_revive_hides_the_overlapping_shop_prompt(self) -> None:
+        def refresh():
+            self.gsc.call(BZ_STATIONS_MOD, "bz_stations_update_prompt_hud", self.player)
+            return self.player.get_field("bz_station_prompt_hud").get_field("alpha")
+
+        self.assertEqual(refresh(), 1)
+        self.player.set_field("reviveProgressBar", GscStruct())
+        self.assertEqual(refresh(), 0)
+        self.player.set_field("reviveProgressBar", UNDEFINED)
+        self.assertEqual(refresh(), 1)
+
+    def test_instant_medic_revive_can_finish_within_the_station_frame(self) -> None:
+        self.player.set_field("reviveProgressBar", GscStruct())
+        self.assertFalse(self.press_at_perks(
+            during_frame=lambda: self.player.set_field("reviveProgressBar", UNDEFINED)))
+
     def hold_use(self, release_at_ms: int, stop_at_ms: int | None = None) -> list[tuple[int, Any]]:
         """Run the spent-press timer; returns (time, flag) at every wait."""
         start = self.gsc.sim_time_ms

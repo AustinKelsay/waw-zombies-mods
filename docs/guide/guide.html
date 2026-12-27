@@ -172,7 +172,7 @@
   <div class="hd"><div class="kicker">Part I <span class="dim">· Class Altar</span></div><h2>Pick a Class. Keep it.</h2></div>
   <div class="frame cl-shot"><img src="img/plates/menus/class-after.jpg" style="transform:scale(1.07);transform-origin:20% 0%"><span class="lbl">In game · Class Altar</span></div>
   <div class="cl-list">
-    <div class="cl-row" style="--hue:#e2574a"><img src="img/icons/bz_icon_class_medic.png"><div><h3>Field Medic</h3><p>Instant revives with Quick Revive. A free spare magazine every 23 seconds, and a smaller top-up for teammates nearby.</p></div></div>
+    <div class="cl-row" style="--hue:#e2574a"><img src="img/icons/bz_icon_class_medic.png"><div><h3>Field Medic</h3><p>Quick Revive makes revives instant. Every 23 seconds you get a spare magazine and nearby teammates get ammo. Revives keep the timer going.</p></div></div>
     <div class="cl-row" style="--hue:#b9c1c9"><img src="img/icons/bz_icon_class_titan.png"><div><h3>Titan</h3><p>Twice the health (440 with upgraded Juggernog). Double weapon damage while crouched or prone, even moving. Zombies go for you first.</p></div></div>
     <div class="cl-row" style="--hue:#ff4f74"><img src="img/icons/bz_icon_class_assassin.png"><div><h3>Assassin</h3><p>5× headshot damage. Walk straight through zombies. Melee hits also strike the zombie behind you.</p></div></div>
     <div class="cl-row" style="--hue:#e3c27a"><img src="img/icons/bz_icon_class_broker.png"><div><h3>Broker</h3><p>1.5× points, 1.25× for teammates nearby, and half-price Mystery Box spins.</p></div></div>
@@ -237,7 +237,7 @@
     <div class="frame"><img src="img/g/v0.9.9-069.jpg" style="object-position:50% 45%"><span class="lbl">In game · Der Riese</span><span class="tagr">Original machine, second upgrade</span></div>
     <div class="pp-items">
       <div class="pp-it"><div class="pr">5,000</div><div><h3>Pack-a-Punch</h3><p>Double bullet damage and a full ammo refill. Use the original machine on Der Riese. On Kino, teleport to the projection room for the map’s own machine. Use the lobby Station for elemental weapons and second upgrades.</p></div></div>
-      <div class="pp-it"><div class="pr">5,000</div><div><h3>Double Pack-a-Punch <img src="img/icons/bz_icon_pap2_badge.png" style="width:22px;height:22px;display:inline;vertical-align:-5px;margin-left:4px"></h3><p>A second upgrade on a gun you've already Pack-a-Punched: +75% bullet damage, +50% spare ammo and a II badge on screen.</p></div></div>
+      <div class="pp-it"><div class="pr">5,000</div><div><h3>Double Pack-a-Punch <img src="img/icons/bz_icon_pap2_badge.png" style="width:22px;height:22px;display:inline;vertical-align:-5px;margin-left:4px"></h3><p>Upgrade the same gun again for +75% bullet damage, +50% spare ammo and a II badge. Trade it away and both upgrades go with it.</p></div></div>
       <div class="pp-it"><div class="pr">5,000</div><div><h3>Cluster Grenade</h3><p>A frag that bursts into four more blasts. On Der Riese it's a wall buy, unlocked once the teleporters are linked.</p></div></div>
     </div>
   </div>
@@ -371,7 +371,7 @@
   <div class="wp-half r" style="--hue:var(--cryo)">
     <div class="wp-hero"><span class="cap">Concept art · model study</span><img src="../art/field/studies/world_bz_cryo_cannon_three_quarter.png"></div>
     <div class="wp-k kicker" style="color:var(--cryo)">Part II <span class="dim">· From the Mystery Box</span></div>
-    <div class="wp-tx"><h2>Cryo <em>Cannon</em></h2><p class="lede">A freezing bolt that jumps from zombie to zombie. Frozen ones shatter, taking two and a half times the damage.</p></div>
+    <div class="wp-tx"><h2>Cryo <em>Cannon</em></h2><p class="lede">A freezing bolt jumps between zombies. Shoot or knife a frozen zombie to shatter it for 2.5× damage. You can keep the Cannon in hand.</p></div>
     <div class="wp-specs">
       <div class="r"><span>Zombies per shot</span><b>9 / 12 / 16</b></div><div class="r"><span>Frozen for</span><b>5 s</b></div><div class="r"><span>Frozen zombies take</span><b>2.5× damage</b></div><div class="r"><span>Numbers by upgrade</span><b>none / once / twice</b></div>
     </div>
@@ -530,7 +530,7 @@
   <div class="cp-copy">
     <div class="kicker" style="color:var(--xbow)">Part III <span class="dim">· Companions · Read the markings on their packs</span></div>
     <h2 style="margin-top:14px">Hire the squad.</h2>
-    <p class="lede" style="margin-top:18px;font-size:17px"><b>Companions</b> are AI soldiers you hire. Look for the amber arrows in the dark. To give an order, face one Companion and hold Use. The whole squad follows the new order. Your own shots earn points. Squad hits and kills pay nothing. Players and Companions share four spots.</p>
+    <p class="lede" style="margin-top:18px;font-size:17px"><b>Companions</b> are AI soldiers you hire. Look for amber arrows in the dark. When a zombie switches Companions, it winds up again before striking. Your own shots earn points. Squad hits and kills pay nothing. Players and Companions share four spots.</p>
   </div>
   <div class="cp-chart">
     <div class="cap" style="margin-bottom:10px"><b>Damage per second</b> · one Companion, as you upgrade its gun, misses included</div>
@@ -746,10 +746,10 @@
       <dl>
         <div><dt>Sharpshooter</dt><dd>Get <b>40</b> headshot kills, plus 20 per extra player. From Cycle 2, get <b>60</b> plus 30 per extra player.</dd></div>
         <div><dt>Close Quarters</dt><dd>Get <b>15</b> melee kills, plus 8 per extra player. From Cycle 2, get <b>20</b> plus 10 per extra player.</dd></div>
-        <div><dt>Untouchable</dt><dd>Go one full round without anyone taking damage from a zombie or Hellhound. <b>RETRY</b> means try again next round.</dd></div>
+        <div><dt>Untouchable</dt><dd>Go a round without zombie or Hellhound damage to anyone. Max Ammo drops by a live player. <b>RETRY</b> means try next round.</dd></div>
         <div><dt>Elite Hunter</dt><dd>Kill <b>3</b> Elites, or <b>6</b> from Cycle 2. The Stage must start at round 12 or later, or round 8 with Marked.</dd></div>
       </dl>
-      <aside>Everyone gets <b>1,500 points</b> in Cycle 1, then 2,500, 3,500 and finally 4,500 from Cycle 4. The squad also gets one Max Ammo.</aside>
+      <aside>Everyone gets <b>1,500 points</b> in Cycle 1, then 2,500, 3,500 and 4,500 from Cycle 4. You keep the payout while rejoining. The squad gets one Max Ammo.</aside>
     </div>
     <div>
       <h3>Spend it your way.</h3>
@@ -866,7 +866,7 @@
 <!-- MACHINE SIGNS -->
 <section class="page plate-bg">
   <div class="hd"><div class="kicker">Part IV <span class="dim">· Gauntlet Roguelite · Enamel signs</span></div><h2>Read the signs.</h2></div>
-  <div class="sub-r lede" style="font-size:16px;top:66px">Spot the round light above the machine. The picture matches the perk icon on your screen. Check the name on the enamel plate before you spend your points.</div>
+  <div class="sub-r lede" style="font-size:16px;top:66px">Match the round light to your perk icon. If you go down mid-drink, you get a refund. After reviving a teammate, release Use before you shop.</div>
   <div class="signs">
     <div class="sign-key"><span class="cap">In game · Nacht</span><h3>11 signs</h3><p>Three appear on each map. At most one can be an Apex Perk.</p></div>
     <figure><div><img src="img/g/field-refit/bz_vending_staminup.jpg" alt="Stamin-Up sign"></div><figcaption>Stamin-Up</figcaption></figure>
