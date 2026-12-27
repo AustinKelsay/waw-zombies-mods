@@ -422,7 +422,6 @@ bz_pap_apply_single_pap_with_source( player, weapon_name, console_source )
 				}
 			}
 		}
-		bz_pap_apply_reserve_ammo( player, native_weap );
 	}
 	else if ( custom_pap1 != "" )
 	{
@@ -434,19 +433,24 @@ bz_pap_apply_single_pap_with_source( player, weapon_name, console_source )
 		{
 			final_weap = custom_pap1;
 		}
-		else
-		{
-			player GiveMaxAmmo( final_weap );
-		}
-		bz_pap_apply_reserve_ammo( player, final_weap );
 	}
 	else
 	{
 		player.bz_single_pap_weapons[weap] = true;
 		player.bz_pap_weapons[weap] = true;
-		player GiveMaxAmmo( weap );
-		bz_pap_apply_reserve_ammo( player, weap );
 	}
+
+	// A scripted upgrade that keeps the same gun also keeps its partially spent clip.
+	if ( final_weap == weap )
+	{
+		player GiveMaxAmmo( weap );
+		clip_size = WeaponClipSize( weap );
+		if ( IsDefined( clip_size ) && clip_size > 0 )
+		{
+			player SetWeaponAmmoClip( weap, clip_size );
+		}
+	}
+	bz_pap_apply_reserve_ammo( player, final_weap );
 
 	fields = [];
 	fields[0] = bz_log_kv( "player", bz_get_player_label( player ) );

@@ -176,7 +176,9 @@ bz_bonus_points_show_text( amount )
 	hud.font = "objective";
 	hud.fontScale = 2;
 	hud.alignX = "center";
-	hud.alignY = "top";
+	// A last Pack Leader drops both rewards together. Stock Max Ammo draws
+	// below this moving anchor, so keep Bonus Points on the line above it.
+	hud.alignY = "bottom";
 	hud.horzAlign = "center";
 	hud.vertAlign = "top";
 	hud.x = 0;

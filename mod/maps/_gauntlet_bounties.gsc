@@ -224,12 +224,15 @@ bounty_round_start( round_num )
 bounty_hurt( player, ctx )
 {
 	b = level.gauntlet_bounty;
-	a = ctx.attacker;
-	if ( b.id != "untouchable" || b.done || b.hurt || !IsDefined( a ) || ctx.damage <= 0 )
+	if ( b.id != "untouchable" || b.done || b.hurt || ctx.damage <= 0 )
 	{
 		return;
 	}
-	if ( ( IsDefined( a.animname ) && a.animname == "zombie" ) || [[ level.bz_is_dog_fn ]]( a ) )
+	// A Volatile's death burst marks the victim during DoDamage and passes no attacker.
+	a = ctx.attacker;
+	burst = IsDefined( player.bz_variants_burst_dmg );
+	zombie = IsDefined( a ) && IsDefined( a.animname ) && a.animname == "zombie";
+	if ( burst || zombie || [[ level.bz_is_dog_fn ]]( a ) )
 	{
 		b.hurt = true;
 		bounty_update( b );

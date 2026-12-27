@@ -1597,11 +1597,14 @@ bz_stations_spawn_one( map_name, spec )
 	return station;
 }
 
-bz_stations_is_player_downed( player )
+// The engine can still report a live entity after a guest loses control of their loadout.
+bz_stations_player_unavailable( player )
 {
-	if ( !IsDefined( player ) )
+	if ( !IsDefined( player ) || !IsAlive( player ) ||
+		( IsDefined( player.sessionstate ) && player.sessionstate != "playing" ) ||
+		( IsDefined( player.is_zombie ) && player.is_zombie ) )
 	{
-		return false;
+		return true;
 	}
 	if ( IsDefined( player.revivetrigger ) )
 	{
@@ -1805,7 +1808,7 @@ bz_station_trigger_think()
 	for ( ;; )
 	{
 		self.trigger waittill( "trigger", player );
-		if ( !IsDefined( player ) || !IsPlayer( player ) || !IsAlive( player ) || bz_stations_is_player_downed( player ) || bz_stations_is_match_locked() )
+		if ( !IsDefined( player ) || !IsPlayer( player ) || bz_stations_player_unavailable( player ) || bz_stations_is_match_locked() )
 		{
 			continue;
 		}
@@ -1863,6 +1866,11 @@ bz_station_trigger_think()
 			player thread bz_stations_consume_held_use();
 			continue;
 		}
+		// A shove or turn during the stock trigger wait can invalidate the original prompt.
+		if ( !is_wallbuy && bz_stations_resolve_use_target( player, "" ) != target_id )
+		{
+			continue;
+		}
 		player.bz_station_next_use_time = GetTime() + 450;
 
 		// A held +activate on the kiosk trigger is real player input (#141).
@@ -1899,10 +1907,16 @@ bz_stations_consume_held_use()
 
 	stamp = GetTime();
 	self.bz_station_use_consumed = stamp;
-	wait( 0.5 );
+	// Observe release from the first frame. Otherwise a new hold begun during
+	// the cooldown looks like the original press and stays blocked indefinitely.
 	while ( IsDefined( self ) && self UseButtonPressed() )
 	{
 		wait( 0.05 );
+	}
+	remaining_ms = 500 - ( GetTime() - stamp );
+	if ( remaining_ms > 0 )
+	{
+		wait( remaining_ms / 1000.0 );
 	}
 	if ( IsDefined( self.bz_station_use_consumed ) && self.bz_station_use_consumed == stamp )
 	{
@@ -2109,9 +2123,8 @@ bz_stations_update_prompt_hud( player )
 	{
 		return;
 	}
-	if ( !bz_enabled() || !IsAlive( player ) || !IsDefined( player.origin ) ||
+	if ( !bz_enabled() || bz_stations_player_unavailable( player ) || !IsDefined( player.origin ) ||
 		!IsDefined( level.bz_stations ) ||
-		bz_stations_is_player_downed( player ) ||
 		( IsDefined( level.intermission ) && level.intermission ) ||
 		( IsDefined( player.bz_station_open ) && player.bz_station_open ) )
 	{
@@ -2283,8 +2296,7 @@ bz_stations_sync_stock_perks( player )
 {
 	// The down hook clears ownership before stock Last Stand finishes teardown.
 	// A UI refresh must not copy the outgoing specialties back into that empty row.
-	if ( !IsDefined( player ) || !IsAlive( player ) || bz_stations_is_player_downed( player ) ||
-		( IsDefined( player.sessionstate ) && player.sessionstate != "playing" ) )
+	if ( bz_stations_player_unavailable( player ) )
 	{
 		return;
 	}
@@ -3075,7 +3087,7 @@ bz_stations_close_for_player( player )
 
 bz_stations_open_for_player( player, station_id, source )
 {
-	if ( !bz_enabled() || !IsDefined( player ) || IsDefined( player.gauntlet_boon_open ) || !IsAlive( player ) || bz_stations_is_player_downed( player ) || bz_stations_is_match_locked() )
+	if ( !bz_enabled() || bz_stations_player_unavailable( player ) || IsDefined( player.gauntlet_boon_open ) || bz_stations_is_match_locked() )
 	{
 		return false;
 	}
@@ -3474,7 +3486,7 @@ bz_stations_on_menu_response( player, menu, response )
 		}
 	}
 
-	if ( !IsAlive( player ) || bz_stations_is_player_downed( player ) || bz_stations_is_match_locked() )
+	if ( bz_stations_player_unavailable( player ) || bz_stations_is_match_locked() )
 	{
 		bz_stations_close_for_player( player );
 		score_now = bz_state_get_score_safe( player );

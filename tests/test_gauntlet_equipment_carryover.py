@@ -215,6 +215,24 @@ class TestEquipmentCarryover(unittest.TestCase):
         self.assertFalse(any(token.startswith("mk") for token in record), record)
         self.assertTrue(any(token.startswith("mo") for token in record), record)
 
+    def test_spending_a_replacement_cannot_bring_parked_monkeys_back(self) -> None:
+        self.monkey_port = False
+        for replacement, code in (("molotov", "mo"), (MONKEY, "mk")):
+            with self.subTest(replacement=replacement):
+                dvars, runtime, player = self.seeded("mk:2,bt:1", stock.NACHT)
+                player.give_weapon(replacement)
+                player.weapon_clips = {replacement: 1}
+                # The disconnect cache samples the actual inventory every half second.
+                self.assertIn(f"{code}:1", self.record(runtime, player))
+                player.weapons.discard(replacement)
+                runtime.call(BRIDGE_MOD, "save_all_players_bz_state", stock.NACHT)
+                self.assertNotIn("mk:2", dvars.get(LEDGER))
+                self.assertEqual(runtime.call(BRIDGE_MOD, "bz_gauntlet_parked_labels", player).to_list(),
+                                 ["1 Bouncing Betty kept for the next map"])
+                _runtime, arrived = self.arrive(dvars, stock.DER_RIESE)
+                self.assertNotIn(MONKEY, arrived.weapons)
+                self.assertEqual(arrived.weapon_clips[BETTY], 1)
+
     def test_a_player_who_leaves_mid_stage_keeps_the_record(self) -> None:
         class DisconnectRuntime(PapGscRuntime):
             def _exec_method(self, receiver, method, args, line):

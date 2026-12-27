@@ -1653,7 +1653,8 @@ class TestBzStationSpentUse(unittest.TestCase):
         self.assertFalse(self.press_at_perks(
             during_frame=lambda: self.player.set_field("reviveProgressBar", UNDEFINED)))
 
-    def hold_use(self, release_at_ms: int, stop_at_ms: int | None = None) -> list[tuple[int, Any]]:
+    def hold_use(self, release_at_ms: int, stop_at_ms: int | None = None, *,
+                 press_again_at_ms: int | None = None) -> list[tuple[int, Any]]:
         """Run the spent-press timer; returns (time, flag) at every wait."""
         start = self.gsc.sim_time_ms
         seen = []
@@ -1665,7 +1666,8 @@ class TestBzStationSpentUse(unittest.TestCase):
                 elapsed = self.gsc.sim_time_ms - start
                 if stop_at_ms is not None and elapsed >= stop_at_ms:
                     raise self.Stop()
-                self.player.use_pressed = elapsed < release_at_ms
+                self.player.use_pressed = elapsed < release_at_ms or (
+                    press_again_at_ms is not None and elapsed >= press_again_at_ms)
             return None
 
         self.gsc.async_driver = drive
@@ -1744,6 +1746,35 @@ class TestBzStationSpentUse(unittest.TestCase):
             self.player.set_field("bz_station_use_consumed", self.gsc.sim_time_ms)
 
         self.assertFalse(self.press_at_perks(during_frame=kar98k_fires))
+
+    def test_release_and_second_hold_during_cooldown_can_open_after_half_a_second(self) -> None:
+        start = self.gsc.sim_time_ms
+        self.hold_use(release_at_ms=100, press_again_at_ms=300, stop_at_ms=800)
+        self.assertTrue(self.player.use_pressed)
+        self.assertEqual(self.gsc.sim_time_ms - start, 500)
+        self.assertTrue(self.press_at_perks(), "the second hold must not need another release")
+
+    def test_leaving_the_trigger_during_stock_arbitration_cancels_the_open(self) -> None:
+        def pushed_away():
+            self.player.set_field("origin", GscArray([100, 100, 24]))
+
+        self.assertFalse(self.press_at_perks(during_frame=pushed_away))
+
+    def assert_pending_purchase_blocked(self, field: str, value: Any) -> None:
+        self.player.set_field("score", 5000)
+        self.assertTrue(self.press_at_perks(close=False))
+        self.player.set_field(field, value)
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response_from_ui", self.player,
+                      "bz_station_perks", "buy_perk:juggernog")
+        self.assertEqual(self.player.get_field("score"), 5000)
+        self.assertFalse(self.player.get_field("bz_station_open"))
+        self.assertFalse(self.press_at_perks())
+
+    def test_spectator_cannot_buy_or_reopen_the_station(self) -> None:
+        self.assert_pending_purchase_blocked("sessionstate", "spectator")
+
+    def test_zombified_player_cannot_buy_or_reopen_the_station(self) -> None:
+        self.assert_pending_purchase_blocked("is_zombie", True)
 
     def test_a_spent_press_released_during_the_station_frame_opens_nothing(self) -> None:
         # #399 (v0.14.0 gate, flaky): the Station saw the held Use, waited its frame, and in that frame

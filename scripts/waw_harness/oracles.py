@@ -173,6 +173,33 @@ def save_label_expiry(protected: Image, expired: Image) -> SaveLabelCheck:
 # --------------------------------------------------------------------------------------
 
 
+def powerup_text_lines(image: Image) -> list[tuple[int, int]]:
+    """Find distinct lines of white text in the centre of the Der Riese pickup frames.
+
+    Stock Max Ammo slides from y=290 to 270 in 480-high HUD space. Include a
+    line above it and ignore the bright pickup flash and thin weapon edges.
+    Return inclusive row spans in image pixels for the evidence bundle.
+    """
+    scale = image.height / VIRTUAL_H
+    middle, radius = image.width // 2, round(120 * scale)
+    spans = []
+    for y in range(round(250 * scale), round(316 * scale)):
+        white = 0
+        for x in range(max(0, middle - radius), min(image.width, middle + radius)):
+            rgb = image.pixel(x, y)[:3]
+            if min(rgb) >= 135 and max(rgb) - min(rgb) <= 18:
+                white += 1
+        if white > 135 * scale:
+            return []  # Pickup glow fills most of the line.
+        if white < 10 * scale:
+            continue
+        if spans and y - spans[-1][1] <= round(scale):
+            spans[-1] = (spans[-1][0], y)
+        else:
+            spans.append((y, y))
+    return [(top, bottom) for top, bottom in spans if 7 * scale <= bottom - top + 1 <= 19 * scale]
+
+
 def _luma_rows(image: Image, region: tuple[int, int, int, int] | None, step: int) -> list[list[float]]:
     if region is None:
         x, y, w, h = 0, 0, image.width, image.height

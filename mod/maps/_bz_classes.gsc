@@ -44,27 +44,6 @@ bz_classes_register()
 // Shared Helpers
 // ---------------------------------------------------------------------------
 
-bz_class_player_is_downed( player )
-{
-	if ( !IsDefined( player ) )
-	{
-		return true;
-	}
-	if ( IsDefined( player.bz_is_downed ) && player.bz_is_downed )
-	{
-		return true;
-	}
-	if ( IsDefined( player.revivetrigger ) )
-	{
-		return true;
-	}
-	if ( IsDefined( player.laststand ) && player.laststand )
-	{
-		return true;
-	}
-	return false;
-}
-
 bz_class_ensure_player_fields( player )
 {
 	if ( !IsDefined( player ) )
@@ -861,6 +840,13 @@ bz_class_player_is_up( player )
 	return true;
 }
 
+// Class effects also honor the down hook until the revive, spawn or watchdog clears it.
+// Stock can report a live entity for a spectator or zombified player.
+bz_class_active_survivor( player )
+{
+	return bz_class_player_is_up( player ) && ( !IsDefined( player.bz_is_downed ) || !player.bz_is_downed );
+}
+
 // Puts back any part of the owned Class that is missing and returns why ("" when all of it was
 // there). Idempotent: Titan health is a keyed multiplier (2x, never 4x), and loops restart only
 // when they are gone, so a Field Medic's 23 s regen timer is not reset by a healthy check.
@@ -1368,7 +1354,7 @@ bz_medic_try_grant_weapon_ammo( target_player, weap, mag_fraction )
 
 bz_medic_grant_reserve_ammo( target_player, mag_fraction )
 {
-	if ( !IsDefined( target_player ) || !IsAlive( target_player ) || bz_class_player_is_downed( target_player ) )
+	if ( !bz_class_active_survivor( target_player ) )
 	{
 		return 0;
 	}
@@ -1414,7 +1400,7 @@ bz_medic_ammo_regen_tick( medic )
 	{
 		return summary;
 	}
-	if ( !IsAlive( medic ) || bz_class_player_is_downed( medic ) )
+	if ( !bz_class_active_survivor( medic ) )
 	{
 		return summary;
 	}
@@ -1436,7 +1422,7 @@ bz_medic_ammo_regen_tick( medic )
 			{
 				continue;
 			}
-			if ( !IsAlive( ally ) || bz_class_player_is_downed( ally ) || !IsDefined( ally.origin ) )
+			if ( !IsDefined( ally.origin ) )
 			{
 				continue;
 			}
@@ -1525,7 +1511,7 @@ bz_titan_update_stance_state( player )
 	previous = player.bz_titan_dmg_mult;
 	player.bz_titan_dmg_mult = 1.0;
 
-	if ( bz_state_get_class( player ) == "titan" && IsAlive( player ) && !bz_class_player_is_downed( player ) )
+	if ( bz_state_get_class( player ) == "titan" && bz_class_active_survivor( player ) )
 	{
 		stance = player GetStance();
 		if ( stance == "crouch" || stance == "prone" )
@@ -1547,8 +1533,9 @@ bz_titan_apply_aggro_bias( titan )
 	{
 		return 0;
 	}
-	if ( !IsAlive( titan ) || bz_class_player_is_downed( titan ) || !IsDefined( titan.origin ) )
+	if ( !bz_class_active_survivor( titan ) || !IsDefined( titan.origin ) )
 	{
+		bz_titan_clear_aggro_bias( titan );
 		return 0;
 	}
 	if ( bz_state_get_class( titan ) != "titan" )
@@ -1582,14 +1569,7 @@ bz_titan_apply_aggro_bias( titan )
 		dist_titan = Distance( z.origin, titan.origin );
 		if ( dist_titan > aggro_radius )
 		{
-			if ( IsDefined( z.bz_aggro_biased_by ) && z.bz_aggro_biased_by == titan )
-			{
-				if ( IsDefined( z.favoriteenemy ) && z.favoriteenemy == titan )
-				{
-					z.favoriteenemy = undefined;
-				}
-				z.bz_aggro_biased_by = undefined;
-			}
+			bz_titan_release_target( z, titan );
 			continue;
 		}
 
@@ -1605,7 +1585,7 @@ bz_titan_apply_aggro_bias( titan )
 				{
 					continue;
 				}
-				if ( !IsAlive( other ) || bz_class_player_is_downed( other ) || !IsDefined( other.origin ) )
+				if ( !bz_class_active_survivor( other ) || !IsDefined( other.origin ) )
 				{
 					continue;
 				}
@@ -1630,17 +1610,27 @@ bz_titan_apply_aggro_bias( titan )
 			z.bz_aggro_biased_by = titan;
 			biased_count = biased_count + 1;
 		}
-		else if ( IsDefined( z.bz_aggro_biased_by ) && z.bz_aggro_biased_by == titan )
+		else
 		{
-			if ( IsDefined( z.favoriteenemy ) && z.favoriteenemy == titan )
-			{
-				z.favoriteenemy = undefined;
-			}
-			z.bz_aggro_biased_by = undefined;
+			bz_titan_release_target( z, titan );
 		}
 	}
 
 	return biased_count;
+}
+
+// Stock also assigns favoriteenemy. Release only our own bias and preserve any later target.
+bz_titan_release_target( z, titan )
+{
+	if ( !IsDefined( z ) || !IsDefined( z.bz_aggro_biased_by ) || z.bz_aggro_biased_by != titan )
+	{
+		return;
+	}
+	if ( IsDefined( z.favoriteenemy ) && z.favoriteenemy == titan )
+	{
+		z.favoriteenemy = undefined;
+	}
+	z.bz_aggro_biased_by = undefined;
 }
 
 bz_titan_clear_aggro_bias( titan )
@@ -1652,12 +1642,7 @@ bz_titan_clear_aggro_bias( titan )
 	zombies = bz_class_get_zombies_safe();
 	for ( i = 0; i < zombies.size; i++ )
 	{
-		z = zombies[i];
-		if ( IsDefined( z ) && IsDefined( z.favoriteenemy ) && z.favoriteenemy == titan )
-		{
-			z.favoriteenemy = undefined;
-			z.bz_aggro_biased_by = undefined;
-		}
+		bz_titan_release_target( zombies[i], titan );
 	}
 }
 
@@ -1798,7 +1783,7 @@ bz_assassin_backstab_loop()
 // never comes through here: its own smash handles both the front and rear zones in one pass.
 bz_assassin_backstab_begin( player, press_ms )
 {
-	if ( !bz_classes_enabled() || !IsDefined( player ) || !IsAlive( player ) || bz_class_player_is_downed( player ) )
+	if ( !bz_classes_enabled() || !bz_class_active_survivor( player ) )
 	{
 		return undefined;
 	}
@@ -1845,7 +1830,7 @@ bz_assassin_backstab_begin( player, press_ms )
 // A War Club's rear hit joins the smash itself, including status effects, stagger and knockback.
 bz_assassin_club_rear_zone( player, z, fwd, is_heavy, landing )
 {
-	if ( !bz_classes_enabled() || !IsDefined( player ) || bz_state_get_class( player ) != "assassin" || bz_class_player_is_downed( player ) )
+	if ( !bz_classes_enabled() || !bz_class_active_survivor( player ) || bz_state_get_class( player ) != "assassin" )
 	{
 		return "";
 	}
@@ -1873,7 +1858,7 @@ bz_assassin_backstab_resolve( kind, fwd, victims, press_ms )
 	level endon( "end_game" );
 
 	wait( maps\_bz_rules::bz_get_backstab_delay_ms() / 1000.0 );
-	if ( !IsAlive( self ) || bz_class_player_is_downed( self ) )
+	if ( !bz_class_active_survivor( self ) )
 	{
 		return;
 	}
@@ -2105,7 +2090,7 @@ bz_assassin_ghost_tick( player )
 	}
 	bz_class_ensure_player_fields( player );
 
-	if ( bz_state_get_class( player ) != "assassin" || !IsAlive( player ) || bz_class_player_is_downed( player ) )
+	if ( bz_state_get_class( player ) != "assassin" || !bz_class_active_survivor( player ) )
 	{
 		bz_assassin_restore_contents( player );
 		return 0;
@@ -2251,7 +2236,7 @@ bz_broker_is_near_ally( player )
 		{
 			continue;
 		}
-		if ( !IsAlive( other ) || bz_class_player_is_downed( other ) || !IsDefined( other.origin ) )
+		if ( !bz_class_active_survivor( other ) || !IsDefined( other.origin ) )
 		{
 			continue;
 		}

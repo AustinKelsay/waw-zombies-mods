@@ -488,6 +488,48 @@ class TestFieldMedicAndTitanClasses(unittest.TestCase):
         self.assertEqual(revived_summary.get_field("self_added"), 20)
         self.assertEqual(self.p1.ammo_stock["thompson"], 60)
 
+    def test_medic_ammo_is_shared_only_between_active_survivors(self) -> None:
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:medic")
+        self.p2.set_field("sessionstate", "spectator")
+        tick = self.gsc.call(BZ_CLASSES_MOD, "bz_medic_ammo_regen_tick", self.p1)
+        self.assertEqual(tick.get_field("allies_helped"), 0)
+        self.assertEqual(self.p2.ammo_stock["thompson"], 40)
+
+        self.p2.set_field("sessionstate", "playing")
+        self.p1.set_field("is_zombie", True)
+        self.gsc.call(BZ_CLASSES_MOD, "bz_medic_ammo_regen_tick", self.p1)
+        self.assertEqual(self.p1.ammo_stock["thompson"], 60)
+        self.assertEqual(self.p2.ammo_stock["thompson"], 40)
+        self.p1.set_field("is_zombie", False)
+        self.gsc.call(BZ_CLASSES_MOD, "bz_medic_ammo_regen_tick", self.p1)
+        self.assertEqual(self.p2.ammo_stock["thompson"], 45)
+
+    def test_titan_aggro_ignores_spectators_and_clears_only_its_own_target(self) -> None:
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:titan")
+        zombie = ClassFakeEntity("Zombie", ent_num=10, is_player=False, origin=(150, 0, 64))
+        zombie.set_field("health", 500)
+        self.gsc.zombies.append(zombie)
+        self.p2.set_field("sessionstate", "spectator")  # spectator camera on the zombie
+        self.assertEqual(self.gsc.call(BZ_CLASSES_MOD, "bz_titan_apply_aggro_bias", self.p1), 1)
+        self.assertIs(zombie.get_field("favoriteenemy"), self.p1)
+        self.p1.set_field("is_zombie", True)
+        self.assertEqual(self.gsc.call(BZ_CLASSES_MOD, "bz_titan_apply_aggro_bias", self.p1), 0)
+        self.assertIs(zombie.get_field("favoriteenemy"), UNDEFINED)
+        self.assertIs(zombie.get_field("bz_aggro_biased_by"), UNDEFINED)
+
+    def test_titan_teardown_preserves_stock_targets_and_forgets_retargeted_zombies(self) -> None:
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:titan")
+        stock = ClassFakeEntity("Stock", ent_num=10, is_player=False)
+        stock.set_field("favoriteenemy", self.p1)
+        redirected = ClassFakeEntity("Redirected", ent_num=11, is_player=False)
+        redirected.set_field("bz_aggro_biased_by", self.p1)
+        redirected.set_field("favoriteenemy", self.p2)
+        self.gsc.zombies.extend([stock, redirected])
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:broker")
+        self.assertIs(stock.get_field("favoriteenemy"), self.p1)
+        self.assertIs(redirected.get_field("favoriteenemy"), self.p2)
+        self.assertIs(redirected.get_field("bz_aggro_biased_by"), UNDEFINED)
+
     def test_titan_health_aggro_priority_and_stance_double_damage(self) -> None:
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:titan")
         # 2x HP composition: 200 base / 320 Jugg I / 440 Jugg II
@@ -587,6 +629,14 @@ class TestBrokerClass(unittest.TestCase):
         self.gsc.call(BZ_CLASSES_MOD, "bz_classes_register")
         self.gsc.call(BZ_HOOKS_MOD, "bz_pre_init")
         self.gsc.call(BZ_HOOKS_MOD, "bz_init")
+
+    def test_broker_aura_stops_while_spectating_and_returns_on_respawn(self) -> None:
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:broker")
+        for session, zombie, award in (("spectator", False, 100), ("playing", True, 100), ("playing", False, 125)):
+            with self.subTest(session=session, zombie=zombie):
+                self.p1.set_field("sessionstate", session)
+                self.p1.set_field("is_zombie", zombie)
+                self.assertEqual(self.gsc.call(BZ_HOOKS_MOD, "bz_points_modify", self.p2, 100, "kill"), award)
 
     def test_broker_personal_1_5x_team_aura_no_double_stack_and_box_discount(self) -> None:
         # Baseline: 1x points, 950 Mystery Box
@@ -766,6 +816,18 @@ class TestAssassinClass(unittest.TestCase):
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p2, "bz_station_class", "buy_class:broker")
         self.assertEqual(self.p2.contents, orig_p2_contents)
         self.assertEqual(z_close.contents, orig_contents)
+
+    def test_assassin_spectator_releases_slip_through_until_respawn(self) -> None:
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:assassin")
+        self.p1.set_velocity(120, 0, 0)
+        zombie = ClassFakeEntity("Zombie", ent_num=60, is_player=False, origin=(40, 0, 64))
+        zombie.set_field("health", 500)
+        self.gsc.zombies.append(zombie)
+        contents = self.p1.contents
+        for session, expected in (("playing", 0), ("spectator", contents), ("playing", 0)):
+            self.p1.set_field("sessionstate", session)
+            self.gsc.call(BZ_CLASSES_MOD, "bz_assassin_ghost_tick", self.p1)
+            self.assertEqual(self.p1.contents, expected)
 
     def test_assassin_contact_radius_speed_gate_release_and_hellhound_protection(self) -> None:
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_class", "buy_class:assassin")

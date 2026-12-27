@@ -138,6 +138,35 @@ class StageEconomy(unittest.TestCase):
             self.assertEqual(self.p.get_field("score"), expected)
             self.g.call(BOUNTY, "bounty_round_start", n + 1)
 
+    def test_untouchable_counts_volatile_burst_on_guest_only_if_damage_lands(self):
+        guest = FakeEntity("Guest", ent_num=1)
+        guest.set_field("score", 0)
+        self.g.players.append(guest)
+        self.start("untouchable")
+
+        # A Volatile marks the victim during DoDamage without an attacker.
+        # Stock difficulty scales the hit to 12 before the variant hook restores 40.
+        def damage():
+            return self.g.call_on(guest, HOOKS, "bz_player_damage_override", UNDEFINED, UNDEFINED,
+                                  12, 0, "MOD_UNKNOWN", "none", UNDEFINED, UNDEFINED, "none", 0, 0)
+
+        self.g.call(BOUNTY, "bounty_round_start", 13)
+        guest.set_field("bz_variants_burst_dmg", 40)
+        self.assertEqual(damage(), 40)
+        guest.set_field("bz_variants_burst_dmg", UNDEFINED)
+        self.g.call(BOUNTY, "bounty_round_end", 13)
+        self.assertEqual([p.get_field("score") for p in self.g.players], [50000, 0])
+        self.assertEqual(self.g.level.get_field("gauntlet_bounty_token"), "BOUNTY HIT - RETRY NEXT ROUND")
+
+        self.g.call(BOUNTY, "bounty_round_start", 14)
+        self.assertEqual(damage(), 12)  # Unrelated world damage.
+        guest.set_field("bz_invuln_until", self.g.sim_time_ms + 2000)
+        guest.set_field("bz_variants_burst_dmg", 40)
+        self.assertEqual(damage(), 0)
+        guest.set_field("bz_variants_burst_dmg", UNDEFINED)
+        self.g.call(BOUNTY, "bounty_round_end", 14)
+        self.assertEqual([p.get_field("score") for p in self.g.players], [51500, 1500])
+
     def test_guest_hit_invalidates_team_round_and_both_get_one_retry_payout(self):
         guest = FakeEntity("Guest", ent_num=1)
         guest.set_field("score", 0)

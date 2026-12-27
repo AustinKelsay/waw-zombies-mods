@@ -520,6 +520,20 @@ checks that the zombie takes damage without a chain or stun. It then freezes
 the same zombie and presses V with the Cryo Cannon drawn. The game must
 report a melee shatter with a 2.5× multiplier. The nightly tier includes this check.
 
+### Check ammo refills and Gauntlet damage
+
+```sh
+python3 scripts/run_scenarios.py --skip-build --retries 0 --scenario pap_refill_prototype bounty_volatile_factory stacked_powerups_factory
+```
+
+- On Nacht, fire the starting Colt, reload and fire once more. Spend 5,000 at
+  Pack-a-Punch and check for eight rounds loaded and 80 in reserve.
+- On Der Riese, shoot a Volatile within its blast radius. Check for a 40-health
+  loss and the Untouchable retry message in both the bounty state and the HUD.
+- Walk into Bonus Points and Max Ammo at the same spot. The test checks the
+  score award, ammo refill and two distinct text lines in the same frame.
+  Inspect the `both_labels` frames and `text_rows` if the messages overlap.
+
 ### Check delayed Wunderwaffe hits on Nacht
 
 ```sh

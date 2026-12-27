@@ -108,6 +108,25 @@ class TestSaveLabelExpiry(unittest.TestCase):
             self.assertFalse(oracles.save_label_expiry(before, after).passed)
 
 
+class TestPowerupText(unittest.TestCase):
+    def test_two_labels_vs_overprint_at_different_resolutions(self):
+        for width, height in ((640, 480), (1280, 720)):
+            scale = height / 480
+            background = solid(width, height, (30, 35, 30))
+            label = solid(round(40 * scale), round(14 * scale), (190, 193, 191))
+            x, y = width // 2, round(290 * scale)
+            one = paste(background, label, (x, y))
+            overprint = paste(one, label, (x - 10, y))
+            separate = paste(one, label, (x, round(265 * scale)))
+            self.assertEqual(len(oracles.powerup_text_lines(overprint)), 1)
+            self.assertEqual(len(oracles.powerup_text_lines(separate)), 2)
+
+    def test_pickup_flash_and_thin_edges_do_not_count_as_labels(self):
+        self.assertEqual(oracles.powerup_text_lines(solid(640, 480, (250, 250, 250))), [])
+        edge = solid(65, 3, (255, 255, 255))
+        self.assertEqual(oracles.powerup_text_lines(paste(solid(640, 480, (0, 0, 0)), edge, (300, 290))), [])
+
+
 class TestBurstOracle(unittest.TestCase):
     def test_dust_over_the_center_is_detail_loss_but_shake_is_not(self) -> None:
         baseline = checker(64, 64, 4)

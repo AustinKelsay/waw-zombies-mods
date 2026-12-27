@@ -183,6 +183,23 @@ class TestBzPapRegistrationAndFourMapSinglePap(unittest.TestCase):
             any("BZ_EVENT|PAP_SINGLE_UPGRADE|" in e and "mode=native" in e for e in gsc.emitted_events)
         )
 
+    def test_scripted_single_pap_refills_only_the_upgraded_guns_partial_magazine(self) -> None:
+        for stock_map in ("nazi_zombie_prototype", "nazi_zombie_asylum", "nazi_zombie_sumpf"):
+            with self.subTest(map_name=stock_map):
+                _, gsc, player = _setup_pap_env(map_name=stock_map)
+                player.give_weapon("kar98k", make_current=False, stock=12)
+                player.weapon_clips = {"thompson": 3, "kar98k": 1}
+                player.weapon_stock["thompson"] = 25
+
+                self.assertTrue(
+                    gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_pap", "buy_pap:single_pap")
+                )
+                self.assertEqual(player.get_field("score"), 45000)
+                self.assertEqual(player.weapon_clips["thompson"], 30)
+                self.assertEqual(player.weapon_stock["thompson"], 200)
+                self.assertEqual(player.weapon_clips["kar98k"], 1)
+                self.assertEqual(player.weapon_stock["kar98k"], 12)
+
     def test_nacht_verruckt_sumpf_single_pap_uses_scripted_tier1_with_double_damage_and_full_ammo(self) -> None:
         for stock_map in ("nazi_zombie_prototype", "nazi_zombie_asylum", "nazi_zombie_sumpf"):
             _dvars, gsc, player = _setup_pap_env(

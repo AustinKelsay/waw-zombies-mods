@@ -1039,8 +1039,14 @@ encode_gear_record( player )
 		for ( i = 0; i < keys.size; i++ )
 		{
 			code = keys[i];
-			// Molotovs and Monkey Bombs share a slot: picking one up trades the other away, as on Der Riese.
+			// Retire the old count as soon as the inventory cache sees a replacement.
+			// An emptied grenade can leave GetWeaponsList() before Stage Clear.
 			if ( IsDefined( seen[code] ) || ( code == "mk" && IsDefined( seen["mo"] ) ) )
+			{
+				player.gauntlet_parked_gear[code] = undefined;
+				continue;
+			}
+			if ( !IsDefined( player.gauntlet_parked_gear[code] ) )
 			{
 				continue;
 			}
