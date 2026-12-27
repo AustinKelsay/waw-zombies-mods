@@ -793,6 +793,30 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
 class TestMultiCrossbowSpecialWeapon(unittest.TestCase):
     """Seam 2: Multi-Crossbow 3-bolt sticky explosive spread, Double PaP, Blast Shield & cleanup."""
 
+    def test_crossbow_uses_the_fired_variant_after_switching_weapons(self) -> None:
+        _, gsc, player = _setup_special_env()
+        gsc.level.set_field("round_number", 16)
+        gsc.level.set_field("zombie_health", 2000)
+        player.give_weapon("bz_multi_crossbow", make_current=True)
+        gsc.trace_handler = lambda *args: {"fraction": 0.3, "position": GscArray([480.0, 0.0, 0.0])}
+
+        for tier, damage, radius in ((1, 2400, 144), (2, 4200, 176)):
+            with self.subTest(tier=tier):
+                upgrade = "bz_pap_apply_single_pap" if tier == 1 else "bz_pap_apply_double_pap"
+                self.assertTrue(gsc.call(BZ_PAP_MOD, upgrade, player, player.current_weapon))
+                variant = f"bz_multi_crossbow_pap{tier}"
+                self.assertEqual(player.current_weapon, variant)
+                # The weapon_change watcher removes stale flags for the replaced base gun.
+                gsc.call(BZ_PAP_MOD, "bz_pap_prune_unheld_weapons", player)
+                shot = gsc.call(BZ_SPECIAL_MOD, "bz_special_fire_multi_crossbow", player, variant)
+                bolt = shot.get_field("bolts")[0]
+                blast = gsc.call(
+                    BZ_SPECIAL_MOD, "bz_special_detonate_crossbow_bolt",
+                    player, bolt, bolt.get_field("bz_is_double_pap"), 16,
+                )
+                self.assertEqual((blast.get_field("damage"), blast.get_field("radius")), (damage, radius))
+                self.assertTrue(bolt.get_field("bz_is_pap"))
+
     def test_multi_crossbow_fires_three_spread_bolts_sticks_and_detonates_with_blast_shield_and_double_pap(self) -> None:
         _dvars, gsc, player = _setup_special_env(map_name="nazi_zombie_factory")
         gsc.level.set_field("round_number", 16)

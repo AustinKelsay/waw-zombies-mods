@@ -277,8 +277,9 @@ class BehaviorsAndIntegrationTests(unittest.TestCase):
         self.assertIn("staminup", self.bot.world.perks)
         self.assertIn("staminup", self.bot.coverage.roguelite_perks_bought)
         # Boon pick clicks slot 1 and verifies GAUNTLET_EVENT|BOON|event=picked
-        self.player.x.click.side_effect = lambda _x, _y: self.tail.feed("GAUNTLET_EVENT|BOON|event=picked;boon=deadeye\n")
-        picked = self.bot.station_shopper.pick_boon(1)
+        self.player.x.click.side_effect = lambda _x, _y: self.tail.feed("GAUNTLET_EVENT|BOON|player=n_wavetest;event=picked;stage=3;pending=0;owned=0HD;offer=0\n")
+        with patch.object(reflex.time, "sleep"):
+            picked = self.bot.station_shopper.pick_boon(1)
         self.assertEqual(picked, "deadeye")
         self.assertEqual(self.bot.coverage.boons_picked, ["deadeye"])
 

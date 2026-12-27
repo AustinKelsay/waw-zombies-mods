@@ -354,6 +354,32 @@ class TestBzStandardPerksAndTier2Upgrades(unittest.TestCase):
         self.assertEqual(self.player.client_dvars["perk_weapreloadmultiplier"], "0.35")
         self.assertEqual(self.player.client_dvars["perk_weapswitchmultiplier"], "0.5")
 
+    def _lethal_claw(self) -> int:
+        zombie = PerksFakeEntity("zombie", ent_num=21, is_player=False)
+        return self.gsc.call_on(
+            self.player, BZ_HOOKS_MOD, "bz_player_damage_override",
+            zombie, zombie, 150, 0, "MOD_MELEE", "none", GscArray([0, 0, 0]), GscArray([1, 0, 0]), "none", 0, 0,
+        )
+
+    def test_stock_quick_revive_grants_one_charge_even_if_station_saw_it_first(self) -> None:
+        self.player.give_perk("specialty_quickrevive")
+        self.gsc.call(BZ_STATIONS_MOD, "bz_stations_sync_stock_perks", self.player)
+        self.gsc.call(BZ_PERKS_MOD, "bz_perks_sync_stock_perks", self.player)
+        self.assertEqual(self.player.bz_extra_solo_revives, 1)
+        self.assertEqual(self.player.bz_perks_hud_text, "STATUS: QRx1")
+        self.assertEqual(self._lethal_claw(), 0)
+        self.assertEqual(self.player.bz_extra_solo_revives, 0)
+        self.gsc.sim_time_ms += 3000
+        self.assertFalse(self.gsc.call(BZ_PERKS_MOD, "bz_perks_sync_stock_perks", self.player))
+        self.assertEqual(self._lethal_claw(), 150)
+
+    def test_stock_quick_revive_covers_hit_between_drink_and_first_poll(self) -> None:
+        self.player.give_perk("specialty_quickrevive")
+        self.assertEqual(self._lethal_claw(), 0)
+        self.gsc.sim_time_ms += 3000
+        self.gsc.call(BZ_PERKS_MOD, "bz_perks_sync_stock_perks", self.player)
+        self.assertEqual(self._lethal_claw(), 150)
+
     def test_quick_revive_t2_revive_timing_post_revive_invuln_and_extra_solo_revive(self) -> None:
         ally = PerksFakeEntity("RevivedAlly", ent_num=1)
         ally.set_field("health", 100)
@@ -364,6 +390,11 @@ class TestBzStandardPerksAndTier2Upgrades(unittest.TestCase):
         # Stock Quick Revive -> 1.5s revive (50% of 3.0s)
         self.player.give_perk("specialty_quickrevive")
         self.gsc.call(BZ_PERKS_MOD, "bz_perks_sync_stock_perks", self.player)
+        self.assertTrue(self.player.bz_qr_t1_solo_granted)
+        self.assertFalse(self.gsc.call(BZ_PERKS_MOD, "bz_perks_sync_stock_perks", self.player))
+        self.assertNotIn("QRx", self.gsc.call(BZ_PERKS_MOD, "bz_perks_format_hud_text", self.player))
+        self.assertEqual(self._lethal_claw(), 150)  # a co-op down cannot consume a solo charge
+        self.assertEqual(self.player.bz_extra_solo_revives, 1)
         self.assertAlmostEqual(
             self.gsc.call(BZ_PERKS_MOD, "bz_perks_get_revive_time", self.player, 3.0),
             1.5,
@@ -772,6 +803,49 @@ class TestBzPerksDownResetHudAndWaw17Compliance(unittest.TestCase):
         self.gsc.call(BZ_PERKS_MOD, "bz_perks_drain_overflow_reserve", self.p1)
         self.assertEqual(self.p1.weapon_stock[weapon], 600)
         self.assertEqual(self.p1.get_field("bz_overflow_reserve")[weapon], 110)
+
+    def test_lose_double_ammo_clamps_only_excess_after_stock_weapon_giveback(self):
+        weapon = "zombie_thompson"
+        self.gsc.weapon_max_ammo[weapon] = 600
+        for player in (self.p1, self.p2):
+            player.give_weapon(weapon, stock=200)
+            self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", player, "bz_station_perks", "buy_apex:double_ammo")
+            self.assertEqual(player.weapon_stock[weapon], 400)
+        self.p1.set_field("gauntlet_boons", "0A")
+        self.gsc.call(BZ_STATE_MOD, "bz_state_mark_weapon_double_pap", self.p1, weapon)
+        self.p2.set_field("gauntlet_insured", True)
+        for player in (self.p1, self.p2):
+            # Last Stand takes the weapon before player_downed, then gives
+            # back the saved stock after the early player_revived event.
+            player.take_weapon(weapon)
+            player.set_field("revivetrigger", True)
+            self.gsc.call(BZ_HOOKS_MOD, "bz_on_player_downed", player)
+            self.gsc.call(BZ_HOOKS_MOD, "bz_on_player_revived", player, self.p2)
+            player.set_field("revivetrigger", UNDEFINED)
+            player.give_weapon(weapon, stock=385)
+            player.weapon_stock["colt"] = 3
+            self.gsc.call(BZ_PERKS_MOD, "bz_perks_on_player_revived", player, self.p2)
+            self.assertEqual(player.weapon_stock["colt"], 3)
+        self.assertEqual(self.p2.weapon_stock[weapon], 385)  # insured, no free refill
+        self.assertEqual(self.p1.weapon_stock[weapon], 360)  # Double PaP and Scavenger remain
+
+    def test_lost_mule_kick_gun_clears_custom_upgrade_on_base_and_variant(self):
+        base = "bz_acid_sprayer"
+        variant = base + "_pap2"
+        self.p1.give_weapon("zombie_thompson")
+        self.p1.give_weapon(variant)
+        self.gsc.call(BZ_STATE_MOD, "bz_state_mark_weapon_double_pap", self.p1, variant)
+        for table in ("bz_single_pap_weapons", "bz_pap_weapons"):
+            flags = GscArray()
+            flags.set_item(base, True)
+            flags.set_item(variant, True)
+            self.p1.set_field(table, flags)
+        self.gsc.call(BZ_PERKS_MOD, "bz_perks_strip_excess_mule_weapons", self.p1, 2)
+        self.assertNotIn(variant, self.p1.primary_weapons)
+        self.assertFalse(self.gsc.call(BZ_STATE_MOD, "bz_state_is_weapon_double_pap", self.p1, base))
+        for table in ("bz_single_pap_weapons", "bz_pap_weapons"):
+            self.assertFalse(self.p1.get_field(table)[base])
+            self.assertFalse(self.p1.get_field(table)[variant])
 
     def test_down_reset_strips_3rd_and_4th_mule_weapons_clears_perks_and_preserves_class_and_pap(self) -> None:
         # Equip full loadout: Titan class (2x HP), PaP Cluster, Brawler II, Double PaP thompson_upgraded,

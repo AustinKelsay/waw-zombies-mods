@@ -184,7 +184,8 @@ class TestMonkeyModule(unittest.TestCase):
         self.assertIs(grenade.get_field("attract_to_origin"), False)
         positions = grenade.get_field("attractor_positions").to_list()
         # Four rings, 45 u apart; the closest holds int( 2 * 3.14 * 45 / 45 ) = 6 spots, 45 u out.
-        self.assertGreater(len(positions), 6)
+        self.assertEqual(len(positions), 96)
+        self.assertEqual(grenade.get_field("last_index").to_list()[-1], 95)
         self.assertTrue(all(p.get_item(1) is grenade for p in positions))
         first_ring = positions[:6]
         for p in first_ring:
@@ -206,6 +207,41 @@ class TestMonkeyModule(unittest.TestCase):
         self.assertIsNot(c, a)
         self.assertIs(c.get_item(1), grenade)
         self.assertNotIn(a, grenade.get_field("attractor_positions").to_list())
+
+    def test_a_single_reachable_spot_can_be_claimed(self) -> None:
+        runtime = self.runtime()
+        grenade = self.poi(runtime)
+        grenade.set_field("attract_to_origin", False)
+        spot = GscArray([GscArray([0, 45, 0]), grenade])
+        grenade.set_field("attractor_positions", GscArray([spot]))
+        grenade.set_field("last_index", GscArray([-1, 0, 0, 0]))
+        zombie = entity("zombie", (120, 0, 0))
+        self.assertIs(runtime.call_on(zombie, MONKEY_MOD, "bz_monkey_get_poi", zombie.get_field("origin")), spot)
+
+    def test_death_releases_both_monkeys_and_a_new_zombie_fills_the_inner_gap(self) -> None:
+        runtime = self.runtime()
+        bombs = [self.poi(runtime), self.poi(runtime, (100, 0, 0))]
+        zombies = [entity("zombie", (200, i, 0), ent_num=50 + i) for i in range(7)]
+        for bomb in bombs:
+            runtime.call_on(bomb, MONKEY_MOD, "bz_monkey_create_attractor_positions", 4, 45)
+            for zombie in zombies:
+                runtime.call_on(zombie, MONKEY_MOD, "bz_monkey_add_poi_attractor", bomb)
+        watchers = [args for who, name, args in runtime.thread_intents
+                    if who is zombies[0] and name.endswith("bz_monkey_update_poi_on_death")]
+        self.assertEqual(watchers, [[bombs[0]], [bombs[1]]])
+        runtime.notifies.clear()
+        for args in watchers:
+            runtime.call_on(zombies[0], MONKEY_MOD, "bz_monkey_update_poi_on_death", *args)
+            # WaW immediately stops every watcher with a matching endon on this zombie.
+            self.assertNotIn((zombies[0], "kill_poi"), runtime.notifies)
+        for bomb in bombs:
+            self.assertEqual(bomb.get_field("attractor_array").to_list(), zombies[1:])
+            self.assertEqual(bomb.get_field("claimed_attractor_positions").size, 6)
+            replacement = entity("replacement", (300, 0, 0), ent_num=60)
+            goal = runtime.call_on(replacement, MONKEY_MOD, "bz_monkey_add_poi_attractor", bomb)
+            inner = bomb.get_field("attractor_positions").to_list()[:6]
+            self.assertIn(goal, inner)
+            self.assertEqual(set(bomb.get_field("claimed_attractor_positions").to_list()[:5] + [goal]), set(inner))
 
     def test_a_monkey_stops_drawing_at_its_attractor_cap(self) -> None:
         runtime = self.runtime()

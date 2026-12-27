@@ -30,6 +30,8 @@ from waw_harness.finite_catalog import (
 )
 
 # Virtual 640x480 rects for ui/scriptmenus/gauntlet_boons.menu.
+BOON_NAMES = {"D": "deadeye", "S": "sprinter", "A": "scavenger",
+              "H": "survivor", "E": "engineer", "T": "tycoon"}
 BOON_BUTTON_RECTS: dict[int, tuple[int, int, int, int]] = {
     1: (124, 196, 392, 38),
     2: (124, 239, 392, 38),
@@ -328,6 +330,12 @@ class StationShopper:
         if slot not in BOON_BUTTON_RECTS:
             raise ValueError(f"invalid boon slot {slot!r}")
         self.p.check()
+        # The host emits "offer" before setting the labels and opening the menu.
+        # Allow the client to draw it, as in the real-input Boon scenario.
+        time.sleep(1.5)
+        self.p.check()
+        if self.tail.first_since(self.tail.map_cursor(), "GAUNTLET_EVENT", "PREP_PHASE_END"):
+            return None
         cursor = self.tail.cursor()
         rx, ry, rw, rh = BOON_BUTTON_RECTS[slot]
         # Map 640x480 virtual center into client window with 4:3 pillarbox transform.
@@ -344,7 +352,10 @@ class StationShopper:
             self.p.check()
             ev = self.tail.first_since(cursor, "GAUNTLET_EVENT", "BOON", event="picked")
             if ev:
-                boon = ev.fields.get("boon", f"slot_{slot}")
+                # The host appends the newly picked card to the owned string.
+                boon = BOON_NAMES.get(ev.fields.get("owned", "")[-1:])
+                if not boon:
+                    break
                 self.coverage.boons_picked.append(boon)
                 self.coverage.tactics["boon_pick"] += 1
                 self.log("boon", slot=slot, boon=boon, result="picked")

@@ -137,7 +137,8 @@ boon_restore( player, key )
 
 boon_queue( player )
 {
-	if ( !IsDefined( player.gauntlet_boon_key ) || IsDefined( player.gauntlet_boon_queued ) )
+	if ( !IsDefined( player.gauntlet_boon_key ) || IsDefined( player.gauntlet_boon_queued ) ||
+		IsDefined( level.gauntlet_boon_spent[player.gauntlet_boon_key] ) )
 	{
 		return;
 	}
@@ -205,7 +206,7 @@ boon_response( player, response )
 		return true;
 	}
 	b = boon_load( player.gauntlet_boon_key );
-	if ( b.pending <= 0 || b.offer != player.gauntlet_boon_open )
+	if ( b.pending <= 0 || b.offer != player.gauntlet_boon_open || IsDefined( level.gauntlet_boon_spent[b.key] ) )
 	{
 		return false;
 	}
@@ -220,6 +221,7 @@ boon_response( player, response )
 			{
 				return false;
 			}
+			level.gauntlet_boon_spent[b.key] = true;
 			player.gauntlet_boon_open = undefined;
 			boon_apply( player, b );
 			return true;
@@ -233,6 +235,12 @@ boon_prep( active )
 	if ( GetDvarInt( "gauntlet_roguelite" ) != 1 )
 	{
 		return;
+	}
+	// Reconnecting replaces the player entity. Keep the one-pick limit on the host
+	// by roster key until the next Prep, even when there are banked credits.
+	if ( active && ( !IsDefined( level.gauntlet_boon_prep ) || !level.gauntlet_boon_prep ) )
+	{
+		level.gauntlet_boon_spent = [];
 	}
 	level.gauntlet_boon_prep = active;
 	level.gauntlet_boon_response_fn = ::boon_response;

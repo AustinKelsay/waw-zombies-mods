@@ -450,6 +450,20 @@ class CombatProposer:
         started = self.hold_started.setdefault(target.entity, now)
         return now - started <= combat.KNIFE_HOLD_MAX_S
 
+    def want_reload_window(self, sample: combat.CombatSample, distance: float) -> bool:
+        profile = catalog.classify_weapon(sample.weapon)
+        if profile.family not in ("automatic", "semi_rifle", "shotgun", "flame_acid", "wonder_beam"):
+            return False
+        threshold = 6 if profile.family == "semi_rifle" else profile.reload_at
+        min_gap = 180.0 if profile.family == "semi_rifle" else 210.0
+        return (
+            0 < sample.clip <= threshold
+            and sample.stock >= 8
+            and distance >= min_gap
+            and not sample.weapon_busy
+            and not self.is_reloading(sample)
+        )
+
     def _reload_threshold(self, weapon: str, profile: catalog.WeaponProfile) -> int:
         base = catalog.normalize_weapon_base(weapon)
         if base == "thompson":

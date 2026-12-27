@@ -381,8 +381,7 @@ bz_monkey_create_attractor_positions( num_attract_dists, diff_per_dist )
 	self.attractor_positions = [];
 	failed = 0;
 	angle_offset = 0; // keeps the rings from lining up radially
-	prev_last_index = -1;
-	for ( j = 0; j < 4; j++ )
+	for ( j = 0; j < self.num_attract_dists; j++ )
 	{
 		if ( ( actual_num_positions[j] + failed ) < max_positions[j] )
 		{
@@ -396,8 +395,8 @@ bz_monkey_create_attractor_positions( num_attract_dists, diff_per_dist )
 		}
 		failed += self bz_monkey_radius_attract_positions( forward, angle_offset, actual_num_positions[j], self.attract_dists[j] );
 		angle_offset += 15;
-		self.last_index[j] = Int( actual_num_positions[j] - failed + prev_last_index );
-		prev_last_index = self.last_index[j];
+		// Earlier rings can lose unreachable goals while the ground traces yield.
+		self.last_index[j] = self.attractor_positions.size - 1;
 	}
 
 	self notify( "attractor_positions_generated" );
@@ -408,10 +407,10 @@ bz_monkey_create_attractor_positions( num_attract_dists, diff_per_dist )
 bz_monkey_radius_attract_positions( forward, offset, num_positions, attract_radius )
 {
 	failed = 0;
-	degs_per_pos = 360 / num_positions;
 	traces = 0;
-	for ( i = offset; i < 360 + offset; i += degs_per_pos )
+	for ( slot = 0; slot < num_positions; slot++ )
 	{
+		i = offset + ( 360.0 * slot / num_positions );
 		altforward = forward * attract_radius;
 		rotated_forward = ( ( Cos( i ) * altforward[0] - Sin( i ) * altforward[1] ), ( Sin( i ) * altforward[0] + Cos( i ) * altforward[1] ), altforward[2] );
 		if ( traces >= 10 )
@@ -511,9 +510,9 @@ bz_monkey_remove_poi_attractor( zombie_poi )
 	{
 		if ( zombie_poi.attractor_array[i] == self )
 		{
-			self bz_monkey_end_poi_watch();
 			zombie_poi.attractor_array = bz_monkey_array_remove( zombie_poi.attractor_array, zombie_poi.attractor_array[i] );
 			zombie_poi.claimed_attractor_positions = bz_monkey_array_remove( zombie_poi.claimed_attractor_positions, zombie_poi.claimed_attractor_positions[i] );
+			return;
 		}
 	}
 }
@@ -541,45 +540,33 @@ bz_monkey_add_poi_attractor( zombie_poi )
 			return undefined;
 		}
 
-		start = -1;
-		end = -1;
-		last_index = -1;
-		for ( i = 0; i < 4; i++ )
-		{
-			if ( zombie_poi.claimed_attractor_positions.size < zombie_poi.last_index[i] )
-			{
-				start = last_index + 1;
-				end = zombie_poi.last_index[i];
-				break;
-			}
-			last_index = zombie_poi.last_index[i];
-		}
-
-		best_dist = 10000 * 10000;
+		// Deaths leave holes in earlier rings. Find the nearest free spot in the
+		// first ring that still has one. Each last_index is inclusive.
 		best_pos = undefined;
-		if ( start < 0 )
+		best_dist = 0;
+		start = 0;
+		for ( ring = 0; ring < zombie_poi.last_index.size; ring++ )
 		{
-			start = 0;
-		}
-		if ( end < 0 )
-		{
-			return undefined;
-		}
-		for ( i = Int( start ); i <= Int( end ); i++ )
-		{
-			if ( !IsDefined( zombie_poi.attractor_positions[i] ) )
+			end = zombie_poi.last_index[ring];
+			for ( i = start; i <= end; i++ )
 			{
-				continue;
-			}
-			if ( bz_monkey_array_lacks( zombie_poi.claimed_attractor_positions, zombie_poi.attractor_positions[i] ) )
-			{
-				dist = DistanceSquared( zombie_poi.attractor_positions[i][0], self.origin );
-				if ( dist < best_dist || !IsDefined( best_pos ) )
+				spot = zombie_poi.attractor_positions[i];
+				if ( !IsDefined( spot ) || !bz_monkey_array_lacks( zombie_poi.claimed_attractor_positions, spot ) )
+				{
+					continue;
+				}
+				dist = DistanceSquared( spot[0], self.origin );
+				if ( !IsDefined( best_pos ) || dist < best_dist )
 				{
 					best_dist = dist;
-					best_pos = zombie_poi.attractor_positions[i];
+					best_pos = spot;
 				}
 			}
+			if ( IsDefined( best_pos ) )
+			{
+				break;
+			}
+			start = end + 1;
 		}
 		if ( !IsDefined( best_pos ) )
 		{
@@ -622,14 +609,11 @@ bz_monkey_can_attract( attractor )
 	return true;
 }
 
-bz_monkey_end_poi_watch()
-{
-	self notify( "kill_poi" );
-}
-
+// Each bomb owns its claim. A zombie-wide cancel would abort this cleanup
+// and the death watchers for any overlapping bombs before they free their spots.
 bz_monkey_update_poi_on_death( zombie_poi )
 {
-	self endon( "kill_poi" );
+	zombie_poi endon( "death" );
 	self waittill( "death" );
 	self bz_monkey_remove_poi_attractor( zombie_poi );
 }

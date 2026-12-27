@@ -301,6 +301,34 @@ class TestGauntletBzIntegration(unittest.TestCase):
         self.assertFalse(gsc2.call(BZ_STATE_MOD, "bz_state_has_perk", dead_p2, "staminup"))
         self.assertFalse(gsc2.call(BZ_STATE_MOD, "bz_state_has_apex", dead_p2, "blast_shield"))
 
+    def test_temporary_bowie_does_not_replace_a_guests_carried_melee_slot(self) -> None:
+        for slot, flag, value in (("war_club", "is_in_laststand", True),
+                                  ("boomerang", "sessionstate", "spectator"),
+                                  ("boomerang", "is_zombie", True)):
+            with self.subTest(slot=slot, flag=flag):
+                dvars = _make_enhanced_dvars()
+                source = GauntletBzRuntime(MOD_ROOT, dvars)
+                source.level.set_field("script", "nazi_zombie_factory")
+                source.call(BZ_HOOKS_MOD, "bz_init")
+                player = _make_player(source, "2002", "Guest")
+                source.call(BZ_HOOKS_MOD, "bz_on_player_connect", player)
+                source.call(BZ_STATE_MOD, "bz_state_set_melee_weapon", player, slot)
+                player.set_field(flag, value)
+                player.give_perk("specialty_altmelee")
+
+                # The disconnect watcher samples twice a second, even in Last Stand.
+                source.call(BRIDGE_MOD, "encode_perm_record", player)
+                self.assertEqual(player.get_field("bz_melee_slot"), slot)
+                source.call(BZ_STATIONS_MOD, "bz_stations_sync_player_ui", player, UNDEFINED, True)
+                source.call(BRIDGE_MOD, "snapshot_player_bz_state", player, "nazi_zombie_factory")
+
+                arrival = GauntletBzRuntime(MOD_ROOT, dvars)
+                arrival.level.set_field("script", "nazi_zombie_sumpf")
+                arrival.call(BZ_HOOKS_MOD, "bz_init")
+                guest = _make_player(arrival, "2002", "Guest")
+                arrival.call(BRIDGE_MOD, "restore_player_bz_state", guest, "nazi_zombie_sumpf")
+                self.assertEqual(guest.get_field("bz_melee_slot"), slot)
+
     def test_four_player_coop_maxed_dvar_length_well_under_waw_limit(self) -> None:
         dvars = _make_enhanced_dvars()
         gsc = GauntletBzRuntime(MOD_ROOT, dvars)

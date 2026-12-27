@@ -336,6 +336,27 @@ class TestCompanionPoints(unittest.TestCase):
         self.gsc.sim_time_ms += 251
         self.assertEqual((self.award("damage"), self.award("death", 60)), (10, 60))
 
+    def test_sustained_fire_does_not_renew_earlier_hits_or_kills(self) -> None:
+        self.assertEqual(self.blow(1, 1), 2)
+        self.gsc.sim_time_ms += 200
+        self.assertEqual(self.blow(1, 0), 1)
+        self.gsc.sim_time_ms += 100
+        # Only the second shot can still suppress points.
+        self.assertEqual(self.award("death", 60), 60)
+        self.assertEqual(self.award("damage_ads"), 0)
+        self.assertEqual(self.award("damage"), 10)
+
+    def test_delayed_awards_pay_the_oldest_matching_blow_first(self) -> None:
+        self.blow(1, 1)
+        self.gsc.sim_time_ms += 150
+        self.blow(1, 1)
+        self.gsc.sim_time_ms += 100
+        self.assertEqual(self.award("damage"), 0)  # first shot, exactly at its limit
+        self.gsc.sim_time_ms += 50
+        self.assertEqual(self.award("damage"), 0)  # second shot
+        self.assertEqual(self.award("death", 60), 0)
+        self.assertEqual(self.award("death", 60), 60)  # first kill expired
+
     def test_companion_shots_leave_the_owner_score_unchanged(self) -> None:
         """MagicBullet hits at once: stock's hit award runs inside it, its kill award a frame later."""
         gsc, player = self.gsc, self.player
@@ -521,7 +542,8 @@ class TestCompanionEliteKill(VolatileCase):
         self.assertEqual(self.events("burst")[-1]["killer_kind"], "companion")
         # The burst was dealt as the Companion's blow: its kills are a debt the owner's next kill award pays off.
         self.assertIs(self.p1.get_field("bz_companion_blow"), False)
-        self.assertEqual(self.p1.get_field("bz_companion_debt_kills"), 1)
+        self.assertTrue(self.gsc.call(BZ_HOOKS_MOD, "bz_points_companion_muted", self.p1, "death"))
+        self.assertFalse(self.gsc.call(BZ_HOOKS_MOD, "bz_points_companion_muted", self.p1, "death"))
         self.assertEqual(near.get_field("bz_companion_kill_ms"), self.gsc.sim_time_ms)
 
     def test_a_companion_killed_pack_leader_pays_no_kill_points(self) -> None:

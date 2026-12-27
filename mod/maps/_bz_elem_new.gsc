@@ -463,8 +463,16 @@ bz_elem_new_apply_acid_debuff( zombie, linger_ms )
 	}
 
 	bz_elem_new_save_zombie_base_move_rate( zombie );
-	zombie.bz_acid_slow_until = now + dur_ms;
-	zombie.bz_acid_brittle_until = now + dur_ms;
+	// A puddle refresh can extend, but never shorten, a stream hit's longer debuff.
+	expires = now + dur_ms;
+	if ( !IsDefined( zombie.bz_acid_slow_until ) || expires > zombie.bz_acid_slow_until )
+	{
+		zombie.bz_acid_slow_until = expires;
+	}
+	if ( !IsDefined( zombie.bz_acid_brittle_until ) || expires > zombie.bz_acid_brittle_until )
+	{
+		zombie.bz_acid_brittle_until = expires;
+	}
 	bz_elem_new_recompute_zombie_move_rate( zombie );
 
 	if ( !IsDefined( zombie.bz_acid_slow_watcher_active ) || !zombie.bz_acid_slow_watcher_active )
@@ -1947,9 +1955,15 @@ bz_elem_new_on_actor_damage( zombie, ctx )
 
 		bz_elem_new_apply_acid_debuff( zombie, 2500 );
 
-		if ( !IsDefined( zombie.bz_acid_stream_hit_ms ) || ( now - Int( zombie.bz_acid_stream_hit_ms ) ) >= 200 )
+		// Each shooter earns melt damage independently. Contact FX stay shared.
+		slot = attacker GetEntityNumber();
+		if ( !IsDefined( zombie.bz_acid_stream_hit_ms ) )
 		{
-			zombie.bz_acid_stream_hit_ms = now;
+			zombie.bz_acid_stream_hit_ms = [];
+		}
+		if ( !IsDefined( zombie.bz_acid_stream_hit_ms[slot] ) || now - zombie.bz_acid_stream_hit_ms[slot] >= 200 )
+		{
+			zombie.bz_acid_stream_hit_ms[slot] = now;
 			stream_dmg = bz_elem_new_calc_acid_direct_damage( is_pap, is_dpap );
 			if ( Int( stream_dmg ) > 0 )
 			{

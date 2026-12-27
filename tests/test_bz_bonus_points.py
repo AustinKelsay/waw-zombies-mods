@@ -349,6 +349,27 @@ class TestBonusPointsGrab(BonusPointsCase):
         self.assertEqual(self.rt.live_hud_elems, [])
         self.assertTrue(hud.current_text.isascii())
 
+    def test_stage_clear_freezes_both_balances_and_clears_the_popup(self) -> None:
+        self.boot(mode="gauntlet", players=2)
+        self.rt.call(HOOKS, "bz_init")
+        self.assertEqual(self.grab(), 500)
+        watchers = {args[0]: name for _, name, args in self.rt.thread_intents
+                    if name.endswith("bz_powerups_watch_end")}
+        self.assertEqual(set(watchers), {"gauntlet_stage_clear", "gauntlet_run_wipe", "end_game"})
+
+        def stage_clear(receiver, name, args):
+            if name == "wait" and args[0] == 0.5:
+                self.rt.call(POWERUPS, watchers["gauntlet_stage_clear"], "gauntlet_stage_clear")
+                self.assertEqual(self.rt.live_hud_elems, [])
+
+        self.rt.async_driver = stage_clear
+        self.rt.call(POWERUPS, "bz_bonus_points_show_text", 500)
+        # A pickup during the banner cannot change a balance already saved for the next map.
+        self.rt.call(POWERUPS, "bz_powerups_on_grab", "bonus_points", GscArray([0, 0, 0]), self.players[1])
+        self.assertEqual(self.scores(), [1000, 1000])
+        self.assertEqual([p.get_field("score_total") for p in self.players], [1000, 1000])
+        self.assertEqual(len(self.events("POWERUP")), 1)
+
     def test_other_names_pay_nothing(self) -> None:
         self.boot()
         fn = self.rt.level.get_field("bz_powerup_grab_fn")

@@ -102,6 +102,25 @@ class Boons(unittest.TestCase):
             self.call("restore", self.host, "host")
             self.assertEqual(self.host.get_field("gauntlet_boons"), "0")
 
+    def test_reconnect_cannot_spend_two_saved_picks_in_one_prep(self):
+        self.dv.set("gauntlet_boons", "peer=3|2|0|0DSA")
+        self.assertEqual(self.show(self.peer, "peer"), "0DSA")
+        self.assertTrue(self.respond(self.peer, "boon_2"))
+        rejoined = FakeEntity("Guest", ent_num=2)
+        self.g.players[1] = rejoined
+        self.call("restore", rejoined, "peer")
+        self.assertEqual(rejoined.get_field("gauntlet_boons"), "0S")
+        self.assertIs(rejoined.get_field("gauntlet_boon_queued"), UNDEFINED)
+        self.assertEqual(self.call("load", "peer").get_field("pending"), 1)
+
+        self.call("prep", False)
+        self.stage(5)
+        self.call("prep", True)
+        self.assertTrue(rejoined.get_field("gauntlet_boon_queued"))
+        self.g.call_on(rejoined, BOONS, "boon_show")
+        self.assertTrue(self.respond(rejoined, "boon_1"))
+        self.assertEqual(self.call("load", "peer").get_field("pending"), 0)
+
     def test_modifiers_compose_and_remain_personal(self):
         self.dv.set("gauntlet_boons", "host=6|0|0DSAHET|0")
         self.call("restore", self.host, "host")

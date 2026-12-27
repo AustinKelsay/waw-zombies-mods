@@ -136,6 +136,14 @@ class TestSlideStarts(SlideBase):
         self.assertIsNone(self.tick(stance="crouch", speed=SPRINT, ground=False))
         self.assertEqual(self.events("SLIDE_START"), [])
 
+    def test_landing_crouched_does_not_reuse_air_speed_as_a_sprint(self) -> None:
+        self.tick(speed=SPRINT)
+        self.tick(speed=300.0, ground=False)
+        self.assertIsNone(self.tick(stance="crouch", speed=100.0))
+        self.assertEqual(self.p1.velocity_calls, [])
+        self.assertEqual(self.events("SLIDE_START"), [])
+        self.assertEqual(self.sprint_then_crouch(), "start")
+
     def test_prone_from_a_sprint_is_ordinary(self) -> None:
         self.tick(stance="stand", speed=SPRINT)
         self.assertIsNone(self.tick(stance="prone", speed=SPRINT))
@@ -359,6 +367,40 @@ class TestSlideComposes(SlideBase):
 
 
 class TestSlideGates(SlideBase):
+    def test_forced_stand_during_control_handoff_cannot_launch_a_jump(self) -> None:
+        for owner, field, value, reason in (
+            (self.gsc.level, "coop_held", True, "locked"),
+            (self.gsc.level, "gauntlet_stage_clearing", True, "locked"),
+            (self.p1, "teleport_origin", GscArray([12, 20, 64]), "locked"),
+            (self.p1, "reviveProgressBar", True, "locked"),
+            (self.p1, "in_last_stand", True, "downed"),
+            (self.p1, "sessionstate", "spectator", "downed"),
+            (self.p1, "is_zombie", True, "downed"),
+        ):
+            with self.subTest(field=field):
+                self.gsc.sim_time_ms += 2000
+                self.assertEqual(self.sprint_then_crouch(), "start")
+                kicks = len(self.p1.velocity_calls)
+                owner.set_field(field, value)
+                result = self.tick(stance="stand", speed=SPRINT)
+                self.gsc.sim_time_ms += 2000
+                self.tick(speed=SPRINT)
+                owner.set_field(field, UNDEFINED)
+                self.assertEqual(result, reason)
+                self.assertFalse(self.p1.bz_slide_active)
+                self.assertAlmostEqual(self.applied_scale(), 1.0)
+                self.assertEqual(len(self.p1.velocity_calls), kicks)
+                self.assertEqual(self.events("SLIDE_JUMP"), [])
+                self.assertIsNone(self.tick(stance="crouch", speed=SPRINT))
+
+    def test_menu_only_blocks_the_player_who_opened_it(self) -> None:
+        guest = self.make_player("PlayerTwo", 1)
+        self.p1.set_field("coop_menu", True)
+        self.assertIsNone(self.sprint_then_crouch())
+        self.assertEqual(self.sprint_then_crouch(guest), "start")
+        self.p1.set_field("coop_menu", False)
+        self.assertEqual(self.sprint_then_crouch(), "start")
+
     def test_disabling_the_gate_restores_stock_and_ends_a_slide(self) -> None:
         self.sprint_then_crouch()
         self.dvars.set("bz_slide_enabled", "0")

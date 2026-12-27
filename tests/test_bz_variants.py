@@ -499,6 +499,36 @@ class TestPackLeaderSpawn(VariantCase):
         self.assertEqual(self.level.get_field("zombie_total"), 8)
         self.assertEqual(self.events("spawn_failed")[0]["reason"], "spawn_failed")
 
+    def test_timed_out_stock_actor_cannot_keep_the_hound_round_open(self) -> None:
+        self.init()
+        self.dog_round(10, 6)
+        self.level.set_field("enemy_spawns", GscArray([entity("window", (0, 0, 0))]))
+        self.world.next_spawn = stock_zombie()
+        self.world.next_spawn.set_field("zombie_move_speed", UNDEFINED)
+        self.gsc.async_driver = lambda *_: None
+        self.assertIs(self.gsc.call(VARIANTS, "bz_variants_spawn", "pack_leader", 10), UNDEFINED)
+        self.assertEqual(self.events("spawn_failed")[0]["reason"], "init_timeout")
+        self.assertTrue(getattr(self.world.next_spawn, "deleted", False))
+        self.assertEqual(self.level.get_field("zombie_total"), 6)
+        self.assertEqual(self.events("spawn"), [])
+
+    def test_delayed_pack_leader_cannot_take_a_later_round_slot(self) -> None:
+        self.init()
+        self.dog_round(10, 0)
+        self.level.set_field("enemy_spawns", GscArray([entity("window", (0, 0, 0))]))
+        self.world.next_spawn = stock_zombie()
+
+        def next_wave(receiver, name, args):
+            if name == "wait":
+                self.level.set_field("round_number", 11)
+                self.level.get_field("flag").set_item("dog_round", False)
+                self.level.set_field("zombie_total", 32)
+
+        self.gsc.async_driver = next_wave
+        self.gsc.call(VARIANTS, "bz_variants_pack_leader_round", 10)
+        self.assertEqual(self.world.spawned_from, [])
+        self.assertEqual(self.level.get_field("zombie_total"), 32)
+
     def test_no_spawner_spawns_nothing_and_holds_nothing(self) -> None:
         self.init()
         self.dog_round(10, 6)
@@ -1005,6 +1035,12 @@ class TestPackLeaderReward(ReadableCase):
         reward = self.kill((1100, 0, 0))
         self.assertEqual(self.drops, [((-300, 0, 0), "bonus_points")])
         self.assertEqual(reward[0]["moved"], "1")
+
+    def test_shi_no_numa_uses_the_open_hound_spawner_inside_the_window(self) -> None:
+        self.level.set_field("script", SHI_NO_NUMA)
+        self.level.set_field("enemy_dog_spawns", GscArray([entity("swamp_hound", (900, 0, 0))]))
+        self.kill((1100, 0, 0))
+        self.assertEqual(self.drops, [((900, 0, 0), "bonus_points")])
 
     def test_with_nowhere_inside_it_still_drops_at_the_death_spot(self) -> None:
         self.world.inside = lambda o: False

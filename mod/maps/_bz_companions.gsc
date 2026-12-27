@@ -1887,12 +1887,6 @@ bz_companions_blow_end( owner, hits, kills )
 		return 0;
 	}
 	owner.bz_companion_blow = false;
-	now = GetTime();
-	if ( !IsDefined( owner.bz_companion_debt_ms ) || now - owner.bz_companion_debt_ms > bz_companions_get_debt_ms() )
-	{
-		owner.bz_companion_debt_hits = 0;
-		owner.bz_companion_debt_kills = 0;
-	}
 	debt_hits = hits - owner.bz_companion_blow_hits;
 	debt_kills = kills - owner.bz_companion_blow_kills;
 	if ( debt_hits < 0 )
@@ -1905,9 +1899,23 @@ bz_companions_blow_end( owner, hits, kills )
 	}
 	if ( debt_hits + debt_kills > 0 )
 	{
-		owner.bz_companion_debt_hits += debt_hits;
-		owner.bz_companion_debt_kills += debt_kills;
-		owner.bz_companion_debt_ms = now;
+		// Preserve each blow's deadline. Rapid fire must not keep old awards muted.
+		now = GetTime();
+		pending = [];
+		for ( i = 0; IsDefined( owner.bz_companion_debts ) && i < owner.bz_companion_debts.size; i++ )
+		{
+			prev = owner.bz_companion_debts[i];
+			if ( now <= prev.expires && ( prev.hits > 0 || prev.kills > 0 ) )
+			{
+				pending[pending.size] = prev;
+			}
+		}
+		debt = SpawnStruct();
+		debt.hits = debt_hits;
+		debt.kills = debt_kills;
+		debt.expires = now + bz_companions_get_debt_ms();
+		pending[pending.size] = debt;
+		owner.bz_companion_debts = pending;
 	}
 	return debt_hits + debt_kills;
 }

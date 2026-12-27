@@ -477,6 +477,31 @@ Offline suite: `python3 scripts/build_mod.py --profile test` (`audits=pass`,
 
 Stage 1 clears into Map 2 on this new generic controller remain open for future tuning.
 
+### Check combat replay and native Quick Revive on Der Riese
+
+With the test profile built, run either check by name or run both together.
+
+```sh
+python3 scripts/run_scenarios.py --skip-build --retries 0 --scenario finite_combat_replay stock_quick_revive_factory
+```
+
+`finite_combat_replay` uses an explicit hold order, a pinned target and the engine's
+combat probes. It makes no model calls. It requires three confirmed shots and at
+least 30 ticks, then recomputes the combat decisions from `trace.jsonl`. Every plan
+must match and all arbiter checks must pass. On December 27 the game reported
+eight shots and all 30 plans matched.
+
+The December 22 table counts ticks processed. Comparing plans across eight archived
+traces gave 35,720 exact matches out of 38,963 before the replay fix and 38,890
+after it. The remaining 73 differences concern whether the camera had finished
+turning. Those traces omit aim corrections made while looking down the sights.
+New recordings include the pending camera movement even if the shot fails.
+
+`stock_quick_revive_factory` powers the original machine and buys the bottle with
+Use. It checks the 1,500-point debit, one solo charge, restored health after a
+zombie claw and a spent charge on the next perk check. The nightly tier includes
+this scenario.
+
 ### Repeat the Kino handoff and perk checks
 
 On Linux, point the route test at a prepared private launcher directory with the verified release and Kino installed. The test uses a separate Xvfb display and copies the game and Proton prefix into temporary storage. Run with WaW closed. Allow space for a copy of both directories if the filesystem cannot use reflinks.

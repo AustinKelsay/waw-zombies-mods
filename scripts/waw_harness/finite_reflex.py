@@ -702,20 +702,6 @@ class Reflex:
             )
         return (None, None, None)
 
-    def _want_reload_window(self, sample: combat.CombatSample, distance: float) -> bool:
-        profile = catalog.classify_weapon(sample.weapon)
-        if profile.family not in ("automatic", "semi_rifle", "shotgun", "flame_acid", "wonder_beam"):
-            return False
-        threshold = 6 if profile.family == "semi_rifle" else profile.reload_at
-        min_gap = 180.0 if profile.family == "semi_rifle" else 210.0
-        return (
-            0 < sample.clip <= threshold
-            and sample.stock >= 8
-            and distance >= min_gap
-            and not sample.weapon_busy
-            and not self.combat_proposer.is_reloading(sample)
-        )
-
     # ------------------------------------------------------------------
     # Main Single-Arbiter Tick
     # ------------------------------------------------------------------
@@ -820,6 +806,10 @@ class Reflex:
         # with no threats inside NAV_THREAT_UNITS so shopping/doors complete promptly).
         nav_active_safe = (nav_move is not None or nav_aim is not None or nav_interact is not None) and distance > NAV_THREAT_UNITS
         evading_next = bool((nav_move.keys if (nav_move and nav_move.priority >= steer_priority) else steer.keys))
+        # ADS bursts advance the rifle timer and reloads change eligibility during dispatch.
+        # Preserve the inputs used for this decision, before committing either action.
+        next_fire_ms = self._next_rifle_ms
+        want_reload = not nav_active_safe and self.combat_proposer.want_reload_window(sample, distance)
         if not nav_active_safe:
             c_aim, c_weapon = self.combat_proposer.propose(
                 sample,
@@ -829,9 +819,9 @@ class Reflex:
                 melee_slot=self.world.melee_slot,
                 perks=all_perks,
                 evading=evading_next,
-                next_fire_ms=self._next_rifle_ms,
+                next_fire_ms=next_fire_ms,
                 radius=radius,
-                want_reload_window=self._want_reload_window(sample, distance),
+                want_reload_window=want_reload,
             )
             if c_aim is not None:
                 aim_proposals.append(c_aim)
@@ -914,6 +904,7 @@ class Reflex:
                 self.route._prev_err = None
                 self.route._turn_stalls = 0
             if plan.weapon.action != "wait":
+                before_aim = self.arbiter.look_flight
                 if self._dispatch_weapon(plan.weapon, sample, distance, now, all_perks):
                     self.combat_proposer.commit_dispatched(plan, sample, now)
                     self.counts[plan.weapon.action] += 1
@@ -929,6 +920,11 @@ class Reflex:
                         stock=sample.stock,
                         t=sample.engine_ms,
                     )
+
+                # ADS can adjust aim several times between ticks, even on a missed shot.
+                # Replay needs the last pending camera movement for the next tick.
+                if self.arbiter.look_flight != before_aim:
+                    dispatched["ads_look_flight"] = self.arbiter.look_flight
 
         # 8. Log complete tick record for exact offline replay & benchmark metrics.
         record = arbiter.TickRecord.build(
@@ -951,11 +947,12 @@ class Reflex:
                 "style": style,
                 "melee_slot": self.world.melee_slot,
                 "perks": sorted(all_perks),
-                "evading": bool(plan.movement.keys),
-                "next_fire_ms": self._next_rifle_ms,
+                "evading": evading_next,
+                "combat_enabled": not nav_active_safe,
+                "next_fire_ms": next_fire_ms,
                 "radius": radius,
-                "want_reload_window": self._want_reload_window(sample, distance),
-                "threat_distance": round(distance, 1) if math.isfinite(distance) else None,
+                "want_reload_window": want_reload,
+                "threat_distance": distance if math.isfinite(distance) else None,
                 "stalled": self._blocked_key is not None,
             },
         )

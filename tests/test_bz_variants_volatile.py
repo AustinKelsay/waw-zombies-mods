@@ -398,6 +398,16 @@ class TestVolatileBurst(VolatileCase):
         self.assertEqual((self.events("reward")[-1]["points"], self.events("reward")[-1]["drop"]), ("0", "none"))
         self.assertFalse(getattr(near, "damage_events", []))
 
+    def test_stage_clear_cancels_a_burst_already_in_flight(self) -> None:
+        self.p1.set_field("origin", vec(420, 0, 0))
+        self.die(self.p1)
+        self.call("bz_variants_remove_all", "gauntlet_stage_clear")
+        self.assertEqual(self.run_burst(), [0.75])
+        self.assertEqual(self.events("burst"), [])
+        self.assertFalse(getattr(self.p1, "damage_events", []))
+        self.assertEqual(self.world.fx, [])
+        self.assertEqual(self.world.sounds, [])
+
     def test_no_burst_at_end_of_game(self) -> None:
         self.die(self.p1)
         self.level.set_field("intermission", True)

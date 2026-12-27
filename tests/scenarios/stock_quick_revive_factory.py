@@ -1,0 +1,75 @@
+"""Buy Quick Revive from Der Riese's own machine, then survive a real claw."""
+
+import time
+
+import _common as common
+import _world_state as world
+from solo_down_controls import claw_until
+from waw_harness.scenarios import Scenario
+
+SCENARIO = Scenario(
+    id="stock_quick_revive_factory",
+    title="Native Der Riese Quick Revive grants one solo save",
+    map_name="nazi_zombie_factory",
+    tiers=("nightly",),
+    dvars=common.ENHANCED_DVARS,
+    launch_cmd="+map",
+    fresh_boot=True,
+    timeout_s=480.0,
+)
+
+# specialty_quickrevive trigger in tests/fixtures/stock_map_entities.json.
+TRIGGER = (-487, -2067, 182)
+
+
+def run(ctx):
+    with ctx.step("native_bottle"):
+        common.arrange_solo(ctx, points=10000)
+        world.flip_power(ctx, world.PLANS["factory"])
+        before = world.score(ctx)
+
+        def started():
+            return (world.score(ctx) < before or
+                    "zombie_perk_bottle_revive" in ctx.probe("weapons")["weapons"].split(","))
+
+        for stand in world.stands_around(TRIGGER):
+            if started() or world.hold_use(ctx, stand, "quick_revive", started):
+                break
+        else:
+            ctx.fail("No stand bought the native Quick Revive bottle")
+
+        deadline = time.monotonic() + 20
+        while True:
+            state = ctx.probe("perks")
+            if "specialty_quickrevive" in state["stock"].split(",") and state["solo_charges"] == "1":
+                break
+            if time.monotonic() > deadline:
+                ctx.fail(f"Native Quick Revive did not grant its solo charge: {state}")
+            time.sleep(0.25)
+        common.record(ctx, "native_perks", state)
+        ctx.require("quick_revive_owned", "quick_revive" in state["t1"].split(","), str(state))
+        ctx.require("one_debit", world.score(ctx) == before - common.QUICK_REVIVE_COST, str(before))
+        ctx.capture("native_charge")
+
+    with ctx.step("survive_claw"):
+        common.stand_at(ctx, common.FACTORY_OPEN_FLOOR, 90)
+        cursor = ctx.tail.cursor()
+        x, y, z = common.FACTORY_OPEN_FLOOR
+        ctx.send(f"spawn_zombie_at {x} {y + 35} {z} new 10000")
+        ctx.send("freeze_ai 0")
+
+        def saved():
+            perks = ctx.probe("perks")
+            return perks if perks["solo_charges"] == "0" else None
+
+        snapshot = claw_until(ctx, saved, "native_quick_revive")
+        ctx.send("invuln 1")
+        ctx.send("freeze_ai 1")
+        ctx.require("health_restored", int(snapshot["health"]) > 1, str(snapshot))
+        time.sleep(1.0)
+        after = ctx.probe("perks")
+        ctx.require("charge_stays_spent", after["solo_charges"] == "0" and
+                    "quick_revive" in after["t1"].split(","), str(after))
+        ctx.require("no_down", not ctx.tail.dvar_history("player0downs", cursor), "down counter changed")
+        ctx.require("no_script_errors", not ctx.tail.fatal_errors(0))
+        ctx.capture("native_save")

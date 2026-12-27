@@ -18,7 +18,10 @@ FACE_YAW = 0
 # Westbound toward the Perk Station kiosk, with room to reach sprint speed before the slide.
 KIOSK_RUNUP = (0, -140, 1)
 KIOSK_YAW = 180
-RUNUP_TICKS = 16  # 0.8 s of server time, enough to reach stock sprint speed
+# The east wall at x=210 can interrupt the last tick of the slide or the air-speed
+# window. A half-second run-up reaches sprint speed with another ~85u to spare.
+RUNUP_TICKS = 10
+KIOSK_RUNUP_TICKS = 16
 AFTER_CROUCH_TICKS = 32  # the slide (0.9 s), then ordinary crouched movement
 STAMINA_S = 4.0
 SLIDE_MIN_DIST = 150  # a stock crouch out of a sprint covers about 100u in 0.9 s
@@ -43,7 +46,7 @@ def run_and_crouch(ctx, label: str, *, sprint: bool = True,
     time.sleep(STAMINA_S)
     common.stand_at(ctx, spot, yaw)
     cursor = ctx.tail.cursor()
-    runup = ctx.start_trace("origin", RUNUP_TICKS)
+    runup = ctx.start_trace("origin", KIOSK_RUNUP_TICKS if spot == KIOSK_RUNUP else RUNUP_TICKS)
     ctx.refocus()
     try:
         if sprint:

@@ -451,6 +451,7 @@ bz_perks_on_player_downed( player )
 	}
 	held = bz_perks_sync_weapon_order( player );
 	summary = maps\_bz_state::bz_state_on_player_downed( player, held.size );
+	player.bz_pending_reserve_clamp = bz_perks_array_contains( summary.cleared_apex, "double_ammo" );
 	stripped = bz_perks_strip_excess_mule_weapons( player, 2 );
 	if ( stripped.size == 0 && prev_order.size > 2 )
 	{
@@ -597,6 +598,21 @@ bz_perks_on_player_revived( player, reviver )
 	}
 	bz_perks_sync_weapon_order( player );
 	stripped = bz_perks_strip_excess_mule_weapons( player, max_weapons );
+	// Last Stand restores the pre-down native ammo counts after player_revived.
+	// Only remove excess from lost Double Ammo. Smaller reserves stay untouched.
+	if ( IsDefined( player.bz_pending_reserve_clamp ) && player.bz_pending_reserve_clamp )
+	{
+		player.bz_pending_reserve_clamp = false;
+		for ( i = 0; i < player.bz_primary_weapon_order.size; i++ )
+		{
+			weapon = player.bz_primary_weapon_order[i];
+			cap = bz_perks_calc_weapon_max_reserve( player, weapon );
+			if ( cap > 0 && player GetWeaponAmmoStock( weapon ) > cap )
+			{
+				player SetWeaponAmmoStock( weapon, cap );
+			}
+		}
+	}
 	if ( stripped.size > 0 )
 	{
 		fields = [];
@@ -810,16 +826,16 @@ bz_perks_on_player_damage( player, ctx )
 	{
 		solo_players = GetPlayers();
 		solo = IsDefined( solo_players ) && solo_players.size == 1;
-		if ( kino && solo && player HasPerk( "specialty_quickrevive" ) )
+		if ( solo && player HasPerk( "specialty_quickrevive" ) )
 		{
-			// UGX also tests the engine perk on lethal damage. Its separate
-			// self-revive skips both player_downed and player_revived. Count a
-			// native vending purchase once and never award an extra UGX save.
+			// A claw can land between the native bottle grant and the next perk poll.
 			if ( !bz_state_has_perk_t2( player, "quick_revive" ) )
 			{
 				bz_perks_grant_first_solo_save( player );
 			}
-			if ( player.bz_extra_solo_revives <= 0 )
+			// UGX also tests the engine perk on lethal damage. Prevent its
+			// separate self-revive from awarding an additional save on Kino.
+			if ( kino && player.bz_extra_solo_revives <= 0 )
 			{
 				player UnsetPerk( "specialty_quickrevive" );
 			}
@@ -1226,6 +1242,7 @@ bz_perks_apply_perk_t2( player, perk_id )
 		}
 		bz_perks_update_revive_state( player );
 		extra = maps\_bz_rules::bz_get_extra_solo_revives( true, true );
+		player.bz_qr_t1_solo_granted = true;
 		player.bz_extra_solo_revives = extra;
 		if ( IsDefined( player.lives ) )
 		{
@@ -1395,18 +1412,19 @@ bz_perks_strip_excess_mule_weapons( player, target_cap )
 			norm_stripped = bz_normalize_id( w );
 			if ( norm_stripped != "" )
 			{
+				// Elemental upgrades track both the held variant and its base.
+				base = maps\_bz_rules::bz_strip_pap_suffix( norm_stripped );
 				if ( IsDefined( player.bz_pap_weapons ) )
 				{
 					player.bz_pap_weapons[norm_stripped] = false;
+					player.bz_pap_weapons[base] = false;
 				}
 				if ( IsDefined( player.bz_single_pap_weapons ) )
 				{
 					player.bz_single_pap_weapons[norm_stripped] = false;
+					player.bz_single_pap_weapons[base] = false;
 				}
-				if ( IsDefined( player.bz_double_pap_weapons ) )
-				{
-					player.bz_double_pap_weapons[norm_stripped] = false;
-				}
+				maps\_bz_state::bz_state_unmark_weapon_double_pap( player, norm_stripped );
 				if ( IsDefined( player.bz_overflow_reserve ) )
 				{
 					player.bz_overflow_reserve[norm_stripped] = 0;
@@ -1869,7 +1887,7 @@ bz_perks_update_revive_state( player )
 		return;
 	}
 
-	rev_time = maps\_bz_hooks::bz_get_revive_time( player, 3.0 );
+	rev_time = bz_perks_get_revive_time( player, 3.0 );
 	player.bz_revive_time = rev_time;
 	player SetClientDvar( "revive_time_taken", "" + rev_time );
 }
@@ -1989,9 +2007,13 @@ bz_perks_sync_stock_perks( player )
 		player.bz_perks["double_tap"] = true;
 		changed = true;
 	}
-	if ( player HasPerk( "specialty_quickrevive" ) && !bz_state_has_perk( player, "quick_revive" ) )
+	// Station and machine prompts can import ownership before this monitor.
+	// The one-time grant flag tracks the charge independently of that row.
+	if ( player HasPerk( "specialty_quickrevive" ) &&
+		( !bz_state_has_perk( player, "quick_revive" ) || !IsDefined( player.bz_qr_t1_solo_granted ) || !player.bz_qr_t1_solo_granted ) )
 	{
 		player.bz_perks["quick_revive"] = true;
+		bz_perks_grant_first_solo_save( player );
 		bz_perks_update_revive_state( player );
 		changed = true;
 	}

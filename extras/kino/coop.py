@@ -319,10 +319,16 @@ class Host:
             data = json.dumps(asdict(self.state)).encode("ascii")
             return signed(key, b"state", data, request)
 
-    def reset_log(self):
-        self.offset = 0
+    def game_stopped(self):
+        # WaW can quit without clearing the party flags or logging a disconnect.
+        if self.state.ready:
+            self.state = replace(self.state, ready=False)
         self.bound_port = None
         self.fields = {}
+
+    def reset_log(self):
+        self.offset = 0
+        self.game_stopped()
         self.gates = dict(gauntlet_enabled=self.state.mode in ("gauntlet", "roguelite"),
                           gauntlet_roguelite=self.state.mode == "roguelite",
                           bz_enabled=self.state.mode != "classic")
@@ -344,9 +350,10 @@ class Host:
 
     def observe(self, log):
         """Track the last socket and lobby values, including departures and re-entry."""
-        state = self.state
         for line in log.splitlines():
-            if match := SOCKET.fullmatch(line):
+            if line == "quitting...":
+                self.game_stopped()
+            elif match := SOCKET.fullmatch(line):
                 self.bound_port = int(match[1])
                 self.fields.clear()
             elif match := LOBBY_FIELD.fullmatch(line):
@@ -358,6 +365,7 @@ class Host:
                     self.fields[key] = value
             elif DEPARTURE.match(line):
                 self.fields.clear()
+        state = self.state
         name = self.fields.get("ui_mapname")
         ready = (self.bound_port == state.game_port and self.fields.get("systemlinkpartyandhost") == "1"
                  and self.fields.get("party_iamhost") == "1" and name in MAPS

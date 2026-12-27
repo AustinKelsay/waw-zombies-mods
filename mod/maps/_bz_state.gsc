@@ -374,6 +374,17 @@ bz_state_sync_bowie_ownership( player, has_bowie )
 	{
 		return false;
 	}
+	// Station refreshes and the Gauntlet disconnect cache also sample the
+	// engine perk in Last Stand and while watching another player. Only a
+	// player in control of their own loadout can have just bought a Bowie.
+	if ( ( IsDefined( player.sessionstate ) && player.sessionstate != "playing" ) ||
+		( IsDefined( player.is_zombie ) && player.is_zombie ) ||
+		IsDefined( player.revivetrigger ) ||
+		( IsDefined( player.is_in_laststand ) && player.is_in_laststand ) ||
+		( IsDefined( player.in_last_stand ) && player.in_last_stand ) )
+	{
+		return bz_state_get_melee_slot( player ) == "bowie";
+	}
 	if ( IsDefined( has_bowie ) && has_bowie )
 	{
 		was_owned = IsDefined( player.bz_owns_bowie ) && player.bz_owns_bowie;

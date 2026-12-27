@@ -115,6 +115,8 @@ def replay_trace(
     proposer = (proposer_factory or CombatProposer)()
     results: list[dict[str, Any]] = []
 
+    previous_stage = None
+    previous_fire_ms = 0
     for index, record in enumerate(records):
         sample = deserialize_sample(record.get("sample"))
         now = float(record.get("now", record.get("at", float(index) * 0.05)))
@@ -123,32 +125,14 @@ def replay_trace(
         raw_proposals = record.get("proposals") or {}
         movements, recorded_aims, recorded_weapons, interacts = _reconstruct_proposals(raw_proposals)
 
-        # Re-run CombatProposer deterministically from the deserialized CombatSample.
-        evading = bool(ctx.get("evading", any(m.keys != "" for m in movements)))
-        combat_aim, combat_weapon = proposer.propose(
-            sample,
-            now=now,
-            round_number=ctx.get("round_number", 1),
-            style=str(ctx.get("style", "aggressive")),
-            melee_slot=str(ctx.get("melee_slot", "knife")),
-            perks=set(ctx.get("perks", ())),
-            evading=evading,
-            next_fire_ms=int(ctx.get("next_fire_ms", 0)),
-            radius=ctx.get("radius"),
-            want_reload_window=bool(ctx.get("want_reload_window", False)),
-        )
+        if sample is not None:
+            stage = (sample.generation, sample.epoch)
+            if previous_stage is not None and stage != previous_stage:
+                previous_fire_ms = 0
+                proposer.reset()
+                arbiter.reset()
+            previous_stage = stage
 
-        # Keep non-combat proposals from the trace and combine with freshly computed combat proposals.
-        non_combat_aims = [a for a in recorded_aims if a.source != "combat"]
-        non_combat_weapons = [w for w in recorded_weapons if w.source != "combat"]
-        aim_proposals: list[AimProposal] = [*non_combat_aims]
-        if combat_aim is not None:
-            aim_proposals.append(combat_aim)
-        weapon_proposals: list[WeaponProposal] = [*non_combat_weapons]
-        if combat_weapon.action != "wait":
-            weapon_proposals.append(combat_weapon)
-
-        reloading = bool(ctx["reloading"]) if "reloading" in ctx else proposer.is_reloading(sample)
         if "threat_distance" in ctx and ctx["threat_distance"] is not None:
             threat_distance = float(ctx["threat_distance"])
         elif sample is not None and sample.targets:
@@ -156,6 +140,39 @@ def replay_trace(
         else:
             threat_distance = math.inf
 
+        # Earlier Reflex logs sampled cooldowns *after* dispatch. The preceding
+        # tick has the actual fire deadline and the sample determines reload eligibility.
+        legacy = "order" in ctx and "combat_enabled" not in ctx
+        fire_ms = int(ctx.get("next_fire_ms", 0))
+        next_fire_ms = previous_fire_ms if legacy else fire_ms
+        previous_fire_ms = fire_ms
+
+        # The live controller skips combat while navigating out of danger. Older
+        # Reflex traces include a combat weapon (even "wait") whenever it ran.
+        legacy_skip = (legacy and "weapon" in raw_proposals
+                       and not any(w.source == "combat" for w in recorded_weapons))
+        aim_proposals = [a for a in recorded_aims if a.source != "combat"]
+        weapon_proposals = [w for w in recorded_weapons if w.source != "combat"]
+        if ctx.get("combat_enabled", not legacy_skip):
+            combat_aim, combat_weapon = proposer.propose(
+                sample,
+                now=now,
+                round_number=ctx.get("round_number", ctx.get("round", 1)),
+                style=str(ctx.get("style", "aggressive")),
+                melee_slot=str(ctx.get("melee_slot", "knife")),
+                perks=set(ctx.get("perks", ())),
+                evading=bool(ctx.get("evading", any(m.keys for m in movements))),
+                next_fire_ms=next_fire_ms,
+                radius=ctx.get("radius"),
+                want_reload_window=(proposer.want_reload_window(sample, threat_distance)
+                                    if legacy and sample else bool(ctx.get("want_reload_window", False))),
+            )
+            # Live combat proposals precede tactical ones in priority ties.
+            if combat_aim is not None:
+                aim_proposals.append(combat_aim)
+            weapon_proposals.insert(0, combat_weapon)
+
+        reloading = bool(ctx["reloading"]) if "reloading" in ctx else proposer.is_reloading(sample)
         was_look_in_flight = arbiter.look_in_flight(sample, now)
         plan = arbiter.resolve(
             sample,
@@ -173,10 +190,14 @@ def replay_trace(
             was_look_in_flight=was_look_in_flight,
         )
 
-        # Commit simulated dispatch state.
-        if plan.aim is not None and sample is not None:
+        # Failed dispatches (for example a lost ADS target) start no cooldown.
+        actual = record.get("dispatched") or {}
+        if plan.aim is not None and sample is not None and actual.get("look", True):
             arbiter.commit_look(sample, now, plan.aim.look[0], plan.aim.look[1])
-        proposer.commit_dispatched(plan, sample, now)
+        if actual.get("ads_look_flight"):
+            arbiter.look_flight = tuple(actual["ads_look_flight"])
+        if actual.get("weapon_action", plan.weapon.action) == plan.weapon.action:
+            proposer.commit_dispatched(plan, sample, now)
 
         serialized_plan = serialize_plan(plan)
         dispatched = {

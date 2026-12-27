@@ -586,6 +586,10 @@ def run(start, appdata, command, game, logs, private_prefix=None, show=None, coo
                 try:
                     code = launch([*command, *args], game, logfile, private_prefix, show, **options)
                 finally:
+                    # WaW may exit between log polls. Stop advertising the old
+                    # lobby before archiving a potentially large console log.
+                    if isinstance(coordinator, coop.Host):
+                        coordinator.game_stopped()
                     if logfile.is_file() and not logfile.is_symlink():
                         archive(logfile, saved, coordinator)
         if control and control.stop.is_set():

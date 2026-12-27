@@ -554,6 +554,10 @@ bz_variants_pack_leader_round( round_num )
 	// intro ends, and counts it down per spawn. Spawning while it is above 0 keeps the round open.
 	for ( i = 0; i < 400; i++ )
 	{
+		if ( bz_variants_closed() || !IsDefined( level.round_number ) || Int( level.round_number ) != round_num )
+		{
+			return;
+		}
 		if ( IsDefined( level.zombie_total ) && level.zombie_total > 0 )
 		{
 			break;
@@ -594,6 +598,13 @@ bz_variants_pick_spawner( spawners )
 	return live[RandomInt( live.size )];
 }
 
+// The hound intro, spawn retries and stock actor setup all yield. Never borrow
+// another round's zombie_total for the Pack Leader's round hold.
+bz_variants_can_spawn_leader( round_num )
+{
+	return !bz_variants_closed() && IsDefined( level.round_number ) && Int( level.round_number ) == round_num && bz_variants_dog_round_active();
+}
+
 bz_variants_spawn( id, round_num )
 {
 	v = bz_variants_get( id );
@@ -601,6 +612,11 @@ bz_variants_spawn( id, round_num )
 	// A spawner can refuse (one already used this frame, the AI cap): try open spawners for about 5 s.
 	for ( attempt = 0; attempt < 20; attempt++ )
 	{
+		if ( !bz_variants_can_spawn_leader( round_num ) )
+		{
+			bz_variants_emit_fail( id, round_num, "closed" );
+			return undefined;
+		}
 		spawner = bz_variants_pick_spawner( level.enemy_spawns );
 		if ( !IsDefined( spawner ) )
 		{
@@ -636,11 +652,16 @@ bz_variants_spawn( id, round_num )
 	}
 	if ( !IsDefined( ai ) || !IsAlive( ai ) || !IsDefined( ai.zombie_move_speed ) )
 	{
+		// An unpromoted stock zombie would count against the last hound's enemy check.
+		if ( IsDefined( ai ) && IsAlive( ai ) )
+		{
+			ai Delete();
+		}
 		bz_variants_emit_fail( id, round_num, "init_timeout" );
 		return undefined;
 	}
 	// The Stage cleared or the game ended while it was being set up.
-	if ( bz_variants_closed() )
+	if ( !bz_variants_can_spawn_leader( round_num ) )
 	{
 		ai Delete();
 		bz_variants_emit_fail( id, round_num, "closed" );
@@ -1220,6 +1241,21 @@ bz_variants_think_tick( ai, rec )
 	bz_variants_stall_tick( rec, GetTime(), GetPlayers(), bz_variants_spawn_points( ai ) );
 }
 
+// Shi No Numa's open hound spawners are the floor positions. Der Riese
+// keeps its positions separate from the spawners.
+bz_variants_hound_points()
+{
+	if ( IsDefined( level.enemy_dog_locations ) )
+	{
+		return level.enemy_dog_locations;
+	}
+	if ( bz_variants_map_name() == "nazi_zombie_sumpf" )
+	{
+		return level.enemy_dog_spawns;
+	}
+	return undefined;
+}
+
 // Where a stalled variant goes back into play. One that is past a window (hunting: stock cleared
 // ignoreall) goes to an active Hellhound spawn point, else an open zone's rise spot: a window spawner is
 // outside the barriers, and a hunting zombie cannot path back in from there. The Hellhound spawn points are
@@ -1237,13 +1273,9 @@ bz_variants_spawn_points( ai )
 		{
 			points = bz_variants_add_points( points, bz_variants_start_spots() );
 		}
-		else if ( IsDefined( level.enemy_dog_locations ) )
-		{
-			points = bz_variants_add_points( points, level.enemy_dog_locations );
-		}
 		else
 		{
-			points = bz_variants_add_points( points, level.enemy_dog_spawns );
+			points = bz_variants_add_points( points, bz_variants_hound_points() );
 		}
 		points = bz_variants_add_points( points, level.zombie_rise_spawners );
 		if ( points.size > 0 )
@@ -1736,7 +1768,7 @@ bz_variants_reward_spot( origin )
 		return spot;
 	}
 	candidates = [];
-	candidates = bz_variants_add_points( candidates, level.enemy_dog_locations );
+	candidates = bz_variants_add_points( candidates, bz_variants_hound_points() );
 	candidates = bz_variants_add_points( candidates, level.zombie_rise_spawners );
 	players = GetPlayers();
 	for ( i = 0; i < players.size; i++ )
@@ -2823,7 +2855,7 @@ bz_variants_elite_burst( rec, credit, killer_kind, origin, died_ms )
 	level endon( "end_game" );
 
 	wait( rec.v.burst_delay_ms * 0.001 );
-	if ( IsDefined( level.intermission ) && level.intermission )
+	if ( bz_variants_closed() || ( IsDefined( level.intermission ) && level.intermission ) )
 	{
 		return 0;
 	}

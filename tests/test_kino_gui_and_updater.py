@@ -47,6 +47,8 @@ class Updates(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(Path, "home", return_value=self.root))
+        # This temporary install is independent of any live playtest on the host.
+        self.enterContext(patch.object(updater, "game_running", return_value=False))
         responses = self.responses = {}
 
         class MockRelease(BaseHTTPRequestHandler):

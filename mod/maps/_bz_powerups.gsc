@@ -31,6 +31,23 @@ bz_powerups_register( api )
 	level.bz_powerups_registered = true;
 	level.bz_powerups_api = api;
 	[[ api.register_hook ]]( "pre_init", ::bz_powerups_pre_init, "core" );
+	[[ api.register_hook ]]( "init", ::bz_powerups_init, "core" );
+}
+
+bz_powerups_init()
+{
+	level thread bz_powerups_watch_end( "gauntlet_stage_clear" );
+	level thread bz_powerups_watch_end( "gauntlet_run_wipe" );
+	level thread bz_powerups_watch_end( "end_game" );
+}
+
+// Stage Clear snapshots the squad's balances before the banner. A lingering
+// drop must not advertise a payout the next map cannot carry.
+bz_powerups_watch_end( note )
+{
+	level waittill( note );
+	level.bz_powerups_closed = true;
+	bz_bonus_points_clear_text();
 }
 
 bz_powerups_pre_init()
@@ -97,6 +114,10 @@ bz_powerups_on_grab( powerup_name, origin, grabber )
 // Carpenter pay their 400 / 200: no points hook runs, so no multiplier changes it.
 bz_bonus_points_pay()
 {
+	if ( IsDefined( level.bz_powerups_closed ) && level.bz_powerups_closed )
+	{
+		return 0;
+	}
 	round_number = bz_powerups_round();
 	amount = bz_calc_bonus_points( round_number );
 	players = GetPlayers();
@@ -129,16 +150,21 @@ bz_bonus_points_pay()
 	return amount;
 }
 
-// The stock Power-up text slot: stock full_ammo_on_hud() draws its label in the "objective" font at
-// scale 2, centred at the top, zombie_timer_offset - 2 x zombie_timer_offset_interval (290) down,
-// fades it in, then after 0.5 s fades it out while sliding it to y 270 over 1.5 s.
-bz_bonus_points_show_text( amount )
+bz_bonus_points_clear_text()
 {
 	if ( IsDefined( level.bz_bonus_points_hud ) )
 	{
 		level.bz_bonus_points_hud Destroy();
 		level.bz_bonus_points_hud = undefined;
 	}
+}
+
+// The stock Power-up text slot: stock full_ammo_on_hud() draws its label in the "objective" font at
+// scale 2, centred at the top, zombie_timer_offset - 2 x zombie_timer_offset_interval (290) down,
+// fades it in, then after 0.5 s fades it out while sliding it to y 270 over 1.5 s.
+bz_bonus_points_show_text( amount )
+{
+	bz_bonus_points_clear_text();
 	hud = NewHudElem();
 	level.bz_bonus_points_hud = hud;
 	hud.font = "objective";
@@ -167,8 +193,7 @@ bz_bonus_points_show_text( amount )
 	wait( 1.5 );
 	if ( IsDefined( level.bz_bonus_points_hud ) && level.bz_bonus_points_hud == hud )
 	{
-		hud Destroy();
-		level.bz_bonus_points_hud = undefined;
+		bz_bonus_points_clear_text();
 	}
 }
 

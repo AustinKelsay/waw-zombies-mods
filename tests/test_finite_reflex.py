@@ -111,6 +111,66 @@ class GenericReflexTests(unittest.TestCase):
         # Replaying the recorded trace offline succeeds with zero invariant violations.
         replayed = replay_mod.replay_trace(records)
         self.assertEqual(len(replayed), 3)
+        self.assertTrue(all(t["matches_recorded"] for t in replayed))
+
+    def test_replay_respects_navigation_and_pre_dispatch_reload_state(self):
+        self.reflex.set_order({"goal": "center", "style": "aggressive"})
+        # A target in range but distant enough to keep shopping.
+        distant = _make_sample(targets=(ZombieTarget(42, (440, 120, 60)),))
+        nav = reflex_mod.arbiter.MovementProposal(keys="w", source="navigation", priority=30)
+        dry = _make_sample(seq=2, engine_ms=1100, clip=3)
+        with patch.object(reflex_mod.combat, "sample_game", side_effect=[distant, dry]), \
+             patch.object(reflex_mod.time, "monotonic", side_effect=[10.12, 10.22]), \
+             patch.object(self.reflex, "_propose_navigation", side_effect=[(nav, None, None), (None, None, None)]), \
+             patch.object(self.reflex, "_dispatch_weapon", return_value=True):
+            self.reflex.tick()
+            self.reflex.tick()
+        records = replay_mod.load_trace(self.out / "trace.jsonl")
+        self.assertFalse(records[0]["proposals"]["weapon"])
+        self.assertEqual(records[1]["dispatched"]["weapon_action"], "reload")
+        self.assertEqual([t["matches_recorded"] for t in replay_mod.replay_trace(records)], [True, True])
+        self.assertTrue(records[1]["context"]["want_reload_window"])
+
+    def test_legacy_trace_records_fire_deadline_after_the_shot(self):
+        self.reflex.set_order({"goal": "hold", "style": "aggressive"})
+        target = ZombieTarget(42, (120, 0, 60))
+        samples = [_make_sample(seq=i, engine_ms=ms, targets=(target,))
+                   for i, ms in [(1, 1000), (2, 1100)]]
+        with patch.object(reflex_mod.combat, "sample_game", side_effect=samples), \
+             patch.object(reflex_mod.time, "monotonic", side_effect=[10.12, 10.22]), \
+             patch.object(self.reflex, "_dispatch_weapon", return_value=True):
+            self.reflex.tick()
+            self.reflex._next_rifle_ms = 1300
+            self.reflex.tick()
+        records = replay_mod.load_trace(self.out / "trace.jsonl")
+        self.assertEqual([r["plan"]["weapon"]["action"] for r in records], ["fire", "wait"])
+        for record in records:
+            ctx = record["context"]
+            del ctx["combat_enabled"]
+            ctx["next_fire_ms"] = 1300
+        self.assertTrue(all(t["matches_recorded"] for t in replay_mod.replay_trace(records)))
+
+    def test_failed_ads_shot_still_leaves_a_camera_correction_in_flight(self):
+        self.reflex.set_order({"goal": "hold", "style": "aggressive"})
+        first = _make_sample(weapon="kar98k", clip=5, targets=(ZombieTarget(1, (300, 0, 49)),))
+        second = _make_sample(seq=2, engine_ms=1100, weapon="kar98k", clip=5,
+                              targets=(ZombieTarget(2, (300, 80, 49)),))
+
+        def lost_target(proposal, sample, *_):
+            self.assertEqual(proposal.action, "ads_fire")
+            self.reflex.arbiter.commit_look(sample, 10.18, 60, 0)
+            return False
+
+        with patch.object(reflex_mod.combat, "sample_game", side_effect=[first, second]), \
+             patch.object(reflex_mod.time, "monotonic", side_effect=[10.12, 10.22]), \
+             patch.object(self.reflex, "_dispatch_weapon", side_effect=lost_target):
+            self.reflex.tick()
+            self.reflex.tick()
+        records = replay_mod.load_trace(self.out / "trace.jsonl")
+        self.assertIn("ads_look_flight", records[0]["dispatched"])
+        self.assertEqual(records[0]["dispatched"]["weapon_action"], "wait")
+        self.assertIn("look_in_flight", [r["reason"] for r in records[1]["plan"]["rejections"]])
+        self.assertTrue(all(t["matches_recorded"] for t in replay_mod.replay_trace(records)))
 
     def test_sprint_never_cancels_reload_and_never_spins_camera(self):
         self.reflex.set_order({"goal": "hold", "style": "mobile", "tactics": ["sprint"]})

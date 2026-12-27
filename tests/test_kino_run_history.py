@@ -54,6 +54,33 @@ class History(unittest.TestCase):
         self.assertEqual(len(history.read(self.root, [log])), 2)
         self.assertNotIn("secret", (self.root / "run-history.json").read_text())
 
+    def test_refresh_during_kino_then_archive_keeps_one_run(self):
+        (self.folder / "001-nazi_zombie_factory.log").write_text(START)
+        live = self.root / "console.log"
+        live.write_text(END)
+        history.read(self.root, [live])
+        live.rename(self.folder / "002-kinodertoten.log")
+        for _ in range(2):
+            cards = history.read(self.root, [live])
+            self.assertEqual([row["id"] for row in cards], ["10-99"])
+            self.assertEqual((cards[0]["clears"], cards[0]["downs"]), (1, 1))
+
+    def test_previous_package_log_is_not_part_of_current_route(self):
+        (self.folder / "001-nazi_zombie_factory.log").write_text(START)
+        (self.folder / "001-previous.log").write_text(START.replace("10-99", "10-22"))
+        (self.folder / "002-kinodertoten.log").write_text(END)
+        cards = {row["id"]: row for row in history.read(self.root, [])}
+        self.assertEqual(cards["10-99"]["round"], 7)
+        self.assertEqual(cards["10-22"]["round"], 5)
+
+    def test_stale_copy_at_same_round_cannot_erase_a_wipe_or_down(self):
+        log = self.root / "console.log"
+        full = START + END.replace("final_round=7", "final_round=6")
+        log.write_text(full)
+        saved = history.read(self.root, [log])
+        log.write_text(full.split("      dvar set bz_event BZ_EVENT|PLAYER_DOWNED")[0])
+        self.assertEqual(history.read(self.root, [log]), saved)
+
     def test_ignore_menu_and_incomplete_lines(self):
         (self.folder / "001.log").write_text("      dvar set bz_event BZ_EVENT|BZ_INIT|map=kinodertoten\n"
             "      dvar set bz_event BZ_EVENT|ROUND_START|round=bad;epoch=8-6\n")

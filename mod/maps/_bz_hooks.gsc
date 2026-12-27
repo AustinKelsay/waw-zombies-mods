@@ -2044,8 +2044,8 @@ bz_points_modify( player, amount, source, mod, hit_loc )
 
 // Companions pay no points (#397, Base Zombies ADR-0002): a stock hit ("damage", "damage_ads") or kill ("death")
 // award to a Companion's owner is muted while _bz_companions has a blow open on the owner (bz_companion_blow,
-// counted in bz_companion_blow_hits / _kills), or when it pays off a debt that blow left (bz_companion_debt_hits /
-// _kills, stamped bz_companion_debt_ms, kept 250 ms). Any other award (repairs, Power-ups, Bonus Points) is paid.
+// counted in bz_companion_blow_hits / _kills), or when it pays off the oldest matching blow within its
+// 250 ms window. Any other award (repairs, Power-ups, Bonus Points) is paid.
 bz_points_companion_muted( player, source )
 {
 	if ( !IsDefined( player ) || !IsDefined( source ) )
@@ -2069,19 +2069,28 @@ bz_points_companion_muted( player, source )
 		}
 		return true;
 	}
-	if ( !IsDefined( player.bz_companion_debt_ms ) || GetTime() - player.bz_companion_debt_ms > 250 )
+	if ( !IsDefined( player.bz_companion_debts ) )
 	{
 		return false;
 	}
-	if ( is_kill && player.bz_companion_debt_kills > 0 )
+	now = GetTime();
+	for ( i = 0; i < player.bz_companion_debts.size; i++ )
 	{
-		player.bz_companion_debt_kills--;
-		return true;
-	}
-	if ( !is_kill && player.bz_companion_debt_hits > 0 )
-	{
-		player.bz_companion_debt_hits--;
-		return true;
+		debt = player.bz_companion_debts[i];
+		if ( now > debt.expires )
+		{
+			continue;
+		}
+		if ( is_kill && debt.kills > 0 )
+		{
+			debt.kills--;
+			return true;
+		}
+		if ( !is_kill && debt.hits > 0 )
+		{
+			debt.hits--;
+			return true;
+		}
 	}
 	return false;
 }
@@ -2954,21 +2963,27 @@ bz_slide_enabled()
 	return GetDvar( "bz_slide_enabled" ) != "0";
 }
 
-bz_slide_player_is_downed( player )
+// A spectator can still be alive after the revive trigger is removed.
+bz_movement_player_unavailable( player )
 {
-	if ( IsDefined( player.revivetrigger ) )
-	{
-		return true;
-	}
-	if ( IsDefined( player.is_in_laststand ) && player.is_in_laststand )
-	{
-		return true;
-	}
-	if ( IsDefined( player.bz_is_downed ) && player.bz_is_downed )
-	{
-		return true;
-	}
-	return false;
+	return !IsAlive( player ) || !IsDefined( player.origin ) ||
+		( IsDefined( player.sessionstate ) && player.sessionstate != "playing" ) ||
+		( IsDefined( player.is_zombie ) && player.is_zombie ) ||
+		IsDefined( player.revivetrigger ) ||
+		( IsDefined( player.is_in_laststand ) && player.is_in_laststand ) ||
+		( IsDefined( player.in_last_stand ) && player.in_last_stand ) ||
+		( IsDefined( player.bz_is_downed ) && player.bz_is_downed );
+}
+
+// A forced stance change or a held Use during a menu or revive is not a movement gesture.
+bz_movement_input_locked( player )
+{
+	return IsDefined( level.coop_held ) || ( IsDefined( player.coop_menu ) && player.coop_menu ) ||
+		( IsDefined( level.intermission ) && level.intermission ) ||
+		( IsDefined( level.gauntlet_stage_cleared ) && level.gauntlet_stage_cleared ) ||
+		( IsDefined( level.gauntlet_stage_clearing ) && level.gauntlet_stage_clearing ) ||
+		IsDefined( player.reviveProgressBar ) || IsDefined( player.gauntlet_boon_open ) ||
+		( IsDefined( player.bz_station_open ) && player.bz_station_open );
 }
 
 bz_slide_reset_fields( player )
@@ -3041,9 +3056,7 @@ bz_recovery_loop()
 	for ( ;; )
 	{
 		wait 0.15;
-		if ( !bz_enabled() || !IsAlive( self ) || !IsDefined( self.origin ) || bz_slide_player_is_downed( self ) ||
-			( IsDefined( self.in_last_stand ) && self.in_last_stand ) || IsDefined( self.teleport_origin ) ||
-			( IsDefined( self.sessionstate ) && self.sessionstate != "playing" ) )
+		if ( !bz_enabled() || bz_movement_player_unavailable( self ) || IsDefined( self.teleport_origin ) )
 		{
 			path = [];
 			anchor = undefined;
@@ -3054,10 +3067,7 @@ bz_recovery_loop()
 		{
 			path = [];
 		}
-		if ( IsDefined( level.coop_held ) || ( IsDefined( level.intermission ) && level.intermission ) ||
-			( IsDefined( level.gauntlet_stage_cleared ) && level.gauntlet_stage_cleared ) ||
-			( IsDefined( level.gauntlet_stage_clearing ) && level.gauntlet_stage_clearing ) ||
-			IsDefined( self.bz_drink ) || ( IsDefined( self.bz_station_open ) && self.bz_station_open ) )
+		if ( bz_movement_input_locked( self ) || IsDefined( self.bz_drink ) )
 		{
 			anchor = undefined;
 			continue;
@@ -3141,21 +3151,29 @@ bz_slide_tick( player )
 		bz_slide_reset_fields( player );
 	}
 
-	if ( !bz_slide_enabled() || !IsAlive( player ) || bz_slide_player_is_downed( player ) )
+	reason = undefined;
+	if ( !bz_slide_enabled() )
 	{
-		reason = undefined;
-		if ( player.bz_slide_active )
-		{
-			reason = "downed";
-			if ( !bz_slide_enabled() )
-			{
-				reason = "gate";
-			}
-			bz_slide_end( player, reason );
-		}
+		reason = "gate";
+	}
+	else if ( bz_movement_player_unavailable( player ) )
+	{
+		reason = "downed";
+	}
+	else if ( IsDefined( player.teleport_origin ) || bz_movement_input_locked( player ) )
+	{
+		reason = "locked";
+	}
+	if ( IsDefined( reason ) )
+	{
 		player.bz_slide_prev_stance = "none";
 		player.bz_slide_prev_hspeed = 0.0;
-		return reason;
+		if ( player.bz_slide_active )
+		{
+			bz_slide_end( player, reason );
+			return reason;
+		}
+		return undefined;
 	}
 
 	stance = player GetStance();
@@ -3212,6 +3230,11 @@ bz_slide_tick( player )
 
 	player.bz_slide_prev_stance = stance;
 	player.bz_slide_prev_hspeed = hspeed;
+	// Landing crouched must not turn the previous air speed into a sprint kick.
+	if ( !on_ground )
+	{
+		player.bz_slide_prev_hspeed = 0.0;
+	}
 	player.bz_slide_prev_vx = vx;
 	player.bz_slide_prev_vy = vy;
 	return result;

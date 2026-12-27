@@ -252,20 +252,22 @@ class FiniteSurvivalTests(unittest.TestCase):
                 with self.assertRaises(pilot.subprocess.SubprocessError):
                     pilot.ask_opencode(frame, "Play")
 
-    def load_prep(self):
+    def load_prep(self, next_map="nazi_zombie_asylum", *, roguelite=False):
+        if roguelite:
+            self.player.mode = "roguelite"
         tail = self.engine.tail
         self.player.snap = Mock()
         tail.feed("Loading fastfile 'nazi_zombie_prototype_load'\n------ Server Initialization ------\n"
-                  "GAUNTLET_EVENT|STAGE_INIT|roguelite=0;run_id=x;stage=1;map=nazi_zombie_prototype;start_round=1\n"
+                  f"GAUNTLET_EVENT|STAGE_INIT|roguelite={int(roguelite)};run_id=x;stage=1;map=nazi_zombie_prototype;start_round=1\n"
                   "BZ_EVENT|ROUND_START|round=1;players=1\n")
         self.player.wait_for_stage()
-        tail.feed("GAUNTLET_EVENT|STAGE_CLEAR|stage=1;map=nazi_zombie_prototype;next_stage=2;next_map=nazi_zombie_asylum\n")
+        tail.feed(f"GAUNTLET_EVENT|STAGE_CLEAR|stage=1;map=nazi_zombie_prototype;next_stage=2;next_map={next_map}\n")
         with self.assertRaises(pilot.StageClear):
             self.player.check()
         self.player.stage_cursor = self.player.clear.offset + 1
-        tail.feed("Loading fastfile 'nazi_zombie_asylum_load'\n------ Server Initialization ------\n"
-                  "GAUNTLET_EVENT|STAGE_INIT|roguelite=0;run_id=x;stage=2;map=nazi_zombie_asylum;start_round=6\n"
-                  "GAUNTLET_EVENT|PREP_PHASE_START|cycle=1;stage=2;map=nazi_zombie_asylum;duration=45\n")
+        tail.feed(f"Loading fastfile '{next_map}_load'\n------ Server Initialization ------\n"
+                  f"GAUNTLET_EVENT|STAGE_INIT|roguelite={int(roguelite)};run_id=x;stage=2;map={next_map};start_round=6\n"
+                  f"GAUNTLET_EVENT|PREP_PHASE_START|cycle=1;stage=2;map={next_map};duration=45\n")
         self.player.reflex = Mock(order={"goal": "thompson", "style": "careful"})
         self.player.reflex.tick.side_effect = pilot.Wipe
 
@@ -345,3 +347,73 @@ class FiniteSurvivalTests(unittest.TestCase):
         record = json.loads((self.out / "decisions.jsonl").read_text())
         self.assertTrue(record["fixed"])
         self.assertEqual(record["choice"], self.player.fixed_order)
+
+    @patch.object(pilot, "wait_rendered")
+    @patch.object(pilot.time, "sleep")
+    def test_enhanced_end_game_requires_matching_live_solo_map_and_input(self, sleep, render):
+        self.player.mode = "enhanced"
+        self.player.snap = Mock()
+        tail = self.engine.tail
+        tail.feed("Loading fastfile 'nazi_zombie_factory_load'\n------ Server Initialization ------\n"
+                  "BZ_EVENT|ROUND_START|round=1;players=1\n")
+        self.player.wait_for_stage()
+        self.player.history.append(self.action)
+        self.player.play = lambda pool: self.player.check()
+        tail.feed("BZ_EVENT|END_GAME|map=nazi_zombie_factory\n")
+        self.assertTrue(self.player.run())
+        report = json.loads((self.out / "report.json").read_text())
+        self.assertEqual(report["wipe"]["map"], "nazi_zombie_factory")
+        self.assertEqual(report["outcome"], "wipe")
+        self.controls.release_all.assert_called()
+
+    @patch.object(pilot, "wait_rendered")
+    @patch.object(pilot.time, "sleep")
+    def test_enhanced_ignores_end_from_another_epoch_of_the_same_map(self, sleep, render):
+        self.player.mode = "enhanced"
+        self.player.snap = Mock()
+        tail = self.engine.tail
+        start = "Loading fastfile 'nazi_zombie_factory_load'\n------ Server Initialization ------\n"
+        tail.feed(start + "BZ_EVENT|ROUND_START|round=1;players=1\n")
+        self.player.wait_for_stage()
+        self.player.history.append(self.action)
+        self.player.play = lambda pool: self.player.check()
+        tail.feed(start + "BZ_EVENT|END_GAME|map=nazi_zombie_factory\n")
+        self.assertFalse(self.player.run())
+        report = json.loads((self.out / "report.json").read_text())
+        self.assertEqual(report["reason"], "unmatched wipe or no gameplay")
+
+    @patch.object(pilot, "wait_rendered")
+    def test_enhanced_rejects_gauntlet_start(self, render):
+        self.player.mode = "enhanced"
+        self.engine.tail.feed("GAUNTLET_EVENT|STAGE_INIT|stage=1;run_id=x;roguelite=0\n"
+                              "BZ_EVENT|ROUND_START|round=1;players=1\n")
+        with self.assertRaisesRegex(RuntimeError, "mode"):
+            self.player.wait_for_stage()
+
+    @patch.object(pilot, "wait_rendered")
+    @patch.object(pilot.time, "sleep")
+    def test_fixed_order_does_not_request_a_prep_strategy(self, sleep, render):
+        self.load_prep()
+        self.player.fixed_order = {"goal": "hold", "style": "aggressive"}
+        sleep.side_effect = lambda _: self.engine.tail.feed("BZ_EVENT|ROUND_START|round=6;players=1\n")
+        pool = Mock()
+        self.assertIsNone(self.player.wait_for_stage(pool))
+        pool.submit.assert_not_called()
+
+    @patch.object(pilot, "wait_rendered")
+    @patch.object(pilot.time, "sleep")
+    def test_roguelite_uses_offer_from_current_prep_once(self, sleep, render):
+        self.load_prep(roguelite=True)
+        tail = self.engine.tail
+        tail.feed("GAUNTLET_EVENT|BOON|player=n_wavetest;event=offer;stage=1;pending=1;owned=0;offer=0HEA\n")
+        sleep.side_effect = lambda _: tail.feed("BZ_EVENT|ROUND_START|round=6;players=1\n")
+        self.player.wait_for_stage()
+        self.player.reflex.station_shopper.pick_boon.assert_called_once_with(1)
+
+    @patch.object(pilot, "wait_rendered")
+    def test_one_map_route_restarts_on_the_next_stage(self, render):
+        self.load_prep(next_map="nazi_zombie_prototype")
+        self.engine.tail.feed("BZ_EVENT|ROUND_START|round=6;players=1\n")
+        self.player.wait_for_stage()
+        self.assertEqual([s["stage"] for s in self.player.stages], ["1", "2"])
+        self.assertEqual(self.player.stages[1]["map"], "nazi_zombie_prototype")

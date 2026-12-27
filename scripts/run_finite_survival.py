@@ -130,6 +130,7 @@ class Player:
         self.stages = []
         self.clear = None
         self.checked_events = 0
+        self.enhanced_round = None
         self.knife_until = self.next_hit = 0
         self.play_start = None
         self.win = controls.find_game_window()
@@ -154,6 +155,8 @@ class Player:
         # Thousands of combat probes accumulate. Only inspect new events on each input.
         for event in tail.events[self.checked_events:]:
             self.checked_events += 1
+            if self.mode == "enhanced" and event.matches("BZ_EVENT", "END_GAME"):
+                raise Wipe()
             if event.family != "GAUNTLET_EVENT":
                 continue
             if event.event_type == "RUN_WIPE":
@@ -396,7 +399,8 @@ class Player:
                 and self.clear.matches(stage=self.stages[-1]["stage"], map=self.stages[-1]["map"])
                 and stage.matches(stage=self.clear.fields.get("next_stage"), map=self.clear.fields.get("next_map"),
                                   run_id=self.run_id, roguelite=expected_rl)
-                and stage.fields["map"] != self.stages[-1]["map"]
+                # A single included map repeats. Verify advancement by stage and server epoch.
+                and stage.fields["stage"] != self.stages[-1]["stage"]
                 and stage.epoch > self.clear.epoch and stage.epoch == self.engine.tail.epoch
                 and stage.map_name == stage.fields["map"])
 
@@ -416,13 +420,15 @@ class Player:
                     break
                 # In Roguelite Prep, pick an offered Boon automatically when present.
                 if (self.reflex and not boon_picked and stage and self.mode == "roguelite"):
-                    offered = tail.first_since(stage.offset, "GAUNTLET_EVENT", "BOON", event="offered")
-                    if offered and offered.epoch == stage.epoch:
+                    offered = tail.first_since(stage.offset, "GAUNTLET_EVENT", "BOON", event="offer")
+                    if (offered and offered.epoch == stage.epoch and self.expected_transition(stage)
+                            and not tail.first_since(offered.offset, "GAUNTLET_EVENT", "PREP_PHASE_END")):
                         self.reflex.station_shopper.pick_boon(1)
                         boon_picked = True
                 # Use the new map's prep time for inference only. The controls
                 # stay released until the matching solo ROUND_START and render.
-                if (pool and self.reflex and opening is None and stage and self.expected_transition(stage)):
+                if (pool and self.reflex and self.fixed_order is None and opening is None
+                        and stage and self.expected_transition(stage)):
                     prep = tail.first_since(stage.offset, "GAUNTLET_EVENT", "PREP_PHASE_START",
                                             stage=stage.fields["stage"], map=stage.fields["map"])
                     if prep and prep.epoch == stage.epoch:
@@ -448,9 +454,10 @@ class Player:
 
     def confirm_stage(self, stage, first):
         if self.mode == "enhanced":
-            if not first.matches(players="1", round="1"):
+            if stage or not first.matches(players="1", round="1") or not first.map_name:
                 raise RuntimeError("unexpected mode")
-            self.run_id = self.run_id or "enhanced"
+            self.enhanced_round = first
+            self.run_id = "enhanced"
             self.play_start = self.play_start or self.elapsed()
             wait_rendered(self.engine.display_name, self.win, self.out / "probe.png",
                           min(120, self.seconds - self.elapsed()), 20)
@@ -489,13 +496,20 @@ class Player:
                 time.sleep(1.5)
                 self.engine.tail.poll()
                 self.snap("end")
-                wipe = self.engine.tail.first_since(0, "GAUNTLET_EVENT", "RUN_WIPE")
+                if self.mode == "enhanced":
+                    first = self.enhanced_round
+                    wipe = first and self.engine.tail.first_since(first.offset + 1, "BZ_EVENT", "END_GAME")
+                    matched = (wipe and wipe.epoch == first.epoch and wipe.map_name == first.map_name
+                               and wipe.matches(map=first.map_name))
+                else:
+                    wipe = self.engine.tail.first_since(0, "GAUNTLET_EVENT", "RUN_WIPE")
+                    matched = wipe and self.run_id and wipe.matches(run_id=self.run_id)
                 if self.reflex:
                     played = self.history and self.reflex.acted()
                 else:
                     played = any(c["action"] != "idle" or c["move"] != "still" or c["turn"] or c["pitch"]
                                  for c in self.history)
-                if self.run_id and wipe.matches(run_id=self.run_id) and played:
+                if matched and played:
                     result.update(outcome="wipe", wipe=wipe.fields)
                     summary = self.engine.tail.first_since(wipe.offset, "GAUNTLET_EVENT", "RUN_SUMMARY")
                     if summary:

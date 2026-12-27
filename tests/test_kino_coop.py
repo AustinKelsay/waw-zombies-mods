@@ -435,6 +435,54 @@ class TwoLaunchers(unittest.TestCase):
 
 
 class Readiness(unittest.TestCase):
+    def test_quitting_host_is_unavailable_until_a_new_socket_and_lobby(self):
+        host = coop.Host(play.Start(play.KINO, "roguelite"), 28960)
+        self.enterContext(host.serve("127.0.0.1", 0))
+        guest = coop.Guest(host.issue_invite())
+        socket = "Opening IP socket: localhost:28960\n"
+        lobby = ("      dvar set systemlinkpartyandhost 1\n      dvar set ui_mapname kinodertoten\n"
+                 "      dvar set party_iamhost 1\n")
+        host.observe(socket + lobby)
+        ready = guest.poll()
+        self.assertTrue(ready.ready)
+        host.observe("      dvar set cl_chat_output0 quitting...\n")
+        self.assertEqual(guest.poll(), ready)
+        # WaW can shut down without a Party_StopParty or a change to either host flag.
+        host.observe("quitting...\r\n----- CL_Shutdown -----\r\nUnloaded fastfile code_post_gfx\r\n")
+        self.assertEqual(guest.poll(), replace(ready, ready=False))
+        host.observe(lobby)
+        self.assertFalse(guest.poll().ready)
+        host.advance(play.Start(play.MAPS[1], "roguelite"))
+        self.assertFalse(guest.poll().ready)
+        host.observe(socket + lobby.replace(play.KINO, play.MAPS[1]))
+        self.assertEqual(guest.poll(), replace(ready, map=play.MAPS[1], epoch=2))
+
+    def test_fast_host_exit_withdraws_lobby_before_archiving(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        mod = root / "mods" / play.MOD / "kino"
+        mod.mkdir(parents=True)
+        for name in ("mod.ff", "waw_gauntlet.iwd"):
+            (mod / name).touch()
+        start = play.Start(play.KINO, "gauntlet", lobby=True)
+        host = coop.Host(start, 28960)
+
+        def game(command, folder, logfile, *args, **kwargs):
+            logfile.write_text("Opening IP socket: localhost:28960\n      dvar set systemlinkpartyandhost 1\n"
+                               "      dvar set party_iamhost 1\n      dvar set ui_mapname kinodertoten\n")
+            host.observe_file(logfile)
+            self.assertTrue(host.state.ready)
+            return 0
+
+        archive = play.archive
+
+        def check_archive(logfile, saved, coordinator):
+            self.assertFalse(host.state.ready)
+            archive(logfile, saved, coordinator)
+
+        with patch.object(play.build, "verify_lan"), patch.object(play, "launch", game), \
+                patch.object(play, "archive", check_archive):
+            self.assertEqual(play.run(start, root, ["game"], root, root / "sessions", coordinator=host), 0)
+
     def test_lobby_edits_keep_guests_running_and_new_guests_can_join(self):
         first, second = play.MAPS[1:3]
         host = coop.Host(play.Start(first, "gauntlet"), 28960)

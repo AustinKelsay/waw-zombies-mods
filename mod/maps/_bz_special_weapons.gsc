@@ -1166,8 +1166,10 @@ bz_special_fire_multi_crossbow( player, weapon_name )
 
 	eye = player GetEye();
 	base_angles = player GetPlayerAngles();
-	is_pap = bz_special_is_weapon_single_pap( player, "bz_multi_crossbow" );
-	is_dpap = bz_state_is_weapon_double_pap( player, "bz_multi_crossbow" );
+	// The weapon-change watcher prunes the replaced base gun. Read the actual
+	// variant and keep its upgrade on each bolt through impact and detonation.
+	is_pap = bz_special_is_weapon_single_pap( player, weapon_name );
+	is_dpap = bz_state_is_weapon_double_pap( player, weapon_name );
 	round_num = bz_special_get_current_round();
 	max_range = 1600;
 
@@ -1553,9 +1555,9 @@ bz_special_detonate_crossbow_bolt( player, bolt, is_double_pap, round_num )
 		r = bz_special_get_current_round();
 	}
 	is_pap = false;
-	if ( IsDefined( bolt.bz_is_pap ) && bolt.bz_is_pap )
+	if ( IsDefined( bolt.bz_is_pap ) )
 	{
-		is_pap = true;
+		is_pap = bolt.bz_is_pap;
 	}
 	else if ( IsDefined( player ) && bz_special_is_weapon_single_pap( player, "bz_multi_crossbow" ) )
 	{

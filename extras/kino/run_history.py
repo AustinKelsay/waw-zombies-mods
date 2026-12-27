@@ -31,7 +31,7 @@ def events(path):
                 yield match[1].decode(), dict(pair.split("=", 1) for pair in pairs if "=" in pair)
 
 
-def parse(paths):
+def parse(paths, *, continuations=None):
     """One launcher session may restart WaW between stock maps and Kino."""
     result = []
     card = None
@@ -76,6 +76,8 @@ def parse(paths):
                         card = dict(id=epoch, date=date, mode=mode, players=0, round=0, clears=0,
                                     downs=0, bounties=0, elites=0, wipe=False, maps={})
                         result.append(card)
+                    elif continuations is not None and epoch != card["id"]:
+                        continuations.add(epoch)
                     card["players"] = max(card["players"], players, number(f.get("players")))
                     card["round"] = max(card["round"], rnd)
                     card["maps"][current] = max(card["maps"].get(current, 0), rnd)
@@ -118,13 +120,29 @@ def read(root, steam_logs):
         groups = [[log] for log in steam_logs]
         sessions = root / "sessions"
         if sessions.is_dir() and not sessions.is_symlink():
-            groups.extend(sorted(folder.glob("*.log")) for folder in sessions.iterdir()
-                          if folder.is_dir() and not folder.is_symlink())
+            for folder in sessions.iterdir():
+                if not folder.is_dir() or folder.is_symlink():
+                    continue
+                route = []
+                for log in sorted(folder.glob("*.log")):
+                    # play.run archives an unrelated old console.log before each package starts.
+                    if log.name.endswith("-previous.log"):
+                        groups.append([log])
+                    else:
+                        route.append(log)
+                groups.append(route)
+        continuations = set()
         for group in groups:
-            for card in parse(group):
+            for card in parse(group, continuations=continuations):
                 old = cards.get(card["id"])
-                if old is None or (card["round"], card["clears"]) >= (old.get("round", 0), old.get("clears", 0)):
+                # A second copy can end earlier in the same round, even before a wipe.
+                if old is None or all(card[key] >= old[key] for key in
+                                      ("round", "clears", "wipe", "downs", "elites", "bounties", "players")):
                     cards[card["id"]] = card
+        # A refresh while Kino was running could have cached its live log alone.
+        # Once archived, its counters belong to the first map's scorecard.
+        for epoch in continuations:
+            cards.pop(epoch, None)
         rows = sorted(cards.values(), key=lambda row: row["date"], reverse=True)
         if rows != saved:
             try:

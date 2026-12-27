@@ -837,6 +837,28 @@ class TestAcidSprayerWeapon(unittest.TestCase):
             gsc.call(BZ_ELEM_NEW_MOD, "bz_elem_new_tick_acid_puddle", puddle_other)
             self.assertEqual(len(z_balcony.damage_events), hits)
 
+    def test_acid_stream_melt_has_a_separate_cooldown_per_shooter(self) -> None:
+        _, gsc, host = _setup_elem_new_env()
+        guest = ElemNewFakeEntity("Guest", ent_num=1, is_player=True)
+        guest.give_weapon("bz_acid_sprayer", make_current=True)
+        gsc.players.append(guest)
+        zombie = ElemNewFakeEntity("Target", ent_num=40, is_player=False, origin=(180.0, 0.0, 0.0))
+        zombie.set_field("health", 2000)
+        gsc.ai_enemies.append(zombie)
+
+        # The stock 15-point hit is 18 after Brittle. Each shooter adds 69 every 200 ms.
+        for shooter, ms, expected in (
+            (host, 5000, 87), (guest, 5050, 87), (host, 5199, 18),
+            (host, 5200, 87), (guest, 5249, 18), (guest, 5250, 87),
+        ):
+            gsc.sim_time_ms = ms
+            damage = gsc.call(
+                BZ_HOOKS_MOD, "bz_actor_damage_dispatch", zombie, shooter, shooter, 15, 0,
+                "MOD_BURNED", "bz_acid_sprayer", zombie.get_field("origin"), UNDEFINED, "torso_upper", 0,
+            )
+            self.assertEqual(damage, expected, ms)
+        self.assertEqual(gsc.level.get_field("bz_acid_puddles").size, 2)
+
     def test_acid_gas_stream_mod_burned_applies_melt_and_coop_puddles_do_not_evict_teammates(self) -> None:
         _, gsc, p1 = _setup_elem_new_env(map_name="nazi_zombie_factory", pap_enabled=True)
         gsc.call(r"maps\_bz_elem_stock", "bz_elem_stock_register")
@@ -868,7 +890,9 @@ class TestAcidSprayerWeapon(unittest.TestCase):
         )
         self.assertEqual(dmg, 87)  # 15 * 1.25 brittle + the 69 round-1 direct floor
         self.assertAlmostEqual(float(z_stream.get_field("moveplaybackrate")), 0.60)
-        self.assertGreater(int(z_stream.get_field("bz_acid_brittle_until")), 6000)
+        # The immediate splash and puddle must not shorten the 2.5 s stream debuff.
+        self.assertEqual(z_stream.get_field("bz_acid_brittle_until"), 8500)
+        self.assertEqual(z_stream.get_field("bz_acid_slow_until"), 8500)
         self.assertFalse(bool(z_stream.get_field("bz_flame_dot_active")))
         self.assertEqual(gsc.level.get_field("bz_acid_puddles").size, 1)
 
