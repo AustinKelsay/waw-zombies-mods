@@ -514,7 +514,7 @@ parse_non_negative_int( str )
 	return val;
 }
 
-record_player_points( player_guid, player_name, points )
+record_player_points( player_guid, player_name, points, previous_key )
 {
 	key = make_player_key( player_guid, player_name );
 	if ( key == "" )
@@ -549,6 +549,10 @@ record_player_points( player_guid, player_name, points )
 			}
 
 			entry_key = pair[0];
+			if ( IsDefined( previous_key ) && entry_key == previous_key )
+			{
+				continue;
+			}
 			entry_pts = parse_non_negative_int( pair[1] );
 			if ( !IsDefined( entry_pts ) )
 			{
@@ -627,7 +631,7 @@ lookup_ledger_key( target_key )
 	return undefined;
 }
 
-get_recorded_player_points( player_guid, player_name )
+get_recorded_player_points( player_guid, player_name, claim_fallback )
 {
 	guid_key = make_guid_key( player_guid );
 	if ( guid_key != "" )
@@ -642,7 +646,14 @@ get_recorded_player_points( player_guid, player_name )
 	name_key = make_name_key( player_name );
 	if ( name_key != "" )
 	{
-		return lookup_ledger_key( name_key );
+		name_pts = lookup_ledger_key( name_key );
+		// Restore and mid-join rewards both spend the name fallback. Move it
+		// to the GUID so a later player using that name cannot claim it again.
+		if ( IsDefined( name_pts ) && guid_key != "" && IsDefined( claim_fallback ) && claim_fallback )
+		{
+			record_player_points( player_guid, player_name, name_pts, name_key );
+		}
+		return name_pts;
 	}
 
 	return undefined;
@@ -650,7 +661,7 @@ get_recorded_player_points( player_guid, player_name )
 
 resolve_player_starting_points( player_guid, player_name, starting_round )
 {
-	recorded = get_recorded_player_points( player_guid, player_name );
+	recorded = get_recorded_player_points( player_guid, player_name, true );
 	return maps\_gauntlet_rules::apply_points_floor( recorded, starting_round );
 }
 
@@ -867,7 +878,7 @@ clear_spectator_players()
 	SetDvar( "gauntlet_spectators", "" );
 }
 
-// Pure roster classification and starting-points resolver for Stage init and late joins.
+// Resolve the roster and claim carried points for Stage init and late joins.
 // Roles:
 //   - "spectator":    player was dead/spectating at Stage Clear (or currently spectating)
 //   - "late_joiner":  no prior Run points record exists -> receives Stage Points Floor
@@ -877,7 +888,7 @@ clear_spectator_players()
 resolve_player_roster_entry( player_guid, player_name, starting_round, was_spectator, is_late_join )
 {
 	player_key = make_player_key( player_guid, player_name );
-	recorded = get_recorded_player_points( player_guid, player_name );
+	recorded = get_recorded_player_points( player_guid, player_name, true );
 	floor_points = maps\_gauntlet_rules::get_points_floor( starting_round );
 	target_points = maps\_gauntlet_rules::apply_points_floor( recorded, starting_round );
 

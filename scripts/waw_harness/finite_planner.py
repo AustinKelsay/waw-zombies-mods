@@ -26,7 +26,8 @@ BARRIER_INTERACT_RADIUS = 62.0
 BOX_INTERACT_RADIUS = 46.0
 
 STARTER_PISTOLS = frozenset({"colt", "m1911"})
-PREFERRED_STARTER_WALLS = ("m1carbine", "gewehr43", "kar98k")
+CARBINE_WALLS = ("m1carbine", "gewehr43")
+PREFERRED_STARTER_WALLS = (*CARBINE_WALLS, "kar98k")
 LOW_AMMO_TOTAL = 30
 URGENT_AMMO_TOTAL = 15
 DEFAULT_PERK_PRIORITY: tuple[str, ...] = (
@@ -216,6 +217,11 @@ class GoalPlanner:
             if d_eye >= dist or d_dest >= dist:
                 continue
             seg = _point_to_segment_2d(b.x, b.y, eye[0], eye[1], dest.x, dest.y)
+            # Near either endpoint a side door can be close to the segment
+            # while lying almost perpendicular to the trip. Outside Use range,
+            # require more distance along the route than across it at both ends.
+            if seg > BARRIER_INTERACT_RADIUS and min(d_eye, d_dest) < math.sqrt(2) * seg:
+                continue
             if seg <= 185.0:
                 return True
         return False
@@ -321,7 +327,9 @@ class GoalPlanner:
             return None
         return None
 
-    def _next_unowned_perk(self, world: WorldState, tokens: list[str], *, any_affordable: bool) -> catalog.StationItemSpec | None:
+    def _next_unowned_perk(
+        self, world: WorldState, tokens: list[str], *, any_affordable: bool, reserve: int,
+    ) -> catalog.StationItemSpec | None:
         for token in tokens:
             try:
                 spec = catalog.perk_item_spec(token, price_pct=world.price_pct)
@@ -336,7 +344,7 @@ class GoalPlanner:
                     spec = catalog.perk_item_spec(spec.item, price_pct=world.price_pct)
             if spec.category == "apex" and spec.item in world.apex_perks:
                 continue
-            if any_affordable and world.balance < spec.cost:
+            if any_affordable and world.balance < spec.cost + reserve:
                 continue
             return spec
         return None
@@ -370,7 +378,7 @@ class GoalPlanner:
                 tokens = [m.item for m in rl_sorted]
             if not any(catalog.parse_perk_token(t)[1] in rl_by_perk for t in tokens):
                 tokens = [m.item for m in rl_sorted]
-            spec = self._next_unowned_perk(world, tokens, any_affordable=True)
+            spec = self._next_unowned_perk(world, tokens, any_affordable=True, reserve=reserve)
             if spec is not None and spec.item in rl_by_perk:
                 machine = rl_by_perk[spec.item]
                 if world.balance >= spec.cost + reserve:
@@ -403,7 +411,7 @@ class GoalPlanner:
                 tokens = [first, *(p for p in DEFAULT_PERK_PRIORITY if p != first)]
             else:
                 tokens = list(DEFAULT_PERK_PRIORITY)
-        spec = self._next_unowned_perk(world, tokens, any_affordable=any_affordable)
+        spec = self._next_unowned_perk(world, tokens, any_affordable=any_affordable, reserve=reserve)
         if spec is None or world.balance < spec.cost + reserve:
             return None
         goal = PlannedGoal(
@@ -553,37 +561,49 @@ class GoalPlanner:
             else:
                 effective_goal = "perks"
 
-        # 2. If holding only the starter pistol while pursuing a mid/late-game goal,
-        # arm with an affordable same-floor starter wall rifle first.
-        if (now >= next_shop_at and base_weapon in STARTER_PISTOLS
-                and effective_goal not in ("rifle", "hold")):
+        # 2. Save for a semi-auto on a carbine order even when its wall is
+        # temporarily backed off. Keep the bolt-action fallback on other maps.
+        want_carbine = effective_goal == "carbine" and any(
+            world.interactables.get("stock_wall", w) for w in CARBINE_WALLS
+        )
+        if now >= next_shop_at and base_weapon in STARTER_PISTOLS and effective_goal != "rifle":
             starter = self._starter_gun_goal(world, sample, eye, now)
-            if starter is not None:
+            if starter is not None and (not want_carbine or starter.item in CARBINE_WALLS):
                 return starter
 
-        # 3. Routine ammo refill on an owned wall gun before spending on perks/upgrades.
-        if now >= next_shop_at:
+        # 3. A reload alone should not divert an affordable first perk trip.
+        # Urgent refills already won above. At low ammo the perk budget keeps
+        # enough for a refill, and a blocked shop still yields to the wall.
+        refill = None
+        if now >= next_shop_at and effective_goal in ("thompson", "carbine", "center", "perks"):
             refill_obj = self._needs_ammo_refill(world, sample, eye)
-            if refill_obj is not None and effective_goal in ("thompson", "carbine", "center", "perks", "explore"):
-                planned = self._stock_wall_goal(
+            if refill_obj is not None:
+                refill = self._stock_wall_goal(
                     world, eye, refill_obj.item, sample, now, save_combined=False, reason="routine_refill",
                 )
-                if planned is not None:
-                    return planned
+        first = order.get("first", "save_gun")
+        perk_before_smg = (
+            effective_goal == "thompson" and base_weapon != "thompson"
+            and first in catalog.STANDARD_PERK_COSTS and first not in world.perks
+        )
+        armed_carbine = effective_goal == "carbine" and base_weapon in CARBINE_WALLS
+        if effective_goal in ("center", "perks") or armed_carbine or perk_before_smg:
+            if now < next_perk_at or (refill is not None and world.perks):
+                return refill
+            perk = self._perk_goal(
+                world, sample, eye, order, now, tokens_override=[first] if perk_before_smg else None,
+            )
+            if perk is not None and perk.kind != "barrier":
+                return perk
+            return refill or perk
+        if refill is not None:
+            return refill
 
-        # 4. Goal-specific planning (all driven by WorldState.interactables!).
-        if effective_goal == "center":
-            if now >= next_perk_at:
-                return self._perk_goal(world, sample, eye, order, now, any_affordable=True)
-            return None
-
+        # 4. Goal-specific purchases.
         if effective_goal in ("carbine", "rifle"):
             if now < next_shop_at:
                 return None
-            if effective_goal == "rifle":
-                target_items = ("kar98k",)
-            else:
-                target_items = ("m1carbine", "gewehr43", "kar98k")
+            target_items = CARBINE_WALLS if want_carbine else ("kar98k",)
             for weapon_item in target_items:
                 if base_weapon == weapon_item:
                     # Already own it; pivot to perks when affordable.
@@ -598,16 +618,6 @@ class GoalPlanner:
             return None
 
         if effective_goal == "thompson":
-            first = order.get("first", "save_gun")
-            # Optional perk-first before opening barriers for the SMG.
-            if first in catalog.STANDARD_PERK_COSTS and first not in world.perks and base_weapon != "thompson":
-                if now >= next_perk_at:
-                    perk_plan = self._perk_goal(
-                        world, sample, eye, order, now, tokens_override=[first], any_affordable=False,
-                    )
-                    if perk_plan is not None:
-                        return perk_plan
-                return None
             if base_weapon != "thompson":
                 if now >= next_shop_at:
                     save_combined = first != "gun"
@@ -626,9 +636,9 @@ class GoalPlanner:
                 )
             return None
 
-        if effective_goal == "perks" or "perk" in order:
+        if "perk" in order:
             if now >= next_perk_at:
-                return self._perk_goal(world, sample, eye, order, now, any_affordable=("perk" not in order))
+                return self._perk_goal(world, sample, eye, order, now)
             return None
 
         if effective_goal == "class" or "class_id" in order:

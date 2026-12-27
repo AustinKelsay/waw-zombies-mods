@@ -3615,7 +3615,15 @@ bz_stations_on_menu_response( player, menu, response )
 	}
 	else if ( category == "pap" )
 	{
-		if ( item_id == "single_pap" )
+		// A switch can finish between the press's HUD poll and the click. Refresh the
+		// offer before charging for a different gun. The Cluster Grenade is independent.
+		if ( source == "ui" && ( item_id == "single_pap" || item_id == "double_pap" ) &&
+			weapon_name != player.bz_pap_ui_weapon )
+		{
+			res = bz_make_purchase_result( "weapon_changed", item_id, 0, bz_state_get_score_safe( player ) );
+			res.feedback = "Weapon changed. Check the new offer.";
+		}
+		else if ( item_id == "single_pap" )
 		{
 			res = bz_stations_try_buy_single_pap( player, weapon_name );
 		}
@@ -3640,10 +3648,26 @@ bz_stations_on_menu_response( player, menu, response )
 	}
 	else if ( category == "companion" )
 	{
+		// The same row can immediately sell another hire or the next, more expensive
+		// tier. Ignore a second delivery in the same server frame, keeping the receipt.
+		if ( source == "ui" && IsDefined( player.bz_companion_paid_ms ) &&
+			IsDefined( player.bz_companion_paid_ms[item_id] ) && player.bz_companion_paid_ms[item_id] == GetTime() )
+		{
+			bz_stations_emit_purchase_event( player, norm_menu, category, item_id, "duplicate", 0, bz_state_get_score_safe( player ), source );
+			return true;
+		}
 		// Companions module installs this pointer at registration (zero cross-file refs).
 		if ( IsDefined( level.bz_companions_try_buy_fn ) )
 		{
 			res = [[ level.bz_companions_try_buy_fn ]]( player, item_id );
+			if ( source == "ui" && res.status == "ok" )
+			{
+				if ( !IsDefined( player.bz_companion_paid_ms ) )
+				{
+					player.bz_companion_paid_ms = [];
+				}
+				player.bz_companion_paid_ms[item_id] = GetTime();
+			}
 		}
 		else
 		{

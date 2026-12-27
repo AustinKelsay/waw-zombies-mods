@@ -143,6 +143,30 @@ class TestGauntletStatePersistence(unittest.TestCase):
         ledger_raw = self.dvars.get("gauntlet_player_points")
         self.assertEqual(ledger_raw.count("g_10001="), 1)
 
+    def test_rejoining_with_guid_claims_lan_points_once(self) -> None:
+        self.gsc.call(STATE_MOD, "record_player_points", 0, "Takeo", 8750)
+        self.gsc.call(STATE_MOD, "record_player_points", 0, "Tank", 4200)
+        self.gsc.call(STATE_MOD, "mark_player_disconnected", 0, "Takeo")
+        # A lookup alone must not bind the balance to a GUID.
+        self.assertEqual(self.gsc.call(STATE_MOD, "get_recorded_player_points", 20002, "Takeo"), 8750)
+        entry = self.gsc.call(STATE_MOD, "resolve_player_roster_entry", 20001, "Takeo", 13, False, True)
+        self.assertEqual((entry.role, entry.points), ("reconnecting", 8750))
+        self.assertEqual(self.gsc.call(STATE_MOD, "get_recorded_player_points", 20001, "Renamed"), 8750)
+        self.gsc.call(STATE_MOD, "clear_player_disconnected", 20001, "Takeo")
+
+        # After spending 7,000 and changing names, the old name must not pay again.
+        self.gsc.call(STATE_MOD, "record_player_points", 20001, "Renamed", 1750)
+        other = self.gsc.call(STATE_MOD, "resolve_player_roster_entry", 20002, "TAKEO", 13, False, True)
+        self.assertEqual((other.role, other.points), ("late_joiner", 1300))
+        self.assertEqual(self.gsc.call(STATE_MOD, "get_recorded_player_points", 20001, "Renamed"), 1750)
+        self.assertEqual(self.gsc.call(STATE_MOD, "get_recorded_player_points", 0, "Tank"), 4200)
+
+    def test_guid_balance_does_not_consume_another_players_name_record(self) -> None:
+        self.dvars.set("gauntlet_player_points", "n_takeo=8750;g_20001=0")
+        entry = self.gsc.call(STATE_MOD, "resolve_player_roster_entry", 20001, "Takeo", 13, False, True)
+        self.assertEqual((entry.carried, entry.points), (0, 1300))
+        self.assertEqual(self.gsc.call(STATE_MOD, "get_recorded_player_points", 0, "Takeo"), 8750)
+
     def test_corrupt_and_missing_dvar_resilience(self) -> None:
         # Completely empty dvar store -> clean inactive defaults
         empty = self.gsc.call(STATE_MOD, "load_run_state")

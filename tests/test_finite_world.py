@@ -324,6 +324,32 @@ class InteractableRegistryTests(unittest.TestCase):
 
 
 class WorldStateTests(unittest.TestCase):
+    def test_restored_names_and_bounty_balance_from_live_event_formats(self):
+        tail = LogTail(None)
+        tail.feed(
+            "BZ_EVENT|PERK_APPLIED|player=WaveTest;tier=1;perk=staminup\n"
+            "BZ_EVENT|PERK_APPLIED|player=WaveTest;tier=2;perk=juggernog\n"
+            "BZ_EVENT|PERK_APPLIED|player=WaveTest;tier=apex;perk=second_chance\n"
+            "BZ_EVENT|GAUNTLET_BZ_RESTORED|player=n_wavetest;map=nazi_zombie_asylum;class=none;"
+            "t1=2;t2=1;apex=1;gear=fr:4;weapons=ac:2,cr:1;bz_weapons=2;bz_dpap=1\n"
+            "GAUNTLET_EVENT|BOUNTY_PAID|slot=0;amount=1500;score=2262\n"
+        )
+        world = WorldState(map_name="nazi_zombie_asylum")
+        world.sync_from_events(tail.events)
+        self.assertEqual(world.balance, 2262)
+        self.assertEqual(world.perks, {"staminup", "juggernog"})
+        self.assertEqual(world.perks_t2, {"juggernog"})
+        self.assertEqual(world.apex_perks, {"second_chance"})
+        self.assertEqual(world.double_pap_weapons, {"bz_acid_sprayer"})
+        self.assertEqual(world.restored_gear, {"fr": 4})
+
+    def test_perk_loss_obeys_insurance_and_allows_repurchase(self):
+        for insured in ("0", "1"):
+            world = WorldState(perks={"juggernog"}, perks_t2={"juggernog"}, apex_perks={"lucky"})
+            world.sync_from_events([_event("BZ_EVENT", "PERK_DOWN_RESET", offset=1, insured=insured)])
+            self.assertFalse(world.perks | world.perks_t2)
+            self.assertEqual(world.apex_perks, {"lucky"} if insured == "1" else set())
+
     def test_sync_from_events_full_lifecycle_and_cursor_filtering(self):
         world = WorldState(map_name="nazi_zombie_prototype")
         world.interactables.seed_fallback_from_catalog("nazi_zombie_prototype")
@@ -337,7 +363,7 @@ class WorldStateTests(unittest.TestCase):
             _event("GAUNTLET_EVENT", "POINTS_APPLIED", offset=100, points=3500, start_round=2, map="nazi_zombie_prototype"),
             _event("GAUNTLET_EVENT", "PERKS_RESTORED", offset=110, perks="specialty_armorvest,specialty_fastreload"),
             _event(
-                "GAUNTLET_EVENT",
+                "BZ_EVENT",
                 "GAUNTLET_BZ_RESTORED",
                 offset=120,
                 map="nazi_zombie_prototype",

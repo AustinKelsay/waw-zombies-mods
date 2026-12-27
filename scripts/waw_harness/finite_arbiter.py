@@ -28,6 +28,9 @@ DEFAULT_AXES: dict[str, dict[str, float | int]] = {
 CLOSE_PITCH_DIST_UNITS = 55.0
 CLOSE_PITCH_MAX_COUNTS = 60
 INTERACT_SAFE_THREAT_UNITS = 235.0
+# The planner stops proposing combat aim outside this radius when navigating.
+# A larger camera exclusion zone would reject the only available turn.
+NAV_THREAT_UNITS = 240.0
 FORWARD_SPRINT_KEYS = frozenset({"w", "wa", "wd"})
 FORBIDDEN_ESCAPE_CAMERA_SOURCES = frozenset({"sprint_breakaway", "evade_spin", "escape_spin"})
 WEAPON_BUSY_BLOCKED_ACTIONS = frozenset({
@@ -390,38 +393,27 @@ class CombatProposer:
         sample: combat.CombatSample,
         visible: tuple[combat.ZombieTarget, ...],
     ) -> combat.ZombieTarget:
-        by_id = {t.entity: t for t in visible}
-        tracked = by_id.get(self.target) if self.target is not None else None
-        if tracked is None:
-            chosen = min(visible, key=lambda t: (math.dist(t.position, sample.eye), t.entity))
-            self.target = chosen.entity
-            return chosen
+        ranked = sorted(visible, key=lambda t: (math.dist(t.position, sample.eye), t.entity))
+        nearest = ranked[0]
+        nearest_dist = math.dist(nearest.position, sample.eye)
+        tracked = next((t for t in ranked if t.entity == self.target), nearest)
         tracked_dist = math.dist(tracked.position, sample.eye)
-        if tracked_dist <= combat.KNIFE_RANGE_UNITS:
-            return tracked
-        near = [
-            (math.dist(other.position, sample.eye), other.entity, other)
-            for other in visible
-            if other.entity != tracked.entity
-            and math.dist(other.position, sample.eye) <= combat.KNIFE_HOLD_RADIUS_UNITS
-        ]
-        if not near:
-            return tracked
-        near.sort(key=lambda row: (row[0], row[1]))
-        chosen = None
-        if tracked_dist > combat.KNIFE_HOLD_RADIUS_UNITS:
-            chosen = near[0][2]
-        else:
-            in_range = [
-                row for row in near
-                if row[0] <= combat.KNIFE_RANGE_UNITS and self._in_knife_cone(sample, row[2])
-            ]
-            if in_range:
-                chosen = in_range[0][2]
-        if chosen is not None:
-            self.target = chosen.entity
-            return chosen
-        return tracked
+        chosen = tracked
+        if nearest_dist <= combat.KNIFE_RANGE_UNITS:
+            # The cone gates the strike, not the turn. Keep a reachable target in
+            # front, otherwise turn to face an immediate threat before it hits.
+            reachable = [t for t in ranked if math.dist(t.position, sample.eye) <= combat.KNIFE_RANGE_UNITS]
+            aligned = [t for t in reachable if self._in_knife_cone(sample, t)]
+            candidates = aligned or reachable
+            chosen = tracked if tracked in candidates else candidates[0]
+        elif nearest_dist <= combat.KNIFE_HOLD_RADIUS_UNITS < tracked_dist:
+            chosen = nearest
+        elif nearest_dist <= INTERACT_SAFE_THREAT_UNITS and tracked_dist > 2 * nearest_dist:
+            # Break a distant lock for a closing threat, without switching on
+            # every small change in the ordering of a group.
+            chosen = nearest
+        self.target = chosen.entity
+        return chosen
 
     def _closing(self, entity: int, distance: float, now: float) -> bool:
         history = self.last_distance.setdefault(entity, [])
@@ -614,7 +606,10 @@ class CombatProposer:
         # 1. Melee preference (melee style, Bowie/War Club + Brawler, Blade Boomerang).
         nearest_dist = min(math.dist(t.position, sample.eye) for t in visible)
         if self.weapons.prefer_melee(sample, nearest_dist, style, melee_slot, perk_set):
-            melee_target = min(visible, key=lambda t: (math.dist(t.position, sample.eye), t.entity))
+            # Keep the strike selected above even if another zombie is closer behind us.
+            melee_target = target
+            if nearest_dist > combat.KNIFE_RANGE_UNITS:
+                melee_target = min(visible, key=lambda t: (math.dist(t.position, sample.eye), t.entity))
             m_dist = math.dist(melee_target.position, sample.eye)
             m_off = combat.pose_error(melee_target.position, sample.eye, sample.yaw, sample.pitch) or raw_offset
             m_angle = math.hypot(*m_off)
@@ -1148,7 +1143,7 @@ class ActionArbiter:
             if aim.source in FORBIDDEN_ESCAPE_CAMERA_SOURCES and threats_active:
                 reject("aim", aim.source, "escape_cannot_spin_camera")
                 continue
-            if aim.source == "navigation" and threats_active and (has_combat_aim or threat_distance <= 320.0):
+            if aim.source == "navigation" and threats_active and (has_combat_aim or threat_distance <= NAV_THREAT_UNITS):
                 reject("aim", aim.source, "combat_owns_camera")
                 continue
             eligible_aims.append(aim)

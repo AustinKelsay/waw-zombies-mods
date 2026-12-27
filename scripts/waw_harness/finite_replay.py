@@ -288,6 +288,54 @@ def _sample_or_minimal(record: dict[str, Any], ts: float) -> combat.CombatSample
     return None
 
 
+def final_engagement(records: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Describe the last three game seconds observed on a single map.
+
+    Engine time can run slower than wall time. A visible target is evidence
+    of proximity only, not proof of which actor dealt the killing hit.
+    """
+    window = []
+    for row in reversed(records):
+        sample = row.get("sample")
+        if not sample or "engine_ms" not in sample:
+            continue
+        if not window:
+            last = sample
+            context = row.get("context") or {}
+        elif (sample.get("epoch") != last.get("epoch")
+              or sample.get("generation") != last.get("generation")
+              or not 0 <= last["engine_ms"] - sample["engine_ms"] <= FINAL_WINDOW_S * 1000):
+            break
+        window.append(row)
+    if not window:
+        return None
+
+    closest = None
+    peak_nearby = 0
+    actions = Counter()
+    for row in window:
+        sample = row["sample"]
+        distances = [math.dist(sample["eye"], target["position"]) for target in sample.get("targets", ())]
+        if distances:
+            nearest = min(distances)
+            closest = nearest if closest is None else min(closest, nearest)
+            peak_nearby = max(peak_nearby, sum(d <= 130 for d in distances))
+        action = (row.get("dispatched") or {}).get("weapon_action")
+        if action and action != "wait":
+            actions[action] += 1
+
+    return {
+        "observed_ms": last["engine_ms"] - window[-1]["sample"]["engine_ms"],
+        "samples": len(window),
+        "map": context.get("map"), "round": context.get("round"), "balance": context.get("balance"),
+        "weapon": last.get("weapon"), "clip": last.get("clip"), "reserve": last.get("stock"),
+        "reloading": context.get("reloading"), "perks": context.get("perks"),
+        "nearest_visible_units": round(closest, 1) if closest is not None else None,
+        "peak_visible_within_130": peak_nearby,
+        "weapon_actions": dict(actions),
+    }
+
+
 def summarize_trace(
     records: list[dict[str, Any]],
     *,
@@ -438,6 +486,7 @@ def summarize_trace(
 
     return {
         "ticks": ticks,
+        "final_engagement": final_engagement(records),
         "samples": samples,
         "looks": looks,
         "fires": fires,

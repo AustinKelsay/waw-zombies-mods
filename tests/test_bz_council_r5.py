@@ -754,9 +754,39 @@ class TestCouncilRound5Fixes(unittest.TestCase):
         self.assertIn("bz_refund = Int( player.bz_last_box_cost );", patched)
         self.assertIn("player.bz_last_box_cost = undefined;", patched)
         self.assertIn("player.score += bz_refund;", patched)
-        self.assertIn("if ( !IsDefined( level.intermission ) || !level.intermission )", patched)
+        self.assertIn("IsDefined( player.bz_last_box_cost ) && ( !IsDefined( level.intermission ) || !level.intermission )", patched)
         self.assertIn("else", patched)
         self.assertIn("player maps\\_zombiemode_score::add_to_player_score( 950 );", patched)
+
+        # Spending deducts only from score. A refund must not advance the
+        # team's earned-points threshold for the next Power-up.
+        dvars = _make_enhanced_dvars()
+        rt = GauntletBzRuntime(MOD_ROOT, dvars)
+        refund = patched[patched.index("treasure_chest_weapon_spawn("):patched.index("weapon_give(")]
+        for module, source in (
+            ("maps/box", refund),
+            ("maps/_zombiemode_score", "set_player_score_hud() { return; }\n"
+             "add_to_player_score( amount ) { self.stock_award = amount; }"),
+        ):
+            rt._modules[module] = BzGscParser(tokenize(source, filename=module), filename=module).parse_module()
+        player = _make_player(rt, "7", "Broker")
+        rt.call("maps/box", "treasure_chest_weapon_spawn", UNDEFINED, UNDEFINED)
+        for price in (475, 950):
+            player.set_field("score", 2000 - price)
+            player.set_field("score_total", 4500)
+            player.set_field("bz_last_box_cost", price)
+            for _ in range(2):
+                rt.call("maps/box", "treasure_chest_weapon_spawn", UNDEFINED, player)
+                self.assertEqual(player.get_field("score"), 2000)
+                self.assertEqual(player.get_field("score_total"), 4500)
+                self.assertIs(player.get_field("bz_last_box_cost"), UNDEFINED)
+                self.assertIs(player.get_field("stock_award"), UNDEFINED)
+
+        # Classic uses the original award routine even with no enhanced receipt.
+        dvars.set("gauntlet_enabled", "0")
+        dvars.set("bz_enabled", "0")
+        rt.call("maps/box", "treasure_chest_weapon_spawn", UNDEFINED, player)
+        self.assertEqual(player.get_field("stock_award"), 950)
 
 
 if __name__ == "__main__":

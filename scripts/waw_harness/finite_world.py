@@ -1174,8 +1174,26 @@ class WorldState:
                         if mapped in catalog.STANDARD_PERK_COSTS:
                             self.perks.add(mapped)
 
-            elif _event_matches(event, "GAUNTLET_EVENT", "GAUNTLET_BZ_RESTORED"):
+            elif _event_matches(event, "BZ_EVENT", "GAUNTLET_BZ_RESTORED"):
                 self._apply_bz_restored(fields)
+
+            elif _event_matches(event, "BZ_EVENT", "PERK_APPLIED"):
+                # The bridge summary reports counts. The preceding individual
+                # applications identify restored custom perks and upgrades.
+                perk = fields.get("perk")
+                tier = fields.get("tier")
+                if tier in ("1", "2") and perk in catalog.STANDARD_PERK_COSTS:
+                    self.perks.add(perk)
+                    if tier == "2":
+                        self.perks_t2.add(perk)
+                elif tier == "apex" and perk in catalog.APEX_PERK_COSTS:
+                    self.apex_perks.add(perk)
+
+            elif _event_matches(event, "BZ_EVENT", "PERK_DOWN_RESET"):
+                self.perks.clear()
+                self.perks_t2.clear()
+                if fields.get("insured") not in ("1", "true"):
+                    self.apex_perks.clear()
 
             elif _event_matches(event, "GAUNTLET_EVENT", "ROGUELITE_MACHINE"):
                 if self._same_map_or_unspecified(fields):
@@ -1231,12 +1249,9 @@ class WorldState:
             elif _event_matches(event, "BZ_EVENT", "STATION_PURCHASE"):
                 self._apply_station_purchase(fields)
 
-            elif _event_matches(event, "BZ_EVENT", "STATION_OPEN"):
-                score = _safe_int(fields.get("score"))
-                if score is not None:
-                    self.balance = score
-
-            elif _event_matches(event, "BZT", "COMBAT_SCORE"):
+            elif (_event_matches(event, "BZ_EVENT", "STATION_OPEN")
+                  or _event_matches(event, "GAUNTLET_EVENT", "BOUNTY_PAID")
+                  or _event_matches(event, "BZT", "COMBAT_SCORE")):
                 score = _safe_int(fields.get("score"))
                 if score is not None:
                     self.balance = score

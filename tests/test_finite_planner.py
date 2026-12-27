@@ -69,6 +69,29 @@ class GoalPlannerTests(unittest.TestCase):
         self.assertEqual(g2.kind, "stock_wall")
         self.assertEqual(g2.item, "thompson")
 
+    def test_side_door_does_not_block_affordable_perk_across_factory_courtyard(self):
+        # Der Riese, end of round two. The door is almost perpendicular to
+        # the Station trip. The player can cross the yard without buying it.
+        w = world_mod.WorldState(map_name="nazi_zombie_factory", balance=1580, round_number=2)
+        w.interactables.ingest_probe_records([
+            {"group": "stations", "list": "perks/-293,-140,-2"},
+            {"group": "barriers", "list": "door/356/304/356,304,119/0/750|door/359/304/359,304,94/0/750"},
+        ])
+        gp = planner.GoalPlanner()
+        order = {"goal": "center", "style": "aggressive"}
+        sample = _sample("zombie_gewehr43", 10, 83, eye=(239, 446, 80))
+        goal = gp.plan(w, sample, order, now=10)
+        self.assertIsNotNone(goal)
+        self.assertEqual(goal.item, "quick_revive")
+
+        # A door directly on the path still requires the combined price.
+        w.interactables.ingest_probe_records([
+            {"group": "barriers", "list": "door/-27/153/-27,153,75/0/750"},
+        ])
+        self.assertIsNone(gp.plan(w, sample, order, now=11))
+        w.balance = 2250
+        self.assertEqual(gp.plan(w, sample, order, now=12).item, "door:-27/153")
+
     def test_upper_floor_station_routes_through_debris_barrier_first(self):
         gp = planner.GoalPlanner()
         w = self._world_with_map()
@@ -91,6 +114,66 @@ class GoalPlannerTests(unittest.TestCase):
         self.assertEqual(g.item, "m1carbine")
         self.assertTrue(g.payload["owned"])
         self.assertEqual(g.reason, "urgent_refill")
+
+    def test_carbine_order_saves_for_semi_auto_instead_of_buying_kar98k(self):
+        # Nacht 20261222T221814: the first carbine order came at 500 points with a full Colt.
+        w = world_mod.WorldState(map_name="nazi_zombie_prototype", balance=500)
+        w.interactables.seed_fallback_from_catalog(w.map_name)
+        sample = _sample("zombie_colt", eye=(0, 424, 61))
+        gp = planner.GoalPlanner()
+        self.assertIsNone(gp.plan(w, sample, {"goal": "carbine"}, now=1))
+        self.assertEqual(gp.plan(w, sample, {"goal": "rifle"}, now=2).item, "kar98k")
+        w.balance = 600
+        self.assertEqual(gp.plan(w, sample, {"goal": "carbine"}, now=3).item, "m1carbine")
+        gp.note_unreachable("stock_wall:m1carbine", now=4, reason="turn_stalled")
+        self.assertIsNone(gp.plan(w, sample, {"goal": "carbine"}, now=5))
+
+    def test_carbine_order_falls_back_when_only_bolt_action_is_available(self):
+        w = world_mod.WorldState(map_name="test_arena", balance=500)
+        w.interactables.ingest_probe_records([{"group": "stock_walls", "list": "kar98k/-206,242,60"}])
+        g = planner.GoalPlanner().plan(w, _sample(), {"goal": "carbine"}, now=1)
+        self.assertEqual((g.item, g.cost), ("kar98k", 200))
+
+    def test_first_perk_survives_reload_crossing_routine_refill_threshold(self):
+        # Der Riese 20261222T213747: a reload took reserve from 63 to 53.
+        w = world_mod.WorldState(map_name="nazi_zombie_factory", balance=2180)
+        w.interactables.seed_fallback_from_catalog(w.map_name)
+        gp = planner.GoalPlanner()
+        for clip, stock in ((5, 63), (10, 53)):
+            sample = _sample("zombie_gewehr43", clip, stock, eye=(174, -230, 57))
+            g = gp.plan(w, sample, {"goal": "center"}, now=554)
+            self.assertEqual((g.kind, g.item), ("station", "quick_revive"))
+        w.perks.add("quick_revive")
+        self.assertEqual(gp.plan(w, sample, {"goal": "center"}, now=555).reason, "routine_refill")
+
+    def test_first_perk_reserves_ammo_money_before_comparing_prices(self):
+        gp = planner.GoalPlanner()
+        w = self._world_with_map()
+        w.balance = 2500
+        sample = _sample("m1carbine", 10, 20)
+        g = gp.plan(w, sample, {"goal": "carbine"}, now=1)
+        self.assertEqual((g.item, g.cost, g.payload.get("reserve")), ("quick_revive", 1500, 300))
+        w.balance = 1799
+        self.assertEqual(gp.plan(w, sample, {"goal": "carbine"}, now=2).reason, "routine_refill")
+
+    def test_armed_gewehr_is_already_a_carbine_alternative(self):
+        w = self._world_with_map()
+        w.balance = 1500
+        g = planner.GoalPlanner().plan(w, _sample("zombie_gewehr43", 10, 85), {"goal": "carbine"}, now=1)
+        self.assertEqual((g.kind, g.item), ("station", "quick_revive"))
+
+    def test_first_perk_priority_preserves_explicit_thompson_order_and_backoff(self):
+        w = self._world_with_map()
+        w.balance = 2200
+        gp = planner.GoalPlanner()
+        sample = _sample("m1carbine", 10, 50)
+        order = {"goal": "thompson", "first": "quick_revive"}
+        g = gp.plan(w, sample, order, now=1)
+        self.assertEqual((g.kind, g.item), ("station", "quick_revive"))
+        self.assertEqual(gp.plan(w, sample, dict(order, first="save_gun"), now=2).reason, "routine_refill")
+        self.assertEqual(gp.plan(w, sample, dict(order, first="juggernog"), now=3).reason, "routine_refill")
+        gp.note_unreachable(g.key, now=4, reason="blocked")
+        self.assertEqual(gp.plan(w, sample, order, now=5).reason, "routine_refill")
 
     def test_roguelite_machines_discovered_and_prioritized_by_floor(self):
         gp = planner.GoalPlanner()

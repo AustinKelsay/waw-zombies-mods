@@ -335,6 +335,55 @@ class FiniteSurvivalTests(unittest.TestCase):
         self.assertNotIn("loadout", opening)
         self.assertNotIn('"reserve": 91', pool.submit.call_args.args[2])
 
+    @patch.object(pilot.session, "EngineSession")
+    @patch.object(sys, "argv", ["run_finite_survival.py", "--fixed-order", ""])
+    @patch.object(sys, "stderr")
+    def test_empty_fixed_order_cannot_fall_back_to_model_play(self, stderr, session):
+        with self.assertRaises(SystemExit) as error:
+            pilot.main()
+        self.assertEqual(error.exception.code, 2)
+        session.assert_not_called()
+
+    def test_fixed_order_enhanced_requires_the_requested_map(self):
+        self.player.mode = "enhanced"
+        self.player.start_map_key = "nacht"
+        self.player.fixed_order = {"goal": "center", "style": "careful"}
+        self.engine.tail.feed("Loading fastfile 'nazi_zombie_factory_load'\n------ Server Initialization ------\n"
+                              "BZ_EVENT|ROUND_START|round=1;players=1\n")
+        with self.assertRaisesRegex(RuntimeError, "starting map"):
+            self.player.wait_for_stage()
+
+    def test_fixed_order_skips_model_menu_requests_and_verifies_stage(self):
+        self.player.fixed_order = {"goal": "center", "style": "careful"}
+        self.player.reflex = Mock()
+        self.player.reflex.tick.side_effect = pilot.Wipe
+        self.player.wait_for_stage = Mock(return_value=None)
+        self.player.choose = Mock(side_effect=AssertionError("model requested"))
+        with self.assertRaises(pilot.Wipe):
+            self.player.play(Mock())
+        self.player.wait_for_stage.assert_called_once()
+        self.controls.click.assert_not_called()
+
+    def test_final_engagement_uses_game_time_and_stays_on_the_last_map(self):
+        def tick(epoch, ms, distances, action):
+            return dict(
+                sample=dict(epoch=epoch, engine_ms=ms, weapon="m1carbine", clip=3, stock=60,
+                            eye=[0, 0, 60], targets=[dict(position=[d, 0, 60]) for d in distances]),
+                context=dict(balance=1580, reloading=False),
+                dispatched=dict(weapon_action=action),
+            )
+
+        rows = [tick(1, 500, [1], "knife"), tick(2, 499, [2], "knife"),
+                tick(2, 500, [80, 130, 131], "fire"), tick(2, 3500, [], "wait")]
+        last = pilot.finite_replay.final_engagement(rows)
+        self.assertEqual(last["observed_ms"], 3000)
+        self.assertEqual(last["nearest_visible_units"], 80)
+        self.assertEqual(last["peak_visible_within_130"], 2)
+        self.assertEqual(last["weapon_actions"], {"fire": 1})
+        self.assertEqual(last["balance"], 1580)
+        self.assertIsNone(pilot.finite_replay.final_engagement([{"kind": "look"}]))
+        self.assertIsNone(pilot.finite_replay.final_engagement(rows[-1:])["nearest_visible_units"])
+
     def test_fixed_order_runs_without_llm_calls(self):
         self.player.fixed_order = {"goal": "thompson", "style": "aggressive", "first": "save_gun"}
         self.player.reflex = Mock(order=None)

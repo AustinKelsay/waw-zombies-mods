@@ -155,12 +155,31 @@ class OpenSpaceSteererTests(unittest.TestCase):
         self.assertEqual(dec2.keys, "a")
         self.assertEqual(dec2.reason, "open_space")
 
-    def test_midpoint_collision_avoids_running_through_zombie(self):
+    def test_escape_checks_entire_stride_when_turning_past_a_zombie(self):
+        # Dec 22 traces, reduced to the nearby targets. The old 35u sample
+        # missed the closest approach at 14u, 21u and 47u respectively.
+        for tick, eye, yaw, held, targets, clearance in (
+            (359350, (-99, -762, 63), 140.62, "d", [(-94, -748, 51), (-124, -781, 50)], 13.1),
+            (359850, (-75, -777, 60), -163.05, "sd", [(-82, -750, 51), (-117, -777, 51), (-7, -777, 67)], 23.3),
+            (298900, (245, 199, 83), 104.65, "wa", [(256, 259, 79), (186, 191, 43)], 55.1),
+        ):
+            with self.subTest(tick=tick):
+                decision = OpenSpaceSteerer().choose(
+                    _sample(eye=eye, yaw=yaw, targets=targets, engine_ms=tick),
+                    current_heading=math.radians(yaw + HEADINGS[held]),
+                )
+                self.assertIn(decision.keys, HEADINGS)
+                angle = math.radians(yaw + HEADINGS[decision.keys])
+                # Independently sample each unit of the chosen 80u stride.
+                path = [(eye[0] + i * math.cos(angle), eye[1] + i * math.sin(angle), eye[2]) for i in range(81)]
+                self.assertGreater(min(math.dist(p, foe) for p in path for foe in targets), clearance)
+
+    def test_avoids_running_through_zombie(self):
         steerer = OpenSpaceSteerer()
         spatial = SpatialMap()
         # Zombie directly ahead at (60, 0, 50); goal is directly behind zombie at (300, 0).
         # Even with a goal straight east, survival dominates (nearest=60 < 100 -> threat_scale=0)
-        # and midpoint collision penalizes "w".
+        # and path clearance penalizes "w".
         dec = steerer.choose(
             _sample(yaw=0.0, targets=[(60, 0, 50)]),
             spatial,

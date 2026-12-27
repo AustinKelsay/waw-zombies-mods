@@ -54,6 +54,32 @@ failures and interrupted attempts are excluded. After a hard process stop, check
 the active profile and both configs against the private recovery files before
 launching again.
 
+### Local survival benchmark
+
+Use the test build and the same private profile, Tesseract and XTest setup as assisted
+play. A valid `--fixed-order` implies `--reflex` and launches the requested map
+directly. It makes no model requests and skips frontend coverage. The runner
+checks mode, starting map and round. Stage length and spawns can still vary.
+
+```sh
+python3 scripts/run_finite_survival.py --mode gauntlet --start-map factory \
+  --fixed-order '{"goal":"center","style":"aggressive"}' --max-seconds 720
+```
+
+In `report.json`, `trace_metrics.final_engagement` summarizes up to three
+game seconds of the last map and trace generation. It records the last
+loadout and balance, weapon actions, closest visible target and peak number
+of targets visible at once within 130 engine units. Proximity alone cannot
+identify the killing hit. Check `outcome` before interpreting the window
+since a timeout can also produce a partial trace.
+
+To isolate shopping from combat, run
+`python3 scripts/run_scenarios.py --skip-build --scenario finite_courtyard_perk --retries 0`.
+This opt-in scenario recreates the Der Riese courtyard decision with a Gewehr 43,
+1,580 points and pinned zombies. The bot must select Quick Revive, walk to the
+Station and buy through the UI once, leaving 80 points. A side door near the
+starting position used to make it wait for an extra 750 points.
+
 ### Assisted solo survival
 
 Use the same setup plus Tesseract and the local XTest backend. From the repository root, run
@@ -71,16 +97,15 @@ Assisted play allows up to 90 seconds for a menu reply. After 15 seconds the ent
 menu capture must still match byte for byte before acting. In assisted combat the
 runner accepts strategic replies within a 75-second request timeout.
 
-On Nacht, Mistral can choose the Thompson route, buy the Kar98k, save for the M1
-Carbine, defend near the Perk Station or hold position. The Carbine plan fights with the pistol until the game reports
-at least 600 points. After purchase it joins the center defense plan near the kiosk.
-After the first perk the player returns to the Carbine wall at 60 reserve rounds or
-fewer when it can afford 300 points. Hold cancels the trip. The runner checks the
-displayed offer and rechecks nearby threats before pressing Use. It tracks subsequent ammo
-samples separately from the keypress. Close enemies interrupt navigation. On Verrückt, Shi No Numa and Der Riese, center
-can buy perks near spawn if the kiosk is close and on the same floor. The controller
-uses a local circuit based on the starting position. These later routes are experimental. A careful order limits engagement to 450 game units. An
-aggressive order extends it to 850.
+On Nacht, the Carbine order saves 600 points for the M1 instead of buying
+the Kar98k first. On Der Riese it can use the Gewehr 43. Once armed, center and
+Carbine orders favor the first affordable perk over a routine ammo trip.
+At 30 rounds or less, the bot budgets for a refill. At 15 or less, an available
+refill takes priority. Hold cancels the trip. The runner checks nearby threats
+and looks for a change in ammo, weapon or points before counting a wall buy.
+Close enemies pause the 28-second route timer. Detours around obstacles use
+the remaining time. Careful and aggressive orders cap engagement at
+450 and 850 game units respectively. Each gun also has its own range limit.
 
 On Nacht the Thompson order accepts three purchase priorities.
 

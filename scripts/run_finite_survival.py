@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Opt-in live solo play. Send isolated game frames and recent decisions to the selected model."""
+"""Solo play with a local fixed order or model decisions based on isolated game frames."""
 from __future__ import annotations
 
 import argparse
@@ -189,6 +189,8 @@ class Player:
         time.sleep(.05)
 
     def menu_sequence(self):
+        if self.fixed_order is not None:
+            return ()  # Local benchmark launches directly into the requested map.
         if self.mode == "enhanced":
             return ("solo", "enhanced")
         return ("solo", self.mode, self.start_map_key)
@@ -456,6 +458,8 @@ class Player:
         if self.mode == "enhanced":
             if stage or not first.matches(players="1", round="1") or not first.map_name:
                 raise RuntimeError("unexpected mode")
+            if self.fixed_order is not None and first.map_name != finite_catalog.MAP_NAME_BY_KEY[self.start_map_key]:
+                raise RuntimeError("unexpected starting map")
             self.enhanced_round = first
             self.run_id = "enhanced"
             self.play_start = self.play_start or self.elapsed()
@@ -487,7 +491,9 @@ class Player:
             self.snap(f"arrival-{len(self.stages)}")
 
     def run(self):
-        result = dict(model=self.model, outcome="incomplete")
+        result = dict(model=self.model if self.fixed_order is None else None, outcome="incomplete")
+        if self.fixed_order is not None:
+            result["fixed_order"] = self.fixed_order
         with ThreadPoolExecutor(max_workers=1) as pool:
             try:
                 self.play(pool)
@@ -550,23 +556,40 @@ def handle_stop(signum, _frame):
     raise SystemExit(128 + signum)
 
 
+def benchmark_dvars(mode, map_name):
+    """Fresh solo game with the same starting resources as the menu route."""
+    if mode == "enhanced":
+        return (("gauntlet_enabled", "0"), ("gauntlet_roguelite", "0"), ("bz_enabled", "1"),
+                ("bz_perks_enabled", "1"), ("bz_classes_enabled", "1"), ("bz_pap_enabled", "1"),
+                ("bz_elements_enabled", "1"), ("bz_companions_enabled", "1"))
+    return (("gauntlet_enabled", "1"), ("gauntlet_roguelite", str(int(mode == "roguelite"))),
+            ("gauntlet_start_map", map_name), ("gauntlet_active", "0"), ("gauntlet_pending_transition", "0"))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--record", action="store_true", help="record the private game client to gameplay.mp4")
     parser.add_argument("--opencode", action="store_true", help="use OpenCode " + OPENCODE_MODEL + " instead of Pi")
     parser.add_argument("--reflex", action="store_true", help="Mistral strategy with local engine-guided combat")
     parser.add_argument("--mode", choices=("gauntlet", "roguelite", "enhanced"), default="gauntlet",
-                        help="solo mode to launch from the menu")
+                        help="solo mode to launch")
     parser.add_argument("--start-map", choices=tuple(finite_catalog.SOLO_MAP_ROWS), default="nacht",
-                        help="starting stock map for Gauntlet / Roguelite")
+                        help="starting stock map for Gauntlet, Roguelite or any fixed order")
     parser.add_argument("--test-everything", action="store_true",
                         help="expose all weapons, perks, stations, styles and tactics to Mistral")
     parser.add_argument("--focus", default="", help="optional test focus guidance appended to the strategy prompt")
-    parser.add_argument("--fixed-order", default="",
-                        help="optional fixed JSON order for zero-LLM-variance survival benchmarks")
+    parser.add_argument("--fixed-order",
+                        help="fixed JSON order for local combat, skipping menus and model requests (implies --reflex)")
     parser.add_argument("--max-decisions", type=int, default=60)
     parser.add_argument("--max-seconds", type=int, default=900)
     args = parser.parse_args()
+    fixed_order = None
+    if args.fixed_order is not None:
+        try:
+            fixed_order = finite_reflex.parse_order(args.fixed_order)
+        except ValueError as exc:
+            parser.error(str(exc))
+        args.reflex = True
     out = ROOT / ".smoke_logs/finite-survival" / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     out.mkdir(parents=True)
     print(out, flush=True)
@@ -584,18 +607,24 @@ def main():
             dvars += bridge.BRIDGE_BOOT_DVARS
         if args.record:
             monitor = cleanup.enter_context(finite_recording.game_audio())
-        engine.launch("", dvars=dvars, extra_args=bridge.launch_args() if args.reflex else (), launch_cmd="",
-                      ready=lambda t: frontend.parse_menu_beacons(t.text),
-                      expected_dist=ROOT / "dist/test/waw_gauntlet", timeout_s=40)
-        time.sleep(5)
+        expected_dist = ROOT / "dist/test/waw_gauntlet"
+        if fixed_order is not None:
+            map_name = finite_catalog.MAP_NAME_BY_KEY[args.start_map]
+            engine.launch(map_name, dvars=dvars + benchmark_dvars(args.mode, map_name),
+                          extra_args=bridge.launch_args(), launch_cmd="+map",
+                          ready=lambda t: t.first_since(0, "BZT", "READY"), expected_dist=expected_dist)
+        else:
+            engine.launch("", dvars=dvars, extra_args=bridge.launch_args() if args.reflex else (), launch_cmd="",
+                          ready=lambda t: frontend.parse_menu_beacons(t.text),
+                          expected_dist=expected_dist, timeout_s=40)
+            time.sleep(5)
         with XInput(engine.display_name) as controls:
             player = Player(engine, controls, out, args.max_decisions, args.max_seconds)
             player.mode = args.mode
             player.start_map_key = args.start_map
             player.test_everything = args.test_everything
             player.focus = args.focus
-            if args.fixed_order:
-                player.fixed_order = finite_reflex.parse_order(args.fixed_order)
+            player.fixed_order = fixed_order
             if args.opencode:
                 player.ask = ask_opencode
                 player.model = OPENCODE_MODEL

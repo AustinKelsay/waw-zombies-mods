@@ -97,6 +97,12 @@ class StageEconomy(unittest.TestCase):
         self.assertEqual(self.g.level.get_field("gauntlet_bounty_token"), "")
 
     def test_rejoining_guest_keeps_bounty_and_bonus_points_during_stock_score_init(self):
+        self.check_join_rewards("541")
+
+    def test_bounty_during_rejoin_claims_lan_balance_before_spawn(self):
+        self.check_join_rewards("0")
+
+    def check_join_rewards(self, saved_guid):
         mode = r"maps\_gauntlet_mode"
         state = r"maps\_gauntlet_state"
         self.start("untouchable")
@@ -107,7 +113,7 @@ class StageEconomy(unittest.TestCase):
         guest.set_field("sessionstate", "spectator")
         guest.set_field("score", 0)
         self.g.players.append(guest)
-        self.g.call(state, "record_player_points", "541", "Guest", 8500)
+        self.g.call(state, "record_player_points", saved_guid, "Guest", 8500)
         self.g.level.set_field("gauntlet_stage_info", fields(start_round=13))
         self.g.level.set_field("round_number", 13)
 
@@ -116,6 +122,7 @@ class StageEconomy(unittest.TestCase):
                 return
             self.g.call(BOUNTY, "bounty_round_end", 13)
             self.assertEqual(self.g.call(state, "get_recorded_player_points", "541", "Guest"), 10000)
+            self.assertIs(self.g.call(state, "get_recorded_player_points", "542", "Guest"), UNDEFINED)
             self.g.call(r"maps\_bz_powerups", "bz_bonus_points_pay")
             # Stock finishes spawn setup after both rewards and resets its temporary balance.
             guest.set_field("score", 500)

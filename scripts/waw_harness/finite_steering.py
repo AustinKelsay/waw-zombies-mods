@@ -29,14 +29,13 @@ _STRAFE_KEYS = frozenset({"a", "d", "wa", "wd", "sa", "sd"})
 
 # Trajectory geometry (world units)
 STEP_DIST = 80.0
-MID_DIST = 35.0
 AHEAD_DIST = 150.0
 
 # Safety & engagement thresholds (world units)
 HARD_WALL_DIST = 46.0
 TIGHT_WALL_DIST = 75.0
 WALL_REWARD_CAP = 180.0
-MID_CLEAR_CAP = 68.0
+PATH_CLEAR_CAP = 68.0
 ADS_PLANT_DIST = 190.0
 ADS_STAY_PLANTED_DIST = 175.0
 ADS_REPLANT_DIST = 200.0
@@ -51,6 +50,24 @@ def _clamp(value: float, lo: float, hi: float) -> float:
 
 def _wrap_rad(rad: float) -> float:
     return math.atan2(math.sin(rad), math.cos(rad))
+
+
+def _stride_clearance(
+    eye: tuple[float, float, float],
+    ux: float,
+    uy: float,
+    foes: list[tuple[float, float, float]],
+) -> float:
+    """Closest approach to any observed target along this horizontal step."""
+    ex, ey, ez = eye
+    clearance = math.inf
+    for x, y, z in foes:
+        dx, dy = x - ex, y - ey
+        # Project onto the movement segment. Even an exit with a clear end
+        # can lead straight through a zombie during the first few steps.
+        along = _clamp(dx * ux + dy * uy, 0.0, STEP_DIST)
+        clearance = min(clearance, math.hypot(dx - along * ux, dy - along * uy, z - ez))
+    return clearance
 
 
 def _target_positions(targets: Any) -> list[tuple[float, float, float]]:
@@ -175,13 +192,12 @@ class OpenSpaceSteerer:
         candidate_scores: dict[str, float] = {"": still_score}
         heading_rads: dict[str, float] = {}
         hard_blocked: set[str] = set()
-        mid_limit = min(MID_CLEAR_CAP, nearest - 6.0)
+        path_limit = min(PATH_CLEAR_CAP, nearest - 6.0)
 
         for key, rel_deg in HEADINGS.items():
             world_rad = _wrap_rad(yaw_rad + math.radians(rel_deg))
             heading_rads[key] = world_rad
             ux, uy = math.cos(world_rad), math.sin(world_rad)
-            mid = (ex + MID_DIST * ux, ey + MID_DIST * uy, ez)
             end = (ex + STEP_DIST * ux, ey + STEP_DIST * uy, ez)
             ahead = (ex + AHEAD_DIST * ux, ey + AHEAD_DIST * uy, ez)
 
@@ -205,14 +221,14 @@ class OpenSpaceSteerer:
 
             score += openness * 95.0
 
-            # Enemy clearance & midpoint pass-through safety
+            # Reward separation while penalizing paths that cut through a threat.
             if foes:
                 end_clear = min(math.dist(end, f) for f in foes)
-                mid_clear = min(math.dist(mid, f) for f in foes)
+                path_clear = _stride_clearance(eye, ux, uy, foes)
                 ahead_clear = min(math.dist(ahead, f) for f in foes)
                 score += (end_clear - nearest) + 0.35 * min(130.0, ahead_clear - nearest)
-                if mid_clear < mid_limit:
-                    score -= 220.0 + (mid_limit - mid_clear) * 3.0
+                if path_clear < path_limit:
+                    score -= 220.0 + (path_limit - path_clear) * 3.0
 
             # Visited traversable floor bonus
             if spatial is not None and spatial.is_visited(end[0], end[1], ez):

@@ -1005,7 +1005,7 @@ class TestScenarioRegistry(unittest.TestCase):
         # WaW drops command 32. The standard test launch uses 15 including +map.
         for sid, scenario in reg.items():
             self.assertLessEqual(len(scenario.spec.dvars), 16, sid)
-        for sid in ("finite_perk_station", "finite_save_return_factory"):
+        for sid in ("finite_perk_station", "finite_save_return_factory", "finite_courtyard_perk"):
             pilot = reg[sid]
             self.assertNotIn(pilot, scenarios.select(reg, ["*"]))
             self.assertNotIn(pilot, scenarios.select(reg, [], "nightly"))

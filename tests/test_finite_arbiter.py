@@ -118,6 +118,18 @@ class ActionArbiterCameraAndInvariantsTests(unittest.TestCase):
         plan_clear = arbiter.resolve(clear, now=10.5, aim_proposals=[nav_aim], threat_distance=float("inf"))
         self.assertEqual(plan_clear.aim, nav_aim)
 
+    def test_uncontested_route_can_turn_just_outside_combat_range(self):
+        # Der Riese, empty Colt, wall-buy trip. At 252 units navigation
+        # suppressed combat but the camera still waited for a combat aim.
+        arbiter = ActionArbiter()
+        nav = AimProposal(look=(120, 0), source="navigation", priority=60, reason="route_turn")
+        combat_aim = AimProposal(look=(-45, 5), source="combat", priority=50, reason="target_align")
+        for distance, extra, expected in ((240, [], None), (241, [], nav), (252, [], nav),
+                                          (252, [combat_aim], combat_aim)):
+            sample = make_sample("zombie_colt", distance, clip=0, stock=0)
+            plan = arbiter.resolve(sample, now=10, aim_proposals=[nav, *extra], threat_distance=distance)
+            self.assertEqual(plan.aim, expected, distance)
+
     def test_simultaneous_firing_and_strafing_and_ads_downgrade(self):
         arbiter = ActionArbiter()
         sample = make_sample("m1carbine", 140.0, seq=1, now=10.0)
@@ -265,6 +277,42 @@ class ActionArbiterCameraAndInvariantsTests(unittest.TestCase):
 
 
 class CombatProposerTests(unittest.TestCase):
+    def test_turn_toward_zombie_entering_knife_range_even_before_it_is_in_the_cone(self):
+        # Nacht, Dec 22, engine time 195750. Tracking 321 turns left while 326 closes on the right.
+        proposer = CombatProposer()
+        proposer.target = 321
+        sample = make_sample(
+            "kar98k", eye=(-154, 562, 61), yaw=-78.26, pitch=9.4, weapon_busy=True,
+            targets=(combat.ZombieTarget(326, (-120, 515, 48)), combat.ZombieTarget(321, (-164, 495, 50))),
+        )
+        aim, weapon = proposer.propose(sample, now=10, round_number=2, evading=True)
+        self.assertEqual((weapon.entity, weapon.action, weapon.reason), (326, "wait", "close_knife_align"))
+        self.assertLess(aim.look[0], 0)
+
+    def test_keep_a_strike_ready_target_when_a_closer_one_is_behind(self):
+        proposer = CombatProposer()
+        behind, front = combat.ZombieTarget(1, (-35, 0, 50)), combat.ZombieTarget(2, (55, 0, 50))
+        for style in ("aggressive", "melee"):
+            for tracked in (None, behind.entity, front.entity):
+                with self.subTest(style=style, tracked=tracked):
+                    proposer.target = tracked
+                    sample = make_sample("kar98k", targets=(behind, front))
+                    _, weapon = proposer.propose(sample, now=10, style=style)
+                    self.assertEqual((weapon.entity, weapon.action), (front.entity, "knife"))
+
+    def test_break_distant_lock_for_close_threat_but_do_not_chase_small_differences(self):
+        proposer = CombatProposer()
+        proposer.target = 323
+        # Nacht, Dec 22, engine time 199650. The nearer zombie is 172 units away, the other 526.
+        near = combat.ZombieTarget(312, (-138, 391, 49))
+        far = combat.ZombieTarget(323, (-133, 36, 48))
+        sample = make_sample("kar98k", eye=(-151, 562, 61), yaw=-85.61, pitch=1.3, targets=(near, far))
+        _, weapon = proposer.propose(sample, now=10, round_number=2, evading=True)
+        self.assertEqual(weapon.entity, near.entity)
+        other = combat.ZombieTarget(323, (-140, 400, 48))
+        _, weapon = proposer.propose(replace(sample, targets=(near, other), seq=2), now=10.1, round_number=2)
+        self.assertEqual(weapon.entity, near.entity)
+
     def test_close_range_combat_passing_shot_dry_reload_splash_and_bounded_pitch(self):
         # Attach a real CombatPolicy to confirm CombatProposer NEVER mutates it post-hoc.
         policy = combat.CombatPolicy(combat.AimSettings(0, 0), arbiter_mod.DEFAULT_AXES)

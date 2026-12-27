@@ -1638,7 +1638,8 @@ class TestBzBuildPatchersAndMenus(unittest.TestCase):
                 self.assertIn("maps\\_bz_hooks::bz_on_wall_buy( player, self.zombie_weapon_upgrade, self.origin, false )", wp_patched)
                 self.assertIn("maps\\_bz_hooks::bz_on_wall_buy( player, self.zombie_weapon_upgrade, self.origin, true )", wp_patched)
                 if m in ("nazi_zombie_asylum", "nazi_zombie_sumpf", "nazi_zombie_factory"):
-                    self.assertIn("bz_refund = maps\\_bz_hooks::bz_box_cost_modify(", wp_patched)
+                    self.assertIn("bz_refund = Int( player.bz_last_box_cost );", wp_patched)
+                    self.assertNotIn("score_total += bz_refund", wp_patched)
 
             sc = self.bm.extract_stock_script(
                 "nazi_zombie_factory", "maps/_zombiemode_score.gsc", self.bm.DEFAULT_STEAM_GAME, self.bm.DEFAULT_TOOLS_ROOT

@@ -60,7 +60,7 @@ ALLOWED_ORDER_KEYS = frozenset({
 
 WALL_SCAN_INTERVAL_S = 1.2
 WALL_SCAN_SAFE_THREAT_U = 140.0
-NAV_THREAT_UNITS = 240.0
+NAV_THREAT_UNITS = arbiter.NAV_THREAT_UNITS
 NAV_Z_TOL = 88.0
 
 
@@ -68,6 +68,7 @@ def parse_order(raw: str) -> dict:
     data = json.loads(raw.removeprefix("```json").removeprefix("```").removesuffix("```"))
     if (not isinstance(data, dict) or not {"goal", "style"}.issubset(data)
             or not set(data).issubset(ALLOWED_ORDER_KEYS)
+            or any(not isinstance(v, str) for k, v in data.items() if k not in ("perk", "tactics"))
             or data["goal"] not in catalog.GOALS
             or data["style"] not in catalog.STYLES):
         raise ValueError("invalid strategic order")
@@ -598,7 +599,8 @@ class Reflex:
             return (None, None, None)
 
         if self._route_interrupted_at is not None and self.route is not None:
-            remaining = max(5.0, self.route.max_s - (self._route_interrupted_at - self.route.started))
+            # Pause during combat without granting extra travel time on each interruption.
+            remaining = max(0.0, self.route.max_s - (self._route_interrupted_at - self.route.started))
             self.route = nav.Navigator(self.active_goal.target, started=now, z_tol=NAV_Z_TOL, max_s=remaining)
             self._route_interrupted_at = None
 
@@ -607,7 +609,9 @@ class Reflex:
 
         # Wait for any in-flight camera turn to settle before advancing Navigator,
         # otherwise Navigator counts unchanged yaw ticks as false turn_stalled aborts.
-        if self.arbiter.look_in_flight(sample, now):
+        # Let Navigator report the timeout even while steering around an obstacle.
+        expired = self.route.expired(now)
+        if not expired and self.arbiter.look_in_flight(sample, now):
             return (
                 arbiter.MovementProposal(keys="", source="navigation", priority=30, reason="nav_settle"),
                 None,
@@ -618,7 +622,7 @@ class Reflex:
         # wall scan or a recent Navigator side-step), let OpenSpaceSteerer flow around
         # the obstacle toward goal_xy instead of walking straight into the divider.
         dist_xy = math.hypot(self.active_goal.target.x - sample.eye[0], self.active_goal.target.y - sample.eye[1])
-        if dist_xy > max(55.0, self.active_goal.target.radius * 1.6):
+        if not expired and dist_xy > max(55.0, self.active_goal.target.radius * 1.6):
             goal_bearing = math.atan2(self.active_goal.target.y - sample.eye[1], self.active_goal.target.x - sample.eye[0])
             ahead_wall = self.world.spatial.ray_clearance(sample.eye, goal_bearing)
             obstacle_ahead = (ahead_wall is not None and ahead_wall < min(95.0, dist_xy - 15.0))

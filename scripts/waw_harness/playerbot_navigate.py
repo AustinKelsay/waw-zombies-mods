@@ -169,6 +169,9 @@ class Navigator:
         self._turn_stalls = 0
         self._side_key = None        # the side chosen for this obstacle, kept for every side-step
 
+    def expired(self, now: float) -> bool:
+        return now - self.started > self.max_s
+
     def tick(self, now: float, eye, yaw, *, nearest_units=None) -> Command:
         if self.outcome is not None:
             return Command("done", reason=self.abort_reason)
@@ -183,7 +186,7 @@ class Navigator:
             self.path.append([round(now - self.started, 3), round(x, 1), round(y, 1), round(float(yaw), 2)])
         if nearest_units is not None and nearest_units <= self.threat_units:
             return self._abort("zombie_closed")
-        if now - self.started > self.max_s:
+        if self.expired(now):
             return self._abort("time_cap")
         dx, dy = self.target.x - x, self.target.y - y
         dist = math.hypot(dx, dy)

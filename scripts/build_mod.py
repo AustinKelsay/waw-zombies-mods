@@ -1543,8 +1543,8 @@ def inject_zombiemode_weapons_hooks(script_bytes: bytes) -> bytes:
         )
         text = text[: chest_match.start()] + chest_body + text[chest_end:]
 
-    # Refund the actual box cost paid on teddy bear inside treasure_chest_weapon_spawn()
-    # without passing through bz_points_modify (prevents Broker from netting +1,425 pts).
+    # Reverse the box debit exactly once. Stock minus_to_player_score only
+    # debits score. Adding to score_total would advance the Power-up threshold.
     bear_refund_re = re.compile(
         r"^(?P<indent>[ \t]*)(?P<ent>[A-Za-z_][A-Za-z0-9_]*)[ \t]+maps\\_zombiemode_score::add_to_player_score\([ \t]*950[ \t]*\);(?P<trailing>[ \t]*)\r?$",
         re.MULTILINE | re.IGNORECASE,
@@ -1558,16 +1558,11 @@ def inject_zombiemode_weapons_hooks(script_bytes: bytes) -> bytes:
         return (
             f"{indent}if ( maps\\_bz_hooks::bz_enabled() ){newline}"
             f"{indent}{{{newline}"
-            f"{indent}\tif ( !IsDefined( level.intermission ) || !level.intermission ){newline}"
+            f"{indent}\tif ( IsDefined( {ent} ) && IsDefined( {ent}.bz_last_box_cost ) && ( !IsDefined( level.intermission ) || !level.intermission ) ){newline}"
             f"{indent}\t{{{newline}"
-            f"{indent}\t\tbz_refund = maps\\_bz_hooks::bz_box_cost_modify( {ent}, 950 );{newline}"
-            f"{indent}\t\tif ( IsDefined( {ent}.bz_last_box_cost ) && Int( {ent}.bz_last_box_cost ) > 0 ){newline}"
-            f"{indent}\t\t{{{newline}"
-            f"{indent}\t\t\tbz_refund = Int( {ent}.bz_last_box_cost );{newline}"
-            f"{indent}\t\t}}{newline}"
+            f"{indent}\t\tbz_refund = Int( {ent}.bz_last_box_cost );{newline}"
             f"{indent}\t\t{ent}.bz_last_box_cost = undefined;{newline}"
             f"{indent}\t\t{ent}.score += bz_refund;{newline}"
-            f"{indent}\t\t{ent}.score_total += bz_refund;{newline}"
             f"{indent}\t\t{ent} maps\\_zombiemode_score::set_player_score_hud();{newline}"
             f"{indent}\t}}{newline}"
             f"{indent}}}{newline}"

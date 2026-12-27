@@ -70,9 +70,46 @@ class GenericReflexTests(unittest.TestCase):
             '{"goal":"center","style":"aggressive","first":"save_gun"}',
             '{"goal":"center","style":"aggressive","extra":1}',
             '{"goal":"perks","style":"aggressive","perk":"not_a_perk"}',
+            '{"goal":"class","style":"mobile","class_id":["broker"]}',
+            '{"goal":"pap","style":"mobile","pap":{}}',
+            '{"goal":"explore","style":"mobile","wall_item":[]}',
         ):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 reflex_mod.parse_order(bad)
+
+    def test_der_riese_wall_trip_turns_when_combat_yields_the_camera(self):
+        # First lost turn from the live run. The nearest zombie is 243.8 units away.
+        sample = _make_sample(seq=882, engine_ms=52250, eye=(-44, 426, 153), yaw=18.87,
+                              pitch=27.16, weapon="zombie_colt", clip=6, stock=24,
+                              targets=(ZombieTarget(679, (167, 483, 45)), ZombieTarget(682, (-149, -327, 28))))
+        self.reflex.set_order({"goal": "center", "style": "aggressive"})
+        wall = reflex_mod.nav.Target("wall_gewehr43", 61, 521, 65, 28, face=True, floor="any")
+        self.reflex.goal_planner.plan = Mock(return_value=Mock(key="stock_wall:gewehr43", target=wall))
+        with patch.object(reflex_mod.combat, "sample_game", return_value=sample):
+            self.reflex.tick()
+        rows = replay_mod.load_trace(self.out / "trace.jsonl")
+        self.assertFalse(rows[0]["context"]["combat_enabled"])
+        self.assertEqual(rows[0]["plan"]["aim"]["source"], "navigation")
+        self.x.move_relative.assert_called_once()
+        self.assertTrue(replay_mod.replay_trace(rows)[0]["matches_recorded"])
+
+    def test_obstacle_bypass_respects_route_deadline_across_combat(self):
+        bot = self.reflex
+        goal = Mock(key="station:perks:perk:quick_revive", target=reflex_mod.nav.target("station_perks"))
+        bot.goal_planner.plan = Mock(return_value=goal)
+        bot.goal_planner.note_unreachable = Mock()
+        bot.steerer.choose = Mock(return_value=Mock(keys="d"))
+        bot._blocked_key = "w"
+
+        def move(now, nearest=math.inf):
+            return bot._propose_navigation(_make_sample(), nearest, now, "aggressive", set())[0]
+
+        self.assertEqual(move(10).reason, "nav_obstacle_bypass")
+        self.assertIsNone(move(37, nearest=80))  # One second of navigation left.
+        self.assertEqual(move(80).reason, "nav_obstacle_bypass")
+        self.assertIsNone(move(82))
+        bot.goal_planner.note_unreachable.assert_called_once_with(goal.key, 82, reason="time_cap")
+        self.assertIsNone(bot.route)
 
     def test_tick_records_full_trace_and_replays_cleanly_offline(self):
         self.reflex.set_order({"goal": "hold", "style": "aggressive"})
@@ -196,7 +233,7 @@ class GenericReflexTests(unittest.TestCase):
     def test_restores_full_gauntlet_bz_state_on_stage_reset(self):
         self.tail.feed(
             "GAUNTLET_EVENT|PERKS_RESTORED|map=nazi_zombie_factory;perks=specialty_armorvest,specialty_quickrevive\n"
-            "GAUNTLET_EVENT|GAUNTLET_BZ_RESTORED|map=nazi_zombie_factory;class=broker;t1=3;t2=1;apex=1;"
+            "BZ_EVENT|GAUNTLET_BZ_RESTORED|map=nazi_zombie_factory;class=broker;t1=3;t2=1;apex=1;"
             "war_club=1;brawler=1;melee_slot=war_club;gear=pg:2;weapons=thompson;bz_weapons=1;bz_dpap=1\n"
         )
         self.reflex.reset()

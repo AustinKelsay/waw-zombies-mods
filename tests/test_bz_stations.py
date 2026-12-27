@@ -980,6 +980,79 @@ class TestBzStationCoordinatesAndSpawning(unittest.TestCase):
         for roller, angle in zip(rollers, (-720, 720, -1080)):
             self.assertEqual(roller.__dict__["rotate_roll_calls"], [(angle, 3, 0.35, 0.75)])
 
+    def _open_shop_at_spawned_station(self, sid: str) -> None:
+        self._enable_all_phase1()
+        self.gsc.level.set_field("script", "nazi_zombie_prototype")
+        self.player.set_field("score", 50000)
+        self.gsc.call(BZ_HOOKS_MOD, "bz_pre_init")
+        self.gsc.call(BZ_HOOKS_MOD, "bz_init")
+        station = self.gsc.level.get_field("bz_stations")[sid]
+        self.player.set_field("origin", station.get_field("origin"))
+        self.assertTrue(self.gsc.call(BZ_STATIONS_MOD, "bz_stations_open_for_player", self.player, sid, "ui"))
+
+    def test_same_frame_squad_responses_charge_once_per_row(self) -> None:
+        self._open_shop_at_spawned_station("arsenal")
+
+        def click(item):
+            self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response_from_ui", self.player,
+                          "bz_station_arsenal", "buy_companion:" + item)
+
+        def click_twice(item):
+            click(item)
+            receipt = self.player.client_dvars["ui_bz_feedback"]
+            click(item)
+            self.assertEqual(self.player.client_dvars["ui_bz_feedback"], receipt)
+            self.assertIn("status=duplicate;cost=0;", self.gsc.emitted_events[-1])
+
+        # A refused purchase must leave the same row usable after a payout.
+        self.player.set_field("score", 4999)
+        click("hire")
+        self.assertEqual(self.player.get_field("score"), 4999)
+        self.player.set_field("score", 50000)
+        click_twice("hire")
+        self.assertEqual(self.player.get_field("score"), 45000)
+        squad = self.gsc.level.get_field("bz_companions")
+        self.assertEqual(squad.size, 1)
+        click_twice("upgrade_1")
+        self.assertEqual(self.player.get_field("score"), 42000)
+        self.assertEqual(squad[0].get_field("bz_tier"), 1)
+        self.gsc.sim_time_ms += 50
+        click_twice("upgrade_1")
+        self.assertEqual(self.player.get_field("score"), 37000)
+        self.assertEqual(squad[0].get_field("bz_tier"), 2)
+        self.assertEqual(sum("|COMPANION_UPGRADE|" in e for e in self.gsc.emitted_events), 2)
+
+    def test_press_refreshes_a_changed_weapon_before_taking_payment(self) -> None:
+        self.player.give_weapon("thompson", make_current=True)
+        self._open_shop_at_spawned_station("pap")
+
+        def buy(item):
+            self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response_from_ui", self.player,
+                          "bz_station_pap", "buy_pap:" + item)
+
+        # The switch completes between the last HUD poll and the menu response.
+        self.assertEqual(self.player.client_dvars["ui_bz_pap_weapon"], "Thompson")
+        self.player.give_weapon("mp40", make_current=True)
+        buy("single_pap")
+        self.assertEqual(self.player.get_field("score"), 50000)
+        self.assertEqual(self.player.client_dvars["ui_bz_pap_single_pap"], "UPGRADE 5000")
+        self.assertEqual(self.player.client_dvars["ui_bz_pap_weapon"], "MP40")
+        self.assertIn("Weapon changed", self.player.client_dvars["ui_bz_feedback"])
+        self.assertIn("status=weapon_changed;cost=0;score=50000;source=ui", self.gsc.emitted_events[-1])
+        buy("single_pap")
+        self.assertEqual(self.player.get_field("score"), 45000)
+        self.player.give_weapon("zombie_thompson_upgraded", make_current=True)
+        buy("double_pap")
+        self.assertEqual(self.player.get_field("score"), 45000)
+        self.assertEqual(self.player.client_dvars["ui_bz_pap_double_pap"], "UPGRADE 5000")
+        buy("double_pap")
+        self.assertEqual(self.player.get_field("score"), 40000)
+        self.assertEqual(self.player.client_dvars["ui_bz_pap_double_pap"], "MAXED (II)")
+        self.player.current_weapon = "mp40"
+        buy("pap_cluster")
+        self.assertEqual(self.player.get_field("score"), 35000)
+        self.assertEqual(self.player.client_dvars["ui_bz_pap_pap_cluster"], "OWNED")
+
     def test_press_waits_for_the_buyer_to_dismiss_the_menu(self) -> None:
         self._enable_all_phase1()
         self.gsc.level.set_field("script", "nazi_zombie_prototype")
