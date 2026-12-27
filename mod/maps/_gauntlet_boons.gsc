@@ -150,6 +150,16 @@ boon_queue( player )
 	}
 }
 
+boon_wait_for_menu( player )
+{
+	while ( IsDefined( level.coop_held ) || ( IsDefined( player.coop_menu ) && player.coop_menu ) ||
+		!IsAlive( player ) || ( IsDefined( player.bz_station_open ) && player.bz_station_open ) ||
+		IsDefined( player.bz_drink ) || ( IsDefined( player.bz_build_parity_pending ) && player.bz_build_parity_pending ) )
+	{
+		wait( 0.25 );
+	}
+}
+
 boon_show()
 {
 	self endon( "disconnect" );
@@ -158,11 +168,7 @@ boon_show()
 
 	// Let the build handshake finish and never replace an open Station.
 	wait( 2.5 );
-	while ( IsDefined( level.coop_held ) || ( IsDefined( self.coop_menu ) && self.coop_menu ) || !IsAlive( self ) || ( IsDefined( self.bz_station_open ) && self.bz_station_open ) ||
-		( IsDefined( self.bz_build_parity_pending ) && self.bz_build_parity_pending ) )
-	{
-		wait( 0.25 );
-	}
+	boon_wait_for_menu( self );
 	b = boon_load( self.gauntlet_boon_key );
 	if ( b.pending < 1 )
 	{
@@ -182,14 +188,9 @@ boon_show()
 	}
 	self SetClientDvar( "ui_gb_count", b.offer.size - 1 );
 	wait( 0.1 );
-	while ( IsDefined( level.coop_held ) || ( IsDefined( self.coop_menu ) && self.coop_menu ) )
-	{
-		wait( 0.1 );
-	}
-	if ( IsDefined( self.bz_station_open ) && self.bz_station_open )
-	{
-		return;
-	}
+	// A Station can open while the labels reach the client. This is the only
+	// queued offer this Prep, so wait for the purchase to finish or Prep to end.
+	boon_wait_for_menu( self );
 	self.gauntlet_boon_open = b.offer;
 	self openMenu( "gauntlet_boons" );
 }

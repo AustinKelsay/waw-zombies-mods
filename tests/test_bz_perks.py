@@ -380,6 +380,50 @@ class TestBzStandardPerksAndTier2Upgrades(unittest.TestCase):
         self.gsc.call(BZ_PERKS_MOD, "bz_perks_sync_stock_perks", self.player)
         self.assertEqual(self._lethal_claw(), 150)
 
+    def test_quick_revive_upgrade_does_not_refund_a_spent_tier_one_save(self) -> None:
+        self.player.set_field("lives", 3)
+        self._buy_perks_menu("buy_perk:quick_revive")
+        self.assertEqual(self._lethal_claw(), 0)
+        self.assertEqual(self.player.bz_extra_solo_revives, 0)
+        self.gsc.sim_time_ms += 3000
+
+        self._buy_perks_menu("buy_t2:quick_revive")
+        self.assertEqual(self.player.bz_extra_solo_revives, 1)
+        self.assertEqual(self.player.lives, 4)
+        self.assertEqual(self.player.bz_perks_hud_text, "STATUS: QRx1")
+        self.assertEqual(self._lethal_claw(), 0)
+        self.assertEqual(self.player.bz_extra_solo_revives, 0)
+        self.gsc.sim_time_ms += 3000
+        self.assertEqual(self._lethal_claw(), 150)
+
+    def test_quick_revive_upgrade_before_first_stock_poll_keeps_both_saves(self) -> None:
+        self.player.give_perk("specialty_quickrevive")
+        self.gsc.call(BZ_STATIONS_MOD, "bz_stations_sync_stock_perks", self.player)
+        self.assertEqual(self.player.bz_extra_solo_revives, 0)
+        self._buy_perks_menu("buy_t2:quick_revive")
+        self.gsc.call(BZ_PERKS_MOD, "bz_perks_sync_stock_perks", self.player)
+        self.assertEqual(self.player.bz_perks_hud_text, "STATUS: QRx2")
+        for remaining in (1, 0):
+            self.assertEqual(self._lethal_claw(), 0)
+            self.assertEqual(self.player.bz_extra_solo_revives, remaining)
+            self.gsc.sim_time_ms += 3000
+        self.assertEqual(self._lethal_claw(), 150)
+
+    def test_quick_revive_reapplication_preserves_spending_until_perk_loss(self) -> None:
+        self.player.set_field("lives", 3)
+        self._buy_perks_menu("buy_perk:quick_revive")
+        self._buy_perks_menu("buy_t2:quick_revive")
+        self.assertEqual(self._lethal_claw(), 0)
+        self.gsc.call(BZ_PERKS_MOD, "bz_perks_apply_perk_t2", self.player, "quick_revive")
+        self.assertEqual(self.player.bz_extra_solo_revives, 1)
+        self.assertEqual(self.player.lives, 5)
+
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_player_downed", self.player)
+        self.assertEqual(self.player.bz_extra_solo_revives, 0)
+        self._buy_perks_menu("buy_perk:quick_revive")
+        self._buy_perks_menu("buy_t2:quick_revive")
+        self.assertEqual(self.player.bz_extra_solo_revives, 2)
+
     def test_quick_revive_t2_revive_timing_post_revive_invuln_and_extra_solo_revive(self) -> None:
         ally = PerksFakeEntity("RevivedAlly", ent_num=1)
         ally.set_field("health", 100)

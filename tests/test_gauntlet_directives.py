@@ -496,6 +496,27 @@ class DirectiveEffects(unittest.TestCase):
         self.gsc.call(DIR_MOD, "directive_on_round_start", 18)
         self.assertEqual(len(drops), 4)
 
+    def test_blackout_skips_zombie_host_even_before_sessionstate_changes(self):
+        self.activate("blackout")
+        self.host.set_field("origin", (0, 0, 400))
+        self.host.set_field("sessionstate", "playing")
+        self.host.set_field("is_zombie", True)
+        guest = FakeEntity("Guest", ent_num=1)
+        guest.set_field("origin", (120, 240, 10))
+        self.gsc.players.append(guest)
+        drops = []
+
+        def drop(_self, origin, name):
+            drops.append((origin, name))
+            return GscStruct()
+
+        variables = GscArray()
+        variables.set_item("zombie_powerup_drop_max_per_round", 5)
+        self.gsc.level.set_field("zombie_vars", variables)
+        self.gsc.level.set_field("bz_powerup_force_drop_fn", self.gsc.register_py_callback("drop", drop))
+        self.gsc.call(DIR_MOD, "blackout_drop", 2)
+        self.assertEqual(drops, [((120, 240, 10), "full_ammo")])
+
     def test_blitz_scoring_and_promotions(self):
         self.activate("blitz,marked")
         self.assertEqual(self.gsc.level.get_field("gauntlet_spawn_delay_mult"), 0.75)

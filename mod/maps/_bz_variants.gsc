@@ -912,9 +912,8 @@ bz_variants_base_rate( v )
 	return 1.0;
 }
 
-// Sets moveplaybackrate and the mod's composed base (bz_base_moveplaybackrate, which every mod slow scales from)
-// to the variant's base rate. A slow in force is re-applied from the new base by the composer's next pass. A
-// variant without a rate_mult other than 1 keeps the stock rate untouched. Returns the base rate, or undefined.
+// Set the new base and immediately apply active slows and stuns to it. A full-health candidate can already
+// be stunned by a nearby arc. A 1x variant keeps its stock speed unless promotion removes a Blitz boost.
 bz_variants_apply_rate( ai, v )
 {
 	if ( !IsDefined( v ) || !IsDefined( v.rate_mult ) || ( v.rate_mult == 1 && !IsDefined( ai.gauntlet_blitz ) ) )
@@ -923,14 +922,7 @@ bz_variants_apply_rate( ai, v )
 	}
 	rate = bz_variants_base_rate( v );
 	ai.bz_base_moveplaybackrate = rate;
-	if ( IsDefined( ai.gauntlet_blitz ) )
-	{
-		[[ level.bz_recompute_rate_fn ]]( ai );
-	}
-	else
-	{
-		ai.moveplaybackrate = rate;
-	}
+	[[ level.bz_recompute_rate_fn ]]( ai );
 	return rate;
 }
 
@@ -1313,13 +1305,16 @@ bz_variants_add_points( points, list )
 	return points;
 }
 
-bz_variants_player_alive( p )
+// Stock Last Stand keeps a player alive and playing. Zombification removes
+// the revive trigger but does not make the player a survivor again.
+bz_variants_player_standing( p )
 {
-	if ( !IsDefined( p ) || !IsAlive( p ) )
+	if ( !IsDefined( p ) || !IsAlive( p ) || !IsDefined( p.origin ) || IsDefined( p.revivetrigger ) )
 	{
 		return false;
 	}
-	return !IsDefined( p.sessionstate ) || p.sessionstate == "playing";
+	return ( !IsDefined( p.sessionstate ) || p.sessionstate == "playing" ) &&
+		( !IsDefined( p.is_zombie ) || !p.is_zombie );
 }
 
 // Progress means moving 64 units from where it last made progress, fighting within 128 units of a
@@ -1342,7 +1337,7 @@ bz_variants_stall_tick( rec, now, players, spawn_points )
 	best = 0;
 	for ( i = 0; i < players.size; i++ )
 	{
-		if ( !bz_variants_player_alive( players[i] ) )
+		if ( !bz_variants_player_standing( players[i] ) )
 		{
 			continue;
 		}
@@ -1755,7 +1750,7 @@ bz_variants_drop_reward( rec, origin )
 // Where the guaranteed drop lands. The forced drop skips the stock playable-area test (so it is never
 // lost), so this module applies it: inside a playable_area trigger, the death spot itself; outside one
 // (killed past a window), the nearest point inside one among the open zones' Hellhound and rise spots
-// and the live players, all of which stand on the map's floor. A map without playable_area triggers
+// and the standing players, all of which stand on the map's floor. A map without playable_area triggers
 // takes the death spot. Returns a struct: origin, moved.
 bz_variants_reward_spot( origin )
 {
@@ -1773,7 +1768,7 @@ bz_variants_reward_spot( origin )
 	players = GetPlayers();
 	for ( i = 0; i < players.size; i++ )
 	{
-		if ( bz_variants_player_alive( players[i] ) )
+		if ( bz_variants_player_standing( players[i] ) )
 		{
 			candidates[candidates.size] = players[i];
 		}
@@ -2883,7 +2878,7 @@ bz_variants_elite_burst( rec, credit, killer_kind, origin, died_ms )
 	for ( i = 0; i < players.size; i++ )
 	{
 		p = players[i];
-		if ( !bz_variants_player_alive( p ) || IsDefined( p.revivetrigger ) || !IsDefined( p.origin ) )
+		if ( !bz_variants_player_standing( p ) )
 		{
 			continue;
 		}

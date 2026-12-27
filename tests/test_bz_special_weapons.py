@@ -1034,6 +1034,26 @@ class TestMultiCrossbowSpecialWeapon(unittest.TestCase):
 class TestBladeBoomerangSpecialWeapon(unittest.TestCase):
     """Seam 3: Blade Boomerang stock blade model, wall stop, 6-unique-zombie pierce, return & cleanup."""
 
+    def test_cancelled_boomerang_raise_or_release_cannot_launch_from_a_primary(self) -> None:
+        for interrupted in ("raise", "release"):
+            with self.subTest(interrupted=interrupted):
+                _, gsc, player = _setup_special_env()
+                self.assertTrue(_wall_buy(gsc, player, "blade_boomerang"))
+                self.assertTrue(gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_boomerang_throw", player))
+                player.current_weapon = "thompson" if interrupted == "raise" else "bz_blade_boomerang"
+
+                def switch_back(receiver, method, args):
+                    if method == "wait":
+                        player.current_weapon = "thompson"
+
+                gsc.async_driver = switch_back
+                gsc.call_on(player, BZ_SPECIAL_MOD, "bz_special_boomerang_throw_release", "thompson")
+                self.assertEqual(gsc.level.bz_special_entities.size, 0)
+                self.assertFalse(player.bz_boomerang_throwing)
+                self.assertFalse(player.viewmodel_hidden)
+                self.assertNotIn("bz_blade_boomerang", player.weapons)
+                self.assertEqual(player.current_weapon, "thompson")
+
     def test_boomerang_resolves_map_models_respects_wall_stop_pierces_six_unique_zombies_and_returns(self) -> None:
         # Cross-map custom boomerang model verification (map-independent bz_boomerang_blade_air, F14/S10)
         _dvars_n, gsc_n, _p_n = _setup_special_env(map_name="nazi_zombie_prototype")
@@ -1280,6 +1300,27 @@ class TestBladeBoomerangSpecialWeapon(unittest.TestCase):
 
 class TestPortalGrenadeSpecialWeapon(unittest.TestCase):
     """Seam 4: Portal Grenade +actionslot 2 binding, cooldown/charges, squad warp & zombie exclusion."""
+
+    def test_disconnect_removes_only_the_departing_players_portal(self) -> None:
+        _, gsc, owner = _setup_special_env()
+        guest = SpecialFakeEntity("guest", ent_num=1, is_player=True)
+        guest.set_field("score", 50000)
+        guest.set_pos(500, 0, 0)
+        guest.set_angles(0, 0, 0)
+        gsc.players.append(guest)
+        gsc.call(BZ_HOOKS_MOD, "bz_on_player_connect", guest)
+        portals = []
+        for player in (owner, guest):
+            self.assertTrue(_wall_buy(gsc, player, "portal_grenade"))
+            portals.append(gsc.call(BZ_SPECIAL_MOD, "bz_special_try_activate_portal", player))
+        removed, remaining = portals
+        parts = [removed, removed.bz_anchor_model, removed.bz_fx_ent]
+        gsc.call_on(owner, BZ_SPECIAL_MOD, "bz_special_watch_player_disconnect")
+        self.assertTrue(all(part.delete_count == 1 for part in parts))
+        self.assertEqual(gsc.level.bz_special_portals.to_list(), [remaining])
+        self.assertTrue(remaining.bz_active)
+        self.assertFalse(remaining.bz_anchor_model.deleted)
+        self.assertFalse(remaining.bz_fx_ent.deleted)
 
     def test_portal_returns_with_remaining_charge_at_teammate_and_solo_revive_settle(self) -> None:
         for solo in (False, True):

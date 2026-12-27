@@ -8,6 +8,7 @@ import re
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from tests.gsc_runtime import GscArray, UNDEFINED
 from tests.test_bz_box import (
@@ -242,6 +243,85 @@ class TestMonkeyModule(unittest.TestCase):
             inner = bomb.get_field("attractor_positions").to_list()[:6]
             self.assertIn(goal, inner)
             self.assertEqual(set(bomb.get_field("claimed_attractor_positions").to_list()[:5] + [goal]), set(inner))
+
+    def test_throw_watcher_rearms_while_the_first_monkey_is_still_bouncing(self) -> None:
+        runtime = self.runtime()
+        player = add_player(runtime)
+        bombs = [entity("grenade", (0, 0, 40), ent_num=n) for n in (70, 71)]
+        pending = iter(bombs)
+        original = runtime._exec_method
+
+        def engine(receiver, method, args, line):
+            if method in ("linkto", "unlink", "resetmissiledetonationtime"):
+                return UNDEFINED
+            return original(receiver, method, args, line)
+
+        class Waiting(Exception):
+            pass
+
+        def throw(receiver, method, args):
+            if method == "waittill":
+                self.assertEqual((receiver, args[0]), (player, "grenade_fire"))
+                bomb = next(pending, None)
+                if bomb is None:
+                    raise Waiting
+                return bomb, MONKEY
+            if method == "wait":
+                self.fail("the player listener is blocked waiting for a grenade to land")
+
+        runtime.async_driver = throw
+        with patch.object(runtime, "_exec_method", side_effect=engine):
+            with self.assertRaises(Waiting):
+                runtime.call_on(player, MONKEY_MOD, "bz_monkey_watch")
+            # Replacing the listener cannot strand either linked model.
+            runtime.call_on(player, MONKEY_MOD, "bz_monkey_end_watch")
+            runtime.async_driver = None
+            for who, name, args in list(runtime.thread_intents):
+                if name == "bz_monkey_land":
+                    runtime.call_on(who, MONKEY_MOD, name, *args)
+        sounds = [who for who, name, _ in runtime.thread_intents if name == "bz_monkey_do_sound"]
+        self.assertEqual(sounds, bombs)
+        cleanups = [args[0] for _, name, args in runtime.thread_intents if name == "bz_monkey_cleanup"]
+        self.assertEqual(cleanups, bombs)
+
+    def test_overlapping_monkeys_stop_only_their_own_groans(self) -> None:
+        runtime = self.runtime()
+        zombie = entity("zombie", (100, 0, 0))
+        bombs = [self.poi(runtime), entity("grenade", (50, 0, 0), ent_num=71)]
+        guards = set()
+
+        class Paused(Exception):
+            pass
+
+        def step(receiver, method, args):
+            if method == "endon":
+                guards.add((receiver, args[0]))
+            if method == "wait":
+                raise Paused
+
+        runtime.async_driver = step
+        for bomb in bombs:
+            bomb.set_field("attractor_array", GscArray([zombie]))
+            with self.assertRaises(Paused):
+                runtime.call_on(bomb, MONKEY_MOD, "bz_monkey_monitor_groans")
+        workers = [(name, args) for who, name, args in runtime.thread_intents if who is zombie]
+        self.assertEqual(len(workers), 2)
+        subscriptions = []
+        for name, args in workers:
+            guards.clear()
+            # Pause on the first PlaySound, before the random delay.
+            with patch.object(runtime, "_exec_method", side_effect=Paused), self.assertRaises(Paused):
+                runtime.call_on(zombie, MONKEY_MOD, name, *args)
+            subscriptions.append(guards.copy())
+
+        runtime.async_driver = None
+        runtime.notifies.clear()
+        runtime.call_on(bombs[0], MONKEY_MOD, "bz_monkey_do_sound", UNDEFINED, UNDEFINED)
+        self.assertTrue(subscriptions[0].intersection(runtime.notifies))
+        self.assertFalse(subscriptions[1].intersection(runtime.notifies))
+        for bomb, events in zip(bombs, subscriptions):
+            self.assertIn((bomb, "death"), events, "early detonation must also end the groans")
+            self.assertIn((zombie, "death"), events)
 
     def test_a_monkey_stops_drawing_at_its_attractor_cap(self) -> None:
         runtime = self.runtime()

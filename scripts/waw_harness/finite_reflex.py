@@ -173,7 +173,7 @@ class Reflex:
         self.route: nav.Navigator | None = None
         self._route_interrupted_at: float | None = None
         self._held_keys: str = ""
-        self._move_anchor: tuple[str, int, tuple[float, float, float], float] | None = None
+        self._move_anchor: tuple[str, int, tuple[float, float, float]] | None = None
         self._blocked_key: str | None = None
         self._interactables_probed = False
         self._next_wall_scan_at = 0.0
@@ -293,9 +293,8 @@ class Reflex:
             self.tactics_ctrl.try_jump(sample, time.monotonic())
 
         if desired and sample is not None and desired in steering.HEADINGS:
-            heading = math.radians(sample.yaw + steering.HEADINGS[desired])
             if self._move_anchor is None or self._move_anchor[0] != desired:
-                self._move_anchor = (desired, sample.engine_ms, tuple(float(v) for v in sample.eye), heading)
+                self._move_anchor = (desired, sample.engine_ms, tuple(float(v) for v in sample.eye))
         else:
             self._move_anchor = None
 
@@ -310,11 +309,18 @@ class Reflex:
         if self.tactics_ctrl.crouched:
             self.tactics_ctrl.set_crouch(False)
 
+    def _movement_heading(self, sample: combat.CombatSample) -> float | None:
+        # WASD follows the camera even when the same key stays down through a turn.
+        if self._move_anchor is None:
+            return None
+        return math.radians(sample.yaw + steering.HEADINGS[self._move_anchor[0]])
+
     def _update_stall_detector(self, sample: combat.CombatSample) -> None:
         self._blocked_key = None
-        if self._move_anchor is None:
+        heading = self._movement_heading(sample)
+        if heading is None:
             return
-        prev_keys, started_ms, start_eye, heading = self._move_anchor
+        prev_keys, started_ms, start_eye = self._move_anchor
         elapsed = sample.engine_ms - started_ms
         if elapsed < 170:
             return
@@ -322,10 +328,10 @@ class Reflex:
         if moved < 7.0:
             self.world.spatial.record_stall(sample.eye, heading, sample.engine_ms)
             self._blocked_key = prev_keys
-            self._move_anchor = (prev_keys, sample.engine_ms, tuple(float(v) for v in sample.eye), heading)
+            self._move_anchor = (prev_keys, sample.engine_ms, tuple(float(v) for v in sample.eye))
             self.counts["stall"] += 1
         elif elapsed >= 350:
-            self._move_anchor = (prev_keys, sample.engine_ms, tuple(float(v) for v in sample.eye), heading)
+            self._move_anchor = (prev_keys, sample.engine_ms, tuple(float(v) for v in sample.eye))
 
     # ------------------------------------------------------------------
     # ADS Rifle Bounded Burst & Weapon Dispatch
@@ -621,7 +627,7 @@ class Reflex:
                     sample,
                     self.world.spatial,
                     goal_xy=self.active_goal.target.xy,
-                    current_heading=self._move_anchor[3] if self._move_anchor is not None else None,
+                    current_heading=self._movement_heading(sample),
                     blocked_key=self._blocked_key,
                     reloading=self.world.reloading,
                     prefer_ads_plant=False,
@@ -768,7 +774,7 @@ class Reflex:
             interact_proposals.append(nav_interact)
 
         # 4. Open-space steering proposal (always computed for combat/evasion; highest priority when threats close).
-        current_heading = self._move_anchor[3] if self._move_anchor is not None else None
+        current_heading = self._movement_heading(sample)
         prefer_ads_plant = bool(profile.ads and sample.clip > 0 and nav_move is None)
         goal_xy = self.active_goal.target.xy if (self.active_goal is not None and nav_move is None) else None
         steer = self.steerer.choose(

@@ -97,6 +97,21 @@ bz_special_untrack_and_delete_entity( ent )
 		level.bz_special_entities = kept;
 	}
 
+	// Disconnect and end_game also delete portals without going through close_portal.
+	if ( IsDefined( ent.bz_special_kind ) && ent.bz_special_kind == "portal" && IsDefined( level.bz_special_portals ) )
+	{
+		ent.bz_active = false;
+		kept_portals = [];
+		for ( i = 0; i < level.bz_special_portals.size; i++ )
+		{
+			cur_p = level.bz_special_portals[i];
+			if ( IsDefined( cur_p ) && cur_p != ent )
+			{
+				kept_portals[kept_portals.size] = cur_p;
+			}
+		}
+		level.bz_special_portals = kept_portals;
+	}
 	ent Delete();
 	return true;
 }
@@ -2714,19 +2729,6 @@ bz_special_close_portal( portal )
 		portal.bz_fx_ent = undefined;
 		bz_special_untrack_and_delete_entity( fx_ent );
 	}
-	if ( IsDefined( level.bz_special_portals ) )
-	{
-		kept_portals = [];
-		for ( i = 0; i < level.bz_special_portals.size; i++ )
-		{
-			cur_p = level.bz_special_portals[i];
-			if ( IsDefined( cur_p ) && cur_p != portal )
-			{
-				kept_portals[kept_portals.size] = cur_p;
-			}
-		}
-		level.bz_special_portals = kept_portals;
-	}
 	return bz_special_untrack_and_delete_entity( portal );
 }
 
@@ -3159,14 +3161,19 @@ bz_special_boomerang_throw_release( prev_weap )
 		return;
 	}
 	self ShowViewModel();
-	wait( bz_special_boomerang_release_delay_sec() );
-	if ( !IsDefined( self ) )
+	// A timed-out raise or a switch during the windup cancels the blade, but still returns the loan.
+	if ( self HasWeapon( boom ) && ( self GetCurrentWeapon() ) == boom )
 	{
-		return;
-	}
-	if ( IsAlive( self ) && !bz_special_player_is_downed( self ) && bz_special_owns_boomerang( self ) )
-	{
-		bz_special_fire_blade_boomerang( self, boom );
+		wait( bz_special_boomerang_release_delay_sec() );
+		if ( !IsDefined( self ) )
+		{
+			return;
+		}
+		if ( IsAlive( self ) && !bz_special_player_is_downed( self ) && bz_special_owns_boomerang( self ) &&
+			self HasWeapon( boom ) && ( self GetCurrentWeapon() ) == boom )
+		{
+			bz_special_fire_blade_boomerang( self, boom );
+		}
 	}
 	if ( self HasWeapon( boom ) )
 	{

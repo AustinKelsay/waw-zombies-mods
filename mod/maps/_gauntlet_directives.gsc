@@ -760,7 +760,8 @@ blackout_drop( ordinal )
 	for ( i = 0; i < players.size; i++ )
 	{
 		p = players[i];
-		if ( !IsAlive( p ) || ( IsDefined( p.sessionstate ) && p.sessionstate != "playing" ) )
+		if ( !IsAlive( p ) || ( IsDefined( p.sessionstate ) && p.sessionstate != "playing" ) ||
+			( IsDefined( p.is_zombie ) && p.is_zombie ) )
 		{
 			continue;
 		}

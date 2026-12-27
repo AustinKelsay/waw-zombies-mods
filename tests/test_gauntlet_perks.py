@@ -461,6 +461,38 @@ class TestGauntletPerksGsc(unittest.TestCase):
             [],
         )
 
+    def test_down_after_name_fallback_restore_does_not_resurrect_perks_next_stage(self) -> None:
+        # A LAN checkpoint had no GUID. On rejoin the same player has a GUID.
+        self.gsc.call(PERKS_MOD, "record_player_perks", 0, "Takeo", GscArray(["specialty_armorvest"]))
+        self.gsc.call(PERKS_MOD, "record_player_perks", 0, "Tank", GscArray(["specialty_rof"]))
+        player = PerkFixturePlayer(guid=20001, playername="Takeo")
+        restored = self.gsc.call(PERKS_MOD, "restore_player_perks", player, "nazi_zombie_asylum")
+        self.assertEqual(restored.to_list(), ["specialty_armorvest"])
+
+        self.gsc.notify_entity(player, "player_downed")
+        saved = self.gsc.call(PERKS_MOD, "snapshot_player_perks", player, "nazi_zombie_asylum")
+        self.assertEqual(saved.to_list(), [])
+
+        arrival = PerkFixturePlayer(guid=20001, playername="Takeo")
+        restored = self.gsc.call(PERKS_MOD, "restore_player_perks", arrival, "nazi_zombie_sumpf")
+        self.assertEqual(restored.to_list(), [])
+        self.assertEqual(arrival.maxhealth, 100)
+        self.assertEqual(self.dvars.get("gauntlet_player_perks"), "n_tank=r")
+
+    def test_name_fallback_moves_to_guid_only_when_reconnector_spawns(self) -> None:
+        self.dvars.set("gauntlet_player_perks", "n_takeo=f")
+        player = PerkFixturePlayer(guid=20001, playername="Takeo", alive=False, sessionstate="spectator")
+        self.gsc.call(PERKS_MOD, "restore_player_perks", player, "nazi_zombie_asylum")
+        saved = self.gsc.call(PERKS_MOD, "snapshot_player_perks", player, "nazi_zombie_asylum")
+        self.assertEqual(saved.to_list(), ["specialty_fastreload"])
+        self.assertEqual(self.dvars.get("gauntlet_player_perks"), "n_takeo=f")
+
+        player._alive = True
+        player.set_field("sessionstate", "playing")
+        self.gsc.notify_entity(player, "spawned_player")
+        self.assertTrue(player.has_perk("specialty_fastreload"))
+        self.assertEqual(self.dvars.get("gauntlet_player_perks"), "g_20001=f")
+
     def test_snapshot_player_perks_alive_vs_dead_and_spectating(self) -> None:
         alive_player = PerkFixturePlayer(
             entity_num=0,

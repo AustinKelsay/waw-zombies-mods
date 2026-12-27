@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 import sys
 import tempfile
@@ -204,6 +205,20 @@ class GenericReflexTests(unittest.TestCase):
         self.assertTrue(self.reflex.world.has_portal_grenade)
         self.assertIn("juggernog", self.reflex.world.perks)
         self.assertIn("quick_revive", self.reflex.world.perks)
+
+    def test_held_forward_after_turn_records_the_wall_ahead(self):
+        bot = self.reflex
+        forward = reflex_mod.arbiter.MovementProposal(keys="w")
+        first = _make_sample(engine_ms=1000, yaw=0)
+        turned = _make_sample(engine_ms=1400, eye=(30, 25, 60), yaw=90)
+        blocked = _make_sample(engine_ms=1600, eye=turned.eye, yaw=90)
+        bot._apply_movement(forward, first)
+        bot._update_stall_detector(turned)
+        bot._apply_movement(forward, turned)
+        bot._update_stall_detector(blocked)
+        penalty = bot.world.spatial.stall_penalty
+        self.assertGreater(penalty(blocked.eye, math.pi / 2, 1600), 0)
+        self.assertEqual(penalty(blocked.eye, 0, 1600), 0)
 
     def test_stall_detection_records_blocked_edge_in_spatial_map(self):
         self.reflex.set_order({"goal": "hold", "style": "aggressive"})

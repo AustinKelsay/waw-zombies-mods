@@ -789,14 +789,12 @@ bz_box_on_actor_damage( zombie, ctx )
 	player.bz_tesla_enemies_hit = 1;
 	player.bz_tesla_enemies = undefined;
 	player.bz_tesla_arc_count = 0;
-	player.bz_tesla_death_choke = 0;
 	level thread bz_box_tesla_chain_start( zombie, player );
 }
 
 bz_box_tesla_chain_start( zombie, player )
 {
 	player endon( "disconnect" );
-	player thread bz_box_tesla_choke_reset();
 	zombie bz_box_tesla_arc( zombie, player, 1 );
 	fields = [];
 	fields[0] = bz_box_kv( "player", bz_box_player_label( player ) );
@@ -804,19 +802,6 @@ bz_box_tesla_chain_start( zombie, player )
 	fields[2] = bz_box_kv( "hit", player.bz_tesla_enemies_hit );
 	bz_box_emit( "BOX_TESLA_CHAIN", fields );
 	player.bz_tesla_enemies_hit = 0;
-	player notify( "bz_tesla_chain_done" );
-}
-
-// Resets the per-frame death choke each server frame while the chain runs.
-bz_box_tesla_choke_reset()
-{
-	self endon( "disconnect" );
-	self endon( "bz_tesla_chain_done" );
-	while ( true )
-	{
-		self.bz_tesla_death_choke = 0;
-		wait( 0.05 );
-	}
 }
 
 // self = the enemy this arc hits (stock tesla_arc_damage()).
@@ -913,8 +898,20 @@ bz_box_tesla_do_damage( source_enemy, arc_num, player )
 		player.bz_tesla_arc_count++;
 		source_enemy bz_box_tesla_arc_fx( self );
 	}
-	while ( player.bz_tesla_death_choke > bz_box_tesla_death_choke() )
+	// Delayed arcs can outlive chain selection and overlap the next shot. Count
+	// deaths on the frame they land, even after the selection thread has exited.
+	for ( ;; )
 	{
+		now = GetTime();
+		if ( !IsDefined( player.bz_tesla_death_frame ) || player.bz_tesla_death_frame != now )
+		{
+			player.bz_tesla_death_frame = now;
+			player.bz_tesla_death_choke = 0;
+		}
+		if ( player.bz_tesla_death_choke <= bz_box_tesla_death_choke() )
+		{
+			break;
+		}
 		wait( 0.05 );
 	}
 	if ( !IsDefined( self ) || !IsAlive( self ) )

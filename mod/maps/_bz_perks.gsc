@@ -500,6 +500,7 @@ bz_perks_on_player_downed( player )
 	player.bz_reload_mult = 0.5;
 	player.bz_swap_mult = 1.0;
 	player.bz_qr_t1_solo_granted = false;
+	player.bz_qr_t2_solo_granted = false;
 	player.bz_staminup_sprint_scale = 1.5;
 	player.bz_ads_strafe_mult = 1.0;
 	player.bz_ap_active = false;
@@ -1241,12 +1242,18 @@ bz_perks_apply_perk_t2( player, perk_id )
 			player SetPerk( "specialty_quickrevive" );
 		}
 		bz_perks_update_revive_state( player );
-		extra = maps\_bz_rules::bz_get_extra_solo_revives( true, true );
-		player.bz_qr_t1_solo_granted = true;
-		player.bz_extra_solo_revives = extra;
-		if ( IsDefined( player.lives ) )
+		if ( !IsDefined( player.bz_qr_t2_solo_granted ) || !player.bz_qr_t2_solo_granted )
 		{
-			player.lives = Int( player.lives ) + extra;
+			// A native bottle may still be waiting for its first poll. Grant Tier I
+			// once, then add only the upgrade's share so a spent save stays spent.
+			tier_one = bz_perks_grant_first_solo_save( player );
+			tier_two = maps\_bz_rules::bz_get_extra_solo_revives( true, true );
+			player.bz_extra_solo_revives = player.bz_extra_solo_revives + ( tier_two - tier_one );
+			player.bz_qr_t2_solo_granted = true;
+			if ( IsDefined( player.lives ) )
+			{
+				player.lives = Int( player.lives ) + player.bz_extra_solo_revives;
+			}
 		}
 	}
 	else if ( id == "staminup" )
@@ -1894,15 +1901,16 @@ bz_perks_update_revive_state( player )
 
 bz_perks_grant_first_solo_save( player )
 {
+	qr1_extra = maps\_bz_rules::bz_get_extra_solo_revives( true, false );
 	if ( !IsDefined( player.bz_qr_t1_solo_granted ) || !player.bz_qr_t1_solo_granted )
 	{
 		player.bz_qr_t1_solo_granted = true;
-		qr1_extra = maps\_bz_rules::bz_get_extra_solo_revives( true, false );
 		if ( !IsDefined( player.bz_extra_solo_revives ) || Int( player.bz_extra_solo_revives ) < qr1_extra )
 		{
 			player.bz_extra_solo_revives = qr1_extra;
 		}
 	}
+	return qr1_extra;
 }
 
 bz_perks_try_consume_solo_revive( player )

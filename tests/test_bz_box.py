@@ -8,7 +8,7 @@ import sys
 import unittest
 from pathlib import Path
 
-from tests.gsc_runtime import FakeDvarStore, GscArray, GscStruct, UNDEFINED
+from tests.gsc_runtime import BuiltinRegistry, FakeDvarStore, GscArray, GscStruct, UNDEFINED
 from tests.test_bz_pap import PapFakeEntity, PapGscRuntime
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -502,6 +502,40 @@ class TestHarnessBoxProbes(unittest.TestCase):
 
 
 class TestWunderwaffePort(unittest.TestCase):
+    def test_delayed_arcs_finish_after_the_chain_has_stopped_queuing_targets(self) -> None:
+        runtime = make_map(NACHT, enhanced_dvars())
+        player = add_player(runtime, guns=("tesla_gun",))
+        player.set_field("bz_tesla_enemies_hit", 0)
+        player.set_field("bz_tesla_death_choke", 0)
+        runtime.level.set_field("_effect", GscArray())
+
+        def fixed_delay(_runtime, name, args, line):
+            return (True, 0.4) if name == "randomfloatrange" else (False, UNDEFINED)
+
+        runtime.registries = (BuiltinRegistry(functions=fixed_delay), *runtime.registries)
+        ticks = []
+
+        def wait_frame(_self, action, args):
+            if action != "wait":
+                return
+            if args[0] == 0.05:
+                ticks.append(runtime.sim_time_ms)
+                self.assertLessEqual(len(ticks), 1, "delayed Tesla damage still blocked on a new frame")
+                runtime.sim_time_ms += 50
+
+        # Eight secondary arcs wake together after the source is gone. With the stock
+        # > 4 network choke, five can land immediately and three wait for the next tick.
+        runtime.async_driver = wait_frame
+        deaths = []
+        for i in range(8):
+            zombie = PapFakeEntity(f"z{i}", ent_num=10 + i, is_player=False)
+            zombie.set_field("health", 1000)
+            runtime.call_on(zombie, BOX_MOD, "bz_box_tesla_do_damage", UNDEFINED, 2, player)
+            self.assertEqual(zombie.get_field("health"), 0)
+            self.assertEqual(len(zombie.damage_events), 1)
+            deaths.append(runtime.sim_time_ms)
+        self.assertEqual(deaths, [1000] * 5 + [1050] * 3)
+
     def test_chain_ends_like_stock(self) -> None:
         runtime = PapGscRuntime(MOD_ROOT, enhanced_dvars())
         cases = (((5, 1), True), ((4, 19), False), ((4, 20), True), ((2, 3), False))

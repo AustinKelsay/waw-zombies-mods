@@ -822,6 +822,25 @@ class TestChargerRate(ChargerCase):
                 self.assertAlmostEqual(rec.get_field("base_rate"), 1.25)
         self.assertEqual(self.events("promote")[0]["rate"], "1.25")
 
+    def test_charger_promotion_preserves_a_nearby_tesla_stun_until_expiry(self) -> None:
+        self.init()
+        self.ordinary_round(12, 10)
+        self.gsc.sim_time_ms = 1000
+        struck = self.fresh_zombie()
+        candidate = self.fresh_zombie((50, 0, 0))
+        # The area stun reaches a nearby zombie without injuring it, so it can still be promoted.
+        stock = r"maps\_bz_elem_stock"
+        self.assertEqual(self.gsc.call(stock, "bz_tesla_on_chain_hit", struck, self.p1), 2)
+        self.assertTrue(self.call("bz_variants_elite_candidate", candidate))
+        self.assertAlmostEqual(candidate.get_field("moveplaybackrate"), 0.01)
+        until = candidate.get_field("bz_tesla_stun_until")
+        self.call("bz_variants_promote", candidate, CHARGER, 12)
+        self.assertAlmostEqual(candidate.get_field("bz_base_moveplaybackrate"), 1.25)
+        self.assertAlmostEqual(candidate.get_field("moveplaybackrate"), 0.01)
+        self.gsc.sim_time_ms = until
+        self.assertAlmostEqual(self.recompute(candidate), 1.25)
+        self.assertFalse(candidate.get_field("ignoreall"))
+
     def test_it_keeps_the_sprint_where_the_brute_falls_back_to_a_run(self) -> None:
         z, rec = self.promote_charger(12)
         # The anti-stall tick reverts a run-cycle variant's sprint (bz_variants_keep_run); the Charger skips it.

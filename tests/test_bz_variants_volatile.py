@@ -309,6 +309,18 @@ class TestVolatileBurst(VolatileCase):
         self.assertEqual(z.get_field("bz_cryo_chill_ms"), self.gsc.sim_time_ms)
         self.assertTrue(self.call("bz_variants_elite_chilled", z, self.gsc.sim_time_ms + 50))
 
+    def test_zombified_player_without_a_revive_trigger_is_not_a_burst_target(self) -> None:
+        self.p1.set_field("origin", vec(410, 0, 0))
+        self.die(self.p1)
+        # Stock zombify_player clears the trigger and marks the player as axis.
+        guest = entity("Guest", (420, 0, 0), player=True)
+        guest.set_field("sessionstate", "playing")
+        guest.set_field("is_zombie", True)
+        self.gsc.players.append(guest)
+        self.run_burst()
+        self.assertFalse(getattr(guest, "damage_events", []))
+        self.assertEqual(self.events("burst")[-1]["hit_players"], "PlayerOne")
+
     def test_player_kill_bursts_on_players_and_zombies_after_0_75_s(self) -> None:
         near = self.fresh_zombie((480, 0, 0), health=ROUND_12_HEALTH)  # 80 units: killed by 1x RH
         tough = self.fresh_zombie((400, 150, 0), health=5000)  # 150 units: hurt, not killed

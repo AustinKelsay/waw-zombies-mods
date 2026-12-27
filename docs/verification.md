@@ -499,8 +499,9 @@ New recordings include the pending camera movement even if the shot fails.
 
 `stock_quick_revive_factory` powers the original machine and buys the bottle with
 Use. It checks the 1,500-point debit, one solo charge, restored health after a
-zombie claw and a spent charge on the next perk check. The nightly tier includes
-this scenario.
+zombie claw and a spent charge on the next perk check. It then buys Tier II
+for 3,000 points, checks for QRx1 and spends that last save on a second claw.
+The nightly tier includes this scenario.
 
 ### Check wall recovery and elemental knife hits on Der Riese
 
@@ -518,6 +519,22 @@ recover during a survival run, include `unstuck` in the order's `tactics` list.
 checks that the zombie takes damage without a chain or stun. It then freezes
 the same zombie and presses V with the Cryo Cannon drawn. The game must
 report a melee shatter with a 2.5× multiplier. The nightly tier includes this check.
+
+### Check delayed Wunderwaffe hits on Nacht
+
+```sh
+python3 scripts/run_scenarios.py --skip-build --retries 0 --scenario tesla_crowd_prototype
+PYTHONPATH=tests python3 -m unittest test_bz_box.TestWunderwaffePort
+```
+
+The live check fires once into seven named targets. It verifies the clip debit
+and checks that all seven are dead after five game seconds. The chain event
+only counts selected targets. A round can start during setup, so unrelated
+zombies are excluded from the result.
+
+The offline test makes eight delayed hits arrive on the same frame after
+target selection ends. Five land immediately and three on the next server
+frame. The live test leaves the delays random.
 
 ### Check Companion attack timing
 
@@ -1127,6 +1144,7 @@ Every playthrough boots with `+map` (never `+devmap`), arranges through the agen
 | `pap_perks_gauntlet_carryover` (nightly) | Weapon Carryover, ADR-0004, `#294` | Verruckt -> Der Riese -> Nacht with every Standard Perk at Tier 1 and Tier 2 and all five Apex Perks (seeded), a Double PaP Acid Sprayer and a PaP Cryo Cannon (seeded), and a Ray Gun Pack-a-Punched and Double Pack-a-Punched by real click. On each arrival: the saved and restored ledgers are `rg:2,ac:2,cr:1` and the full perk set, the guns are that map's copies (native `ray_gun_upgraded` on Der Riese), every perk is owned again with Juggernog II health, and each carried gun's reserve (with its overflow past the engine cap) equals the Double PaP x Double Ammo reserve. The full kit used to overflow the client's reliable command queue on arrival (`#294`). |
 | `equipment_gauntlet_carryover` (nightly) | Weapon Carryover | Der Riese -> Nacht -> Shi No Numa -> Verruckt with a seeded ledger of frags, Monkey Bombs and Bouncing Betties. Each map gives what it has (Monkey Bombs on every map since `#398`) and parks the rest (Nacht's Betties) with its count unchanged. |
 | `equipment_gauntlet_monkey_count` (nightly) | Weapon Carryover, `#388`, `#398` | Der Riese -> Nacht -> Der Riese. Monkey Bombs given as the Mystery Box gives them must read 3; one real throw, and the Stage Clear save records `mk:2`. On Nacht the player holds 2 and `probe hud` `status` shows no Monkey Bomb line. Back on Der Riese the player holds 2. |
+| `equipment_gauntlet_monkey_overlap` (nightly) | Weapon Carryover | Throw both carried Monkey Bombs on Nacht with the tactical key. Both must land before the first song ends. Check for zero bombs left, two separate `MONKEY_LURE` events and no script errors. |
 | `equipment_gauntlet_monkey_lure_prototype`, `_asylum`, `_sumpf` (nightly) | Weapon Carryover, `#398` | Carried Monkey Bombs (`mk:3`) on the port maps, with the round's own zombies in play after a short Prep: one real throw lands (`MONKEY_LANDED`), a zombie is within 300 u of it during the song, and `MONKEY_LURE` reports `attracted` >= 1. No script error. |
 | `equipment_gauntlet_monkey`, `equipment_gauntlet_cluster`, `equipment_gauntlet_molotov` (nightly) | Weapon Carryover | A carried Monkey Bomb and Cluster Grenade (Der Riese) and Molotov (Nacht) is thrown with the real key (the harness binds F3 to `+smoke`) and must hurt the frozen zombie beside it. |
 | `equipment_gauntlet_grenadier_{factory,prototype}` (nightly) | Weapon Carryover | With Grenadier, each carried grenade type arrives at its doubled cap. |

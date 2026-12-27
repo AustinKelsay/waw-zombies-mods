@@ -72,94 +72,82 @@ bz_monkey_watch()
 		max_attract_dist = level.monkey_attract_dist;
 	}
 
+	level endon( "end_game" );
 	while ( true )
 	{
-		grenade = self bz_monkey_get_thrown();
-		if ( IsDefined( grenade ) )
+		self waittill( "grenade_fire", grenade, weap_name );
+		if ( weap_name != "zombie_cymbal_monkey" || !IsDefined( grenade ) )
 		{
-			if ( IsDefined( self.revivetrigger ) )
-			{
-				// Stock: a downed player's throw is taken back.
-				grenade Delete();
-				continue;
-			}
-			grenade Hide();
-			model = Spawn( "script_model", grenade.origin );
-			model SetModel( "weapon_zombie_monkey_bomb" );
-			model UseAnimTree( #animtree );
-			model LinkTo( grenade );
-			model.angles = grenade.angles;
-			grenade thread bz_monkey_monitor_groans();
-			velocity_sq = 10000 * 10000;
-			old_pos = grenade.origin;
-			grenade bz_monkey_create_poi( max_attract_dist, num_attractors, 10000 );
-			grenade.attract_to_origin = true;
-
-			while ( velocity_sq != 0 && IsDefined( grenade ) )
-			{
-				wait( 0.05 );
-				if ( !IsDefined( grenade ) )
-				{
-					break;
-				}
-				velocity_sq = DistanceSquared( grenade.origin, old_pos );
-				old_pos = grenade.origin;
-			}
-			if ( !IsDefined( grenade ) )
-			{
-				model Delete();
-				continue;
-			}
-
-			model SetAnim( %o_monkey_bomb );
-			model thread bz_monkey_cleanup( grenade );
-			model Unlink();
-			model.origin = grenade.origin;
-			model.angles = grenade.angles;
-			grenade ResetMissileDetonationTime();
-			if ( IsDefined( level._effect ) && IsDefined( level._effect["monkey_glow"] ) )
-			{
-				PlayFxOnTag( level._effect["monkey_glow"], model, "origin_animate_jnt" );
-			}
-
-			valid_poi = bz_monkey_point_in_active_zone( grenade.origin );
-			if ( !valid_poi )
-			{
-				valid_poi = bz_monkey_point_in_playable_area( grenade.origin );
-			}
-			if ( valid_poi )
-			{
-				grenade thread bz_monkey_create_attractor_positions( 4, attract_dist_diff );
-				grenade thread bz_monkey_wait_for_attractor_positions();
-			}
-			bz_monkey_emit_landed( self, grenade, valid_poi );
-			grenade thread bz_monkey_do_sound( model, self );
+			continue;
 		}
-		wait( 0.05 );
+		if ( IsDefined( self.revivetrigger ) )
+		{
+			// Stock: a downed player's throw is taken back.
+			grenade Delete();
+			continue;
+		}
+		grenade Hide();
+		model = Spawn( "script_model", grenade.origin );
+		model SetModel( "weapon_zombie_monkey_bomb" );
+		model UseAnimTree( #animtree );
+		model LinkTo( grenade );
+		model.angles = grenade.angles;
+		grenade thread bz_monkey_monitor_groans();
+		grenade bz_monkey_create_poi( max_attract_dist, num_attractors, 10000 );
+		level thread bz_monkey_land( grenade, model, self, attract_dist_diff );
 	}
+}
+
+// Keep listening for throws. A disconnect or re-give must not abandon the linked model mid-bounce.
+bz_monkey_land( grenade, model, player, attract_dist_diff )
+{
+	velocity_sq = 10000 * 10000;
+	old_pos = grenade.origin;
+	while ( velocity_sq != 0 && IsDefined( grenade ) )
+	{
+		wait( 0.05 );
+		if ( !IsDefined( grenade ) )
+		{
+			break;
+		}
+		velocity_sq = DistanceSquared( grenade.origin, old_pos );
+		old_pos = grenade.origin;
+	}
+	if ( !IsDefined( grenade ) )
+	{
+		model Delete();
+		return;
+	}
+
+	model SetAnim( %o_monkey_bomb );
+	model thread bz_monkey_cleanup( grenade );
+	model Unlink();
+	model.origin = grenade.origin;
+	model.angles = grenade.angles;
+	grenade ResetMissileDetonationTime();
+	if ( IsDefined( level._effect ) && IsDefined( level._effect["monkey_glow"] ) )
+	{
+		PlayFxOnTag( level._effect["monkey_glow"], model, "origin_animate_jnt" );
+	}
+
+	valid_poi = bz_monkey_point_in_active_zone( grenade.origin );
+	if ( !valid_poi )
+	{
+		valid_poi = bz_monkey_point_in_playable_area( grenade.origin );
+	}
+	if ( valid_poi )
+	{
+		grenade thread bz_monkey_create_attractor_positions( 4, attract_dist_diff );
+		grenade thread bz_monkey_wait_for_attractor_positions();
+	}
+	bz_monkey_emit_landed( player, grenade, valid_poi );
+	grenade thread bz_monkey_do_sound( model, player );
 }
 
 // Ends this player's previous throw watcher (a re-give restarts it, as stock does).
 bz_monkey_end_watch()
 {
 	self notify( "starting_monkey_watch" );
-}
-
-bz_monkey_get_thrown()
-{
-	level endon( "end_game" );
-	self endon( "disconnect" );
-	self endon( "starting_monkey_watch" );
-
-	while ( true )
-	{
-		self waittill( "grenade_fire", grenade, weap_name );
-		if ( weap_name == "zombie_cymbal_monkey" )
-		{
-			return grenade;
-		}
-		wait( 0.05 );
-	}
 }
 
 bz_monkey_wait_for_attractor_positions()
@@ -200,17 +188,9 @@ bz_monkey_do_sound( model, player )
 		return;
 	}
 	bz_monkey_emit_lure( self );
-	if ( IsDefined( self.sound_attractors ) )
-	{
-		for ( i = 0; i < self.sound_attractors.size; i++ )
-		{
-			if ( IsDefined( self.sound_attractors[i] ) )
-			{
-				self.sound_attractors[i] bz_monkey_stop_groans();
-			}
-		}
-	}
 	self PlaySound( "monkey_explo_vox" );
+	// Stop this bomb's monitor and groans, including when another bomb drew the same zombie.
+	self notify( "monkey_blown_up" );
 }
 
 // Stock monitor_zombie_groans(), guarded: the stock copy errors on Der Riese when an attractor dies
@@ -247,22 +227,18 @@ bz_monkey_monitor_groans()
 			if ( DistanceSquared( self.origin, zombie.origin ) < 500 * 500 )
 			{
 				self.sound_attractors[self.sound_attractors.size] = zombie;
-				zombie thread bz_monkey_play_zombie_groans();
+				zombie thread bz_monkey_play_zombie_groans( self );
 			}
 		}
 		wait( 0.05 );
 	}
 }
 
-bz_monkey_stop_groans()
-{
-	self notify( "monkey_blown_up" );
-}
-
-bz_monkey_play_zombie_groans()
+bz_monkey_play_zombie_groans( bomb )
 {
 	self endon( "death" );
-	self endon( "monkey_blown_up" );
+	bomb endon( "death" );
+	bomb endon( "monkey_blown_up" );
 
 	while ( true )
 	{

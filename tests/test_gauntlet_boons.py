@@ -102,6 +102,31 @@ class Boons(unittest.TestCase):
             self.call("restore", self.host, "host")
             self.assertEqual(self.host.get_field("gauntlet_boons"), "0")
 
+    def test_station_racing_the_offer_delays_it_until_the_bottle_is_finished(self):
+        self.dv.set("gauntlet_boons", "host=3|1|0|0DSA")
+        waits = []
+
+        def during_show(player, name, args):
+            if name != "wait":
+                return
+            waits.append(args[0])
+            self.assertFalse(player.opened_menus)
+            if len(waits) == 2:  # labels sent, menu not yet opened
+                player.set_field("bz_station_open", True)
+            elif len(waits) == 3:
+                player.set_field("bz_station_open", False)
+                player.set_field("bz_drink", GscStruct())
+            elif len(waits) == 4:
+                player.set_field("bz_drink", UNDEFINED)
+            self.assertLessEqual(len(waits), 4)
+
+        self.g.async_driver = during_show
+        self.assertEqual(self.show(self.host, "host"), "0DSA")
+        self.assertEqual(len(waits), 4)
+        self.assertEqual(self.host.opened_menus, ["gauntlet_boons"])
+        self.assertTrue(self.respond(self.host, "boon_1"))
+        self.assertEqual(self.call("load", "host").get_field("owned"), "0D")
+
     def test_reconnect_cannot_spend_two_saved_picks_in_one_prep(self):
         self.dv.set("gauntlet_boons", "peer=3|2|0|0DSA")
         self.assertEqual(self.show(self.peer, "peer"), "0DSA")

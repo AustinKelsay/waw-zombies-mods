@@ -1,4 +1,4 @@
-"""Buy Quick Revive from Der Riese's own machine, then survive a real claw."""
+"""Spend the native Quick Revive charge before buying Tier II, then survive one more claw."""
 
 import time
 
@@ -9,7 +9,7 @@ from waw_harness.scenarios import Scenario
 
 SCENARIO = Scenario(
     id="stock_quick_revive_factory",
-    title="Native Der Riese Quick Revive grants one solo save",
+    title="Native Der Riese Quick Revive grants one solo save per tier",
     map_name="nazi_zombie_factory",
     tiers=("nightly",),
     dvars=common.ENHANCED_DVARS,
@@ -73,3 +73,22 @@ def run(ctx):
         ctx.require("no_down", not ctx.tail.dvar_history("player0downs", cursor), "down counter changed")
         ctx.require("no_script_errors", not ctx.tail.fatal_errors(0))
         ctx.capture("native_save")
+
+    with ctx.step("upgrade_after_spending_first_save"):
+        common.buy_from_station(ctx, "perks", "btn_t2_quick_revive", "quick_revive", cost=3000)
+        upgraded = ctx.probe("perks")
+        ctx.require("tier_two_owned", "quick_revive" in upgraded["t2"].split(","), str(upgraded))
+        ctx.require("one_new_save", upgraded["solo_charges"] == "1", str(upgraded))
+        hud = ctx.probe("hud")
+        ctx.require("one_save_displayed", "QRx1" in hud["status"], str(hud))
+        ctx.capture("tier_two_charge")
+
+    with ctx.step("spend_last_save"):
+        common.stand_at(ctx, common.FACTORY_OPEN_FLOOR, 90, tolerance=16)
+        ctx.send("freeze_ai 0")
+        last = claw_until(ctx, saved, "upgraded_quick_revive")
+        ctx.send("invuln 1")
+        ctx.send("freeze_ai 1")
+        ctx.require("upgraded_save_restored_health", int(last["health"]) > 1, str(last))
+        ctx.require("no_save_left", ctx.probe("perks")["solo_charges"] == "0", str(last))
+        ctx.require("no_script_errors_after_upgrade", not ctx.tail.fatal_errors(0))

@@ -209,7 +209,7 @@ format_perk_csv( perks )
 	return out;
 }
 
-record_player_perks( player_guid, player_name, perks )
+record_player_perks( player_guid, player_name, perks, previous_key )
 {
 	key = maps\_gauntlet_state::make_player_key( player_guid, player_name );
 	if ( key == "" )
@@ -235,6 +235,10 @@ record_player_perks( player_guid, player_name, perks )
 			}
 
 			entry_key = pair[0];
+			if ( IsDefined( previous_key ) && entry_key == previous_key )
+			{
+				continue;
+			}
 			entry_val = encode_perk_list( decode_perk_list( pair[1] ) );
 			if ( entry_val == "" )
 			{
@@ -318,7 +322,7 @@ lookup_perk_ledger_key( target_key )
 	return undefined;
 }
 
-get_recorded_player_perks( player_guid, player_name )
+get_recorded_player_perks( player_guid, player_name, claim_fallback )
 {
 	guid_key = maps\_gauntlet_state::make_guid_key( player_guid );
 	if ( guid_key != "" )
@@ -336,6 +340,12 @@ get_recorded_player_perks( player_guid, player_name )
 		name_perks = lookup_perk_ledger_key( name_key );
 		if ( IsDefined( name_perks ) )
 		{
+			// Move the fallback to the GUID on actual restore. Otherwise a down
+			// clears only the GUID and the old name grants the perks again.
+			if ( guid_key != "" && IsDefined( claim_fallback ) && claim_fallback )
+			{
+				record_player_perks( player_guid, player_name, name_perks, name_key );
+			}
 			return name_perks;
 		}
 	}
@@ -758,7 +768,7 @@ restore_player_perks( player, current_map )
 	player_key = maps\_gauntlet_state::make_player_key( guid, name );
 	map_label = resolve_map_label( current_map );
 
-	recorded = get_recorded_player_perks( guid, name );
+	recorded = get_recorded_player_perks( guid, name, true );
 	for ( i = 0; i < recorded.size; i++ )
 	{
 		perk = recorded[i];

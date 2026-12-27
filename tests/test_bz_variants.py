@@ -708,6 +708,17 @@ class TestPackLeaderAntiStall(VariantCase):
         self.assertEqual(rec.get_field("progress_ms"), 82000)
         self.assertEqual(self.events("unstuck"), [])
 
+    def test_downed_teammate_cannot_keep_a_stalled_pack_leader_in_place(self) -> None:
+        self.dog_round(10, 0)
+        z, rec = self.spawn_pack_leader(10, origin=(0, 0, 0))
+        rec.set_field("progress_ms", 1000)
+        guest = entity("Guest", (40, 0, 0), player=True)
+        guest.set_field("sessionstate", "playing")
+        guest.set_field("revivetrigger", entity("trigger", (40, 0, 0)))
+        self.gsc.players.append(guest)
+        self.assertTrue(self.tick(rec, 21000))
+        self.assertEqual(z.get_field("origin").to_list(), [1200, 0, 0])
+
     def test_no_live_player_means_no_teleport(self) -> None:
         self.dog_round(10, 0)
         z, rec = self.spawn_pack_leader(10, origin=(0, 0, 0))
@@ -1035,6 +1046,15 @@ class TestPackLeaderReward(ReadableCase):
         reward = self.kill((1100, 0, 0))
         self.assertEqual(self.drops, [((-300, 0, 0), "bonus_points")])
         self.assertEqual(reward[0]["moved"], "1")
+
+    def test_drop_fallback_prefers_the_standing_player_to_a_downed_guest(self) -> None:
+        guest = entity("Guest", (900, 0, 0), player=True)
+        guest.set_field("sessionstate", "playing")
+        guest.set_field("revivetrigger", entity("trigger", (900, 0, 0)))
+        self.gsc.players.append(guest)
+        self.p1.set_field("origin", vec(-300, 0, 0))
+        self.kill((1100, 0, 0))
+        self.assertEqual(self.drops, [((-300, 0, 0), "bonus_points")])
 
     def test_shi_no_numa_uses_the_open_hound_spawner_inside_the_window(self) -> None:
         self.level.set_field("script", SHI_NO_NUMA)

@@ -190,7 +190,7 @@
     <tr><td class="ico"><div class="lt" style="background:#8e2a24">J</div></td><td class="nm">Juggernog</td><td class="pr">2,500</td><td class="eff">Max health 100 to 160</td><td class="ico t2"><img src="img/icons/bz_icon_perk_jugg_t2.png"></td><td class="pr">5,000</td><td class="eff">220 health. A Titan gets 440.</td></tr>
     <tr><td class="ico"><div class="lt" style="background:#2d7a3a">S</div></td><td class="nm">Speed Cola</td><td class="pr">3,000</td><td class="eff">Reloads twice as fast</td><td class="ico t2"><img src="img/icons/bz_icon_perk_speed_t2.png"></td><td class="pr">6,000</td><td class="eff">About 3× reloads, 2× swaps in solo</td></tr>
     <tr><td class="ico"><div class="lt" style="background:#9a5a1a">D</div></td><td class="nm">Double Tap</td><td class="pr">2,000</td><td class="eff">Faster rate of fire</td><td class="ico t2"><img src="img/icons/bz_icon_perk_dtap_t2.png"></td><td class="pr">4,000</td><td class="eff">Adds +25% bullet damage</td></tr>
-    <tr><td class="ico"><div class="lt" style="background:#2a6a9a">Q</div></td><td class="nm">Quick Revive</td><td class="pr">1,500</td><td class="eff">2× faster revives, a self-revive in solo</td><td class="ico t2"><img src="img/icons/bz_icon_perk_revive_t2.png"></td><td class="pr">3,000</td><td class="eff">Faster still, 2 s of safety, two solo self-revives</td></tr>
+    <tr><td class="ico"><div class="lt" style="background:#2a6a9a">Q</div></td><td class="nm">Quick Revive</td><td class="pr">1,500</td><td class="eff">2× faster revives, a self-revive in solo</td><td class="ico t2"><img src="img/icons/bz_icon_perk_revive_t2.png"></td><td class="pr">3,000</td><td class="eff">Faster still, 2 s of safety, one more solo save</td></tr>
     <tr><td class="ico"><img src="img/icons/bz_icon_perk_staminup.png"></td><td class="nm">Stamin-Up</td><td class="pr">2,000</td><td class="eff">+15% move speed, a longer sprint</td><td class="ico t2"><img src="img/icons/bz_icon_perk_staminup_t2.png"></td><td class="pr">4,000</td><td class="eff">+25% move speed, faster strafe while aiming</td></tr>
     <tr><td class="ico"><img src="img/icons/bz_icon_perk_mulekick.png"></td><td class="nm">Mule Kick</td><td class="pr">4,000</td><td class="eff">A third primary weapon</td><td class="ico t2"><img src="img/icons/bz_icon_perk_mulekick_t2.png"></td><td class="pr">8,000</td><td class="eff">A fourth primary weapon</td></tr>
     <tr><td class="ico"><img src="img/icons/bz_icon_perk_armorpiercing.png"></td><td class="nm">Armor Piercing</td><td class="pr">3,000</td><td class="eff">+35% bullet damage</td><td class="ico t2"><img src="img/icons/bz_icon_perk_armorpiercing_t2.png"></td><td class="pr">6,000</td><td class="eff">+60%, plus +25% on body and limb hits</td></tr>
@@ -313,7 +313,7 @@
       <div class="frame"><img src="img/g/v0.13.0-003.jpg" style="transform:scale(1.7);transform-origin:44% 62%"><span class="lbl">In game · Der Riese</span></div>
       <div class="el-k"><h3>Charger</h3><span>Blood mist</span></div><div class="hue-bar"></div>
       <div class="el-st"><div><b>2×</b><span>Health</span></div><div><b>+25%</b><span>Faster sprint</span></div><div><b>1×</b><span>Hits as hard</span></div></div>
-      <p>The fastest thing in the round. Slows stack with its speed: the Cryo Cannon halves it, and Acid and Crossbow bolts slow it too.</p>
+      <p>A stunned zombie stays stunned when it becomes a Charger. Cryo halves its speed. Acid and Crossbow bolts slow it too.</p>
       <div class="el-ct"><b>Counter</b>Slow it down, or crowd-control it.</div>
     </div>
     <div class="el" style="--hue:#8cff59">
@@ -453,7 +453,7 @@
     <div class="r"><span class="n">Knife</span><span class="p">—</span><span class="d">Where everyone starts</span></div>
     <div class="r"><span class="n">Bowie Knife</span><span class="p">3,000</span><span class="d">1,000 a hit</span></div>
     <div class="r"><span class="n">War Club</span><span class="p">5,000</span><span class="d">Wide smash, landing smash, knockback</span></div>
-    <div class="r"><span class="n" style="color:var(--boom)">Blade Boomerang</span><span class="p">5,000</span><span class="d">Melee throws it ~13 m. Cuts through six. Never runs out.</span></div>
+    <div class="r"><span class="n" style="color:var(--boom)">Blade Boomerang</span><span class="p">5,000</span><span class="d">Melee throws it ~13 m. Cuts through six. Switching guns cancels the windup.</span></div>
   </div>
   <div class="ml-br">
     <div class="cap" style="margin-bottom:10px"><b>Brawler perk</b> · one knife hit, measured in game</div>
@@ -476,7 +476,7 @@
   <div class="bx-copy">
     <div class="kicker">Part II <span class="dim">· Mystery Box</span></div>
     <h2 style="margin-top:14px">Every gun.<br>Every box.</h2>
-    <p class="lede" style="margin-top:18px;font-size:17px">The four original maps share a Mystery Box with all their guns and three new wonder weapons. The Wunderwaffe fires lightning on Nacht and Verrückt. Kino uses UGX weapons. Classic Mode keeps the original boxes.</p>
+    <p class="lede" style="margin-top:18px;font-size:17px">The four original maps share a Mystery Box with all their guns and three new wonder weapons. The Wunderwaffe chains lightning through crowds on Nacht and Verrückt. Kino uses UGX weapons. Classic Mode keeps the original boxes.</p>
   </div>
   <div class="bx-odds">
     <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:18px">
@@ -731,7 +731,7 @@
     <div class="dir-rule"><h3>Blitz</h3><strong>+25% points</strong><p>Ordinary zombies move 15% faster and the gap between spawns shrinks by a quarter. Hits and kills earn 25% more points. Elites keep their usual speed.</p></div>
     <div class="dir-rule"><h3>Bargain Bin</h3><strong>475 per spin</strong><p>Everyone gets the Broker’s Mystery Box price. Save 25% at Stations, Roguelite machines and on Tier II at stock machines. You have 30 seconds to shop before the round starts.</p></div>
     <div class="dir-rule"><h3>Marked</h3><strong>400 per Elite</strong><p>Expect one extra Elite per ordinary round from round 8. The limit stays at three for one or two players and four for larger squads. Hellhound rounds stay clear of Elites.</p></div>
-    <div class="dir-rule"><h3>Blackout</h3><strong>Free Max Ammo</strong><p>Heavy fog cuts visibility. Look for Max Ammo by a teammate on the second, fourth, sixth and eighth rounds of the Stage. Blackout never pairs with Blitz.</p></div>
+    <div class="dir-rule"><h3>Blackout</h3><strong>Free Max Ammo</strong><p>Heavy fog cuts visibility. Look for Max Ammo by a survivor on the second, fourth, sixth and eighth rounds of the Stage. Blackout never pairs with Blitz.</p></div>
   </div>
   <div class="folio"><span>WaW Zombies Mods · Field Report</span><span class="num"><b>27</b> / 38 · Directives</span></div>
 </section>
@@ -772,7 +772,7 @@
   <div class="economy">
     <div>
       <h3>One pick per Stage.</h3>
-      <p>Clear a Stage and you’ll get a choice of three random upgrades during the next Prep. Everyone picks separately. You keep your Boons through downs and map changes until the Run ends.</p>
+      <p>After a Stage, pick one of three upgrades during Prep. If you’re shopping, the offer waits until you finish. Everyone picks separately and keeps their Boons until the Run ends.</p>
       <figure><img src="img/g/v0.19.0/boons.png" alt="The three Boon choices during Prep on Der Riese"><figcaption class="cap"><b>In game</b> · Der Riese · Gauntlet Roguelite</figcaption></figure>
     </div>
     <div>
@@ -943,9 +943,9 @@
   <div class="motion">
     <figure><div><img src="img/g/field-refit/reload_bz_cryo_cannon-96.jpg" alt="Cryo Cannon"></div><figcaption><h3>Cryo Cannon</h3><p>The blue cells come into view during the reload.</p></figcaption></figure>
     <figure><div><img src="img/g/field-refit/reload_bz_multi_crossbow-50.jpg" alt="Multi-Crossbow"></div><figcaption><h3>Multi-Crossbow</h3><p>Watch the hand clear the bow as the next bolts settle.</p></figcaption></figure>
-    <figure><div><img src="img/g/v0.14.0/boomerang_base-60.jpg" alt="Blade Boomerang"></div><figcaption><h3>Blade Boomerang</h3><p>The red hub marks the centre of the spinning blades.</p></figcaption></figure>
+    <figure><div><img src="img/g/v0.14.0/boomerang_base-60.jpg" alt="Blade Boomerang"></div><figcaption><h3>Blade Boomerang</h3><p>The red hub marks the spinning blades. You never run out of throws.</p></figcaption></figure>
     <figure><div><img src="img/g/v0.14.0/swing_bz_war_club-56.jpg" alt="War Club"></div><figcaption><h3>War Club</h3><p>A quick swing marks the edge of your reach with debris.</p></figcaption></figure>
-    <figure><div><img src="img/g/field-refit/portal_settled.jpg" alt="Portal Grenade"></div><figcaption><h3>Portal Grenade</h3><p>Follow the same crystal from throw to hover. Step into the light to return to spawn.</p></figcaption></figure>
+    <figure><div><img src="img/g/field-refit/portal_settled.jpg" alt="Portal Grenade"></div><figcaption><h3>Portal Grenade</h3><p>Step into the light to return to spawn. Your portals close if you disconnect.</p></figcaption></figure>
   </div>
   <div class="folio"><span>WaW Zombies Mods · Field Report</span><span class="num"><b>00</b> / 00 · In motion</span></div>
 </section>
