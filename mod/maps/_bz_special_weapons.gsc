@@ -317,7 +317,7 @@ bz_special_sync_war_club_melee_lock( player )
 	{
 		return;
 	}
-	slot = maps\_bz_state::bz_state_get_melee_slot( player );
+	slot = bz_state_get_melee_slot( player );
 	// Der Riese's stock wall Bowie bought while the club or Boomerang fills the slot: the Bowie replaces
 	// it here, since the suppressed native melee can no longer reach the MOD_MELEE handoff. Bought over
 	// the knife, it is recorded here too, not at its first hit (#386).
@@ -362,7 +362,7 @@ bz_special_sync_melee_slot_perk( player )
 	{
 		return;
 	}
-	slot = maps\_bz_state::bz_state_get_melee_slot( player );
+	slot = bz_state_get_melee_slot( player );
 	if ( slot == "war_club" || slot == "boomerang" )
 	{
 		player UnsetPerk( "specialty_altmelee" );
@@ -764,6 +764,11 @@ bz_special_war_club_landing_mode( player )
 // One smash from a swing press (or its deferred landing): damage and knockback are the same either way.
 bz_special_war_club_swing_smash( player, full_circle )
 {
+	// A wall buy can replace the club during the raise or before touchdown.
+	if ( bz_state_get_melee_slot( player ) != "war_club" )
+	{
+		return undefined;
+	}
 	tier = bz_special_brawler_tier( player );
 	is_heavy = ( tier >= 2 );
 	zhp = 150;
@@ -895,33 +900,6 @@ bz_special_war_club_mark_range( attacker, p_org, is_heavy, landing, radius )
 	return marked;
 }
 
-// Live presses land the hit with the swing on screen: the club's swing is its raise, which starts only
-// once the previous weapon is down, so the smash waits for that and the swing's impact frame (#122).
-bz_special_war_club_deferred_smash( full_circle )
-{
-	self endon( "disconnect" );
-	self endon( "bz_borrowed_weapon_handoff" );
-	level endon( "end_game" );
-
-	club = bz_special_war_club_weapon( self );
-	for ( t = 0; t < 16 && IsDefined( self ) && self HasWeapon( club ) && ( self GetCurrentWeapon() ) != club; t++ )
-	{
-		wait( 0.05 );
-	}
-	// Match the raise timeout in the restore thread. A cancelled switch
-	// must not deliver a late invisible swing after the player has moved on.
-	if ( !IsDefined( self ) || !self HasWeapon( club ) || ( self GetCurrentWeapon() ) != club )
-	{
-		return;
-	}
-	wait( bz_special_war_club_impact_delay_sec() );
-	if ( !IsDefined( self ) || !IsAlive( self ) || bz_special_player_is_downed( self ) )
-	{
-		return;
-	}
-	bz_special_war_club_swing_smash( self, full_circle );
-}
-
 bz_special_war_club_weapon( player )
 {
 	return "bz_war_club";
@@ -1037,17 +1015,18 @@ bz_special_brawler_damage( dmg, tier )
 	return maps\_bz_rules::bz_calc_melee_damage( dmg, maps\_bz_rules::bz_get_brawler_melee_mult( tier ) );
 }
 
-bz_special_restore_war_club_viewmodel( prev_weap, club )
+// One worker owns both contact and the return switch. Two independent waits
+// for the same impact frame could put the primary back before the hit check.
+// Air swings resolve at touchdown and direct calls already hit, so those
+// pass undefined and only need the viewmodel returned.
+bz_special_war_club_deferred_smash( full_circle )
 {
 	self endon( "disconnect" );
 	self endon( "bz_borrowed_weapon_handoff" );
 	level endon( "end_game" );
 
-	if ( !IsDefined( club ) )
-	{
-		club = bz_special_war_club_weapon( self );
-	}
-	// Wait for the temporary War Club viewmodel raise to complete before holding the swing and restoring prev_weap (A12/S12).
+	prev_weap = self.bz_borrowed_from_weapon;
+	club = bz_special_war_club_weapon( self );
 	for ( raise_t = 0; raise_t < 16 && IsDefined( self ) && self HasWeapon( club ) && ( self GetCurrentWeapon() ) != club; raise_t++ )
 	{
 		wait( 0.05 );
@@ -1056,8 +1035,8 @@ bz_special_restore_war_club_viewmodel( prev_weap, club )
 	{
 		return;
 	}
+	ready = self HasWeapon( club ) && ( self GetCurrentWeapon() ) == club;
 	self ShowViewModel();
-	// Begin the return at contact. The engine still spends a tick lowering the club.
 	wait( bz_special_war_club_impact_delay_sec() );
 	if ( !IsDefined( self ) )
 	{
@@ -1066,6 +1045,10 @@ bz_special_restore_war_club_viewmodel( prev_weap, club )
 	if ( self HasWeapon( club ) )
 	{
 		cur = self GetCurrentWeapon();
+		if ( IsDefined( full_circle ) && ready && cur == club && IsAlive( self ) && !bz_special_player_is_downed( self ) )
+		{
+			bz_special_war_club_swing_smash( self, full_circle );
+		}
 		if ( IsDefined( prev_weap ) && prev_weap != "" && prev_weap != "none" && !bz_special_is_melee_slot_viewmodel( prev_weap ) && self HasWeapon( prev_weap ) )
 		{
 			if ( !IsDefined( cur ) || cur == club )
@@ -1097,13 +1080,16 @@ bz_special_trigger_war_club_swing( player, defer_to_swing )
 	{
 		return undefined;
 	}
-	if ( maps\_bz_state::bz_state_get_melee_slot( player ) != "war_club" || bz_special_melee_swap_blocked( player ) || player HasWeapon( "bz_blade_boomerang" ) )
+	if ( bz_state_get_melee_slot( player ) != "war_club" || bz_special_melee_swap_blocked( player ) || player HasWeapon( "bz_blade_boomerang" ) )
 	{
 		return undefined;
 	}
 
-	// One air swing at a time: a press while one waits for touchdown is part of that swing (#184).
-	if ( IsDefined( player.bz_war_club_landing_pending ) && player.bz_war_club_landing_pending )
+	// A slow raise can outlast the 750 ms gate. Ignore another live press
+	// until the hands are free without spending the next swing's cooldown.
+	active = IsDefined( player.bz_war_club_swinging ) && player.bz_war_club_swinging;
+	if ( ( active && IsDefined( defer_to_swing ) && defer_to_swing ) ||
+		( IsDefined( player.bz_war_club_landing_pending ) && player.bz_war_club_landing_pending ) )
 	{
 		return undefined;
 	}
@@ -1114,12 +1100,18 @@ bz_special_trigger_war_club_swing( player, defer_to_swing )
 	}
 	player.bz_war_club_last_swing_ms = now;
 	landing_mode = bz_special_war_club_landing_mode( player );
+	blocked = IsDefined( player.bz_war_club_last_smash_ms ) && ( now - Int( player.bz_war_club_last_smash_ms ) ) < 250;
+	full_circle = ( landing_mode == "landed" );
+	impact = undefined;
+	if ( !blocked && landing_mode != "airborne" && IsDefined( defer_to_swing ) && defer_to_swing )
+	{
+		impact = full_circle;
+	}
 
 	// Briefly swap in the custom 3D War Club viewmodel for the melee swing without consuming primary slots.
-	if ( !IsDefined( player.bz_war_club_swinging ) || !player.bz_war_club_swinging )
+	if ( !active )
 	{
-		prev_weap = player GetCurrentWeapon();
-		player.bz_borrowed_from_weapon = prev_weap;
+		player.bz_borrowed_from_weapon = player GetCurrentWeapon();
 		player.bz_war_club_swinging = true;
 		club = bz_special_war_club_weapon( player );
 		if ( !player HasWeapon( club ) )
@@ -1131,11 +1123,11 @@ bz_special_trigger_war_club_swing( player, defer_to_swing )
 		// Hide the previous weapon's drop animation: the next thing on screen is the club's swing (#122).
 		player HideViewModel();
 		player SwitchToWeapon( club );
-		player thread bz_special_restore_war_club_viewmodel( prev_weap, club );
+		player thread bz_special_war_club_deferred_smash( impact );
 	}
 
 	// Execute crowd knockback smash even on air swings (deduplicated against bz_special_on_actor_damage).
-	if ( IsDefined( player.bz_war_club_last_smash_ms ) && ( now - Int( player.bz_war_club_last_smash_ms ) ) < 250 )
+	if ( blocked )
 	{
 		return undefined;
 	}
@@ -1147,15 +1139,13 @@ bz_special_trigger_war_club_swing( player, defer_to_swing )
 		player thread bz_special_war_club_landing_resolve();
 		return undefined;
 	}
-	full_circle = ( landing_mode == "landed" );
 	if ( full_circle )
 	{
 		player.bz_landed_ms = -1;
 	}
-	if ( IsDefined( defer_to_swing ) && defer_to_swing )
+	if ( IsDefined( impact ) )
 	{
 		player.bz_war_club_last_smash_ms = now;
-		player thread bz_special_war_club_deferred_smash( full_circle );
 		return undefined;
 	}
 	return bz_special_war_club_swing_smash( player, full_circle );
@@ -2563,13 +2553,6 @@ bz_special_try_activate_portal( player )
 	}
 	land_pos = bz_special_snap_to_floor( land_pos, player );
 
-	// Safe point-blank arming guard: if thrown right at a wall/feet (< 88u), delay thrower warp
-	// briefly so a panic wall throw doesn't accidentally instant-warp the thrower.
-	if ( IsDefined( player.origin ) && Distance( player.origin, land_pos ) < 88.0 )
-	{
-		player.bz_portal_warp_lock_until = now + 750;
-	}
-
 	duration = maps\_bz_rules::bz_get_portal_duration();
 	fx_name = bz_special_resolve_portal_fx_name();
 
@@ -2581,6 +2564,14 @@ bz_special_try_activate_portal( player )
 	portal.bz_duration = duration;
 	portal.bz_fx_name = fx_name;
 	portal.bz_teleport_count = 0;
+
+	// Cover the entire trigger on a close throw. A recent warp through
+	// a teammate's portal can already have a longer lock.
+	if ( IsDefined( player.origin ) && Distance( player.origin, land_pos ) <= portal.bz_radius &&
+		( !IsDefined( player.bz_portal_warp_lock_until ) || player.bz_portal_warp_lock_until < now + 750 ) )
+	{
+		player.bz_portal_warp_lock_until = now + 750;
+	}
 
 	bz_special_track_entity( portal );
 	level.bz_special_portals[level.bz_special_portals.size] = portal;
@@ -2795,7 +2786,7 @@ bz_special_format_hud_text( player )
 	}
 
 	parts = [];
-	melee_slot = maps\_bz_state::bz_state_get_melee_slot( player );
+	melee_slot = bz_state_get_melee_slot( player );
 	if ( melee_slot == "war_club" )
 	{
 		parts[parts.size] = "MELEE: WAR CLUB";
@@ -3039,7 +3030,7 @@ bz_special_owns_boomerang( player )
 	{
 		return false;
 	}
-	return maps\_bz_state::bz_state_get_melee_slot( player ) == "boomerang";
+	return bz_state_get_melee_slot( player ) == "boomerang";
 }
 
 // Failsafe: a flight that never finished (its thread ended with the blade, a teleport, a down) hands
@@ -3234,7 +3225,7 @@ bz_special_watch_war_club_melee()
 			if ( pressed && !held && bz_elements_enabled() &&
 				( !IsDefined( self.bz_station_open ) || !self.bz_station_open ) )
 			{
-				slot = maps\_bz_state::bz_state_get_melee_slot( self );
+				slot = bz_state_get_melee_slot( self );
 				if ( slot == "war_club" )
 				{
 					bz_special_trigger_war_club_swing( self, true );
@@ -3493,7 +3484,7 @@ bz_special_on_actor_damage( zombie, ctx )
 		bz_special_take_stock_bowie( attacker );
 	}
 
-	if ( maps\_bz_state::bz_state_get_melee_slot( attacker ) != "war_club" )
+	if ( bz_state_get_melee_slot( attacker ) != "war_club" )
 	{
 		return;
 	}
@@ -3578,11 +3569,17 @@ bz_special_on_end_game()
 			if ( ( IsDefined( player.bz_war_club_swinging ) && player.bz_war_club_swinging ) ||
 				( IsDefined( player.bz_boomerang_throwing ) && player.bz_boomerang_throwing ) )
 			{
-				player ShowViewModel();
-				player.bz_war_club_swinging = false;
-				player.bz_boomerang_throwing = false;
-				player.bz_borrowed_from_weapon = undefined;
+				if ( bz_special_has_borrowed_weapon( player ) )
+				{
+					bz_special_weapon_handoff( player, player GetCurrentWeapon() );
+				}
+				else
+				{
+					player ShowViewModel();
+					bz_special_end_loan( player );
+				}
 			}
+			player.bz_war_club_landing_pending = false;
 			player.bz_boomerang_in_flight = false;
 			player.bz_special_watchers_started = undefined;
 			player.bz_special_max_ammo_watch_started = undefined;
@@ -3656,6 +3653,11 @@ bz_special_is_weapon_single_pap( player, weapon_name )
 		return false;
 	}
 	return maps\_bz_pap::bz_pap_is_weapon_papped( player, weapon_name );
+}
+
+bz_state_get_melee_slot( player )
+{
+	return maps\_bz_state::bz_state_get_melee_slot( player );
 }
 
 bz_state_is_weapon_double_pap( player, weapon_name )

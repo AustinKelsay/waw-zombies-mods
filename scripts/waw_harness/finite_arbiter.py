@@ -519,7 +519,7 @@ class CombatProposer:
         sample: combat.CombatSample,
         candidate: combat.ZombieTarget,
         half_width: float,
-        yaw_cap: float,
+        yaw_cap: float | None = None,
     ) -> AimProposal | None:
         """Follow lateral motion through the click without postponing the shot."""
         if previous is None or previous.weapon != sample.weapon:
@@ -543,8 +543,9 @@ class CombatProposer:
         if abs(y * math.cos(yaw) - x * math.sin(yaw)) <= half_width:
             return None
         offset = combat.CombatPolicy.wrap(math.degrees(math.atan2(y, x)) - sample.yaw)
-        return self._make_aim(max(-yaw_cap, min(yaw_cap, offset)), 0, math.hypot(x, y),
-                              reason="passing_lead", priority=70)
+        if yaw_cap is not None:
+            offset = max(-yaw_cap, min(yaw_cap, offset))
+        return self._make_aim(offset, 0, math.hypot(x, y), reason="passing_lead", priority=70)
 
     def propose(
         self,
@@ -901,8 +902,13 @@ class CombatProposer:
             if distance <= combat.KNIFE_RANGE_UNITS:
                 if abs(raw_yaw) <= 14.0 and abs(raw_pitch) <= 24.0:
                     if not sample.weapon_busy and sample.engine_ms >= next_fire_ms and now >= self.next_action:
+                        # This wider cone catches targets already outside the
+                        # passing cone. Allow the usual bounded close turn.
+                        aim = None
+                        if evading and base == "gewehr43":
+                            aim = self._passing_aim(previous, sample, target, half_width)
                         return (
-                            None,
+                            aim,
                             WeaponProposal(
                                 action="fire",
                                 entity=target.entity,

@@ -366,6 +366,17 @@ class GenericReflexTests(unittest.TestCase):
             self.reflex.tick()
             self.reflex.tick()
         self.assertGreaterEqual(self.reflex.world.spatial.stall_count, 1)
+        rows = replay_mod.load_trace(self.out / "trace.jsonl")
+        event, = replay_mod.summarize_trace(rows)["stall_events"]
+        self.assertEqual(event["engine_ms"], 1250)
+        self.assertEqual(event["eye"], [1, 0, 60])
+        self.assertEqual(event["blocked_keys"], rows[0]["dispatched"]["keys"])
+        self.assertEqual(event["next_keys"], rows[1]["dispatched"]["keys"])
+        self.assertEqual(event["threat_distance"], 94)
+        # Old traces carry the stall flag but only log the new movement.
+        del rows[1]["context"]["blocked_keys"]
+        self.assertIsNone(replay_mod.summarize_trace(rows)["stall_events"][0]["blocked_keys"])
+
 
     def test_works_on_non_nacht_map_with_probe_interactables(self):
         fake_reply = Mock(

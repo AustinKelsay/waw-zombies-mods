@@ -1005,6 +1005,7 @@ class Reflex:
                 "want_reload_window": want_reload,
                 "threat_distance": distance if math.isfinite(distance) else None,
                 "stalled": self._blocked_key is not None,
+                **({"blocked_keys": self._blocked_key} if self._blocked_key else {}),
             },
         )
         self._record_trace(record)

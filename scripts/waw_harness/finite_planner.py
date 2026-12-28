@@ -639,11 +639,18 @@ class GoalPlanner:
         )
         armed_carbine = effective_goal == "carbine" and base_weapon in CARBINE_WALLS
         if effective_goal in ("center", "perks") or armed_carbine or perk_before_smg:
-            if now < next_perk_at or (refill is not None and world.perks):
-                return refill
             perk = self._perk_goal(
                 world, sample, eye, order, now, tokens_override=[first] if perk_before_smg else None,
             )
+            # Don't leave an affordable purchase within Use range for an
+            # optional ammo trip. During the drink cooldown, stay free to
+            # fight until we can shop again. Low ammo keeps its priority.
+            if (refill is not None and sample.clip + sample.stock > LOW_AMMO_TOTAL
+                    and perk is not None and perk.kind != "barrier"
+                    and math.dist(eye[:2], perk.target.xy) <= perk.target.radius):
+                return perk if now >= next_perk_at else None
+            if now < next_perk_at or (refill is not None and world.perks):
+                return refill
             if perk is not None and perk.kind != "barrier":
                 return perk
             return refill or perk

@@ -1040,6 +1040,22 @@ class TestPackLeaderReward(ReadableCase):
         reward = self.kill((1100, 0, 0))
         self.assertEqual(self.drops, [((800, 0, 0), "bonus_points")])
         self.assertEqual((reward[0]["moved"], reward[0]["origin"], reward[0]["death"]), ("1", "800,0,0", "1100,0,0"))
+        # Stock dog_round_aftermath reads last_dog_origin for Max Ammo. Its
+        # powerup_drop deletes a drop outside every playable_area trigger.
+        self.assertEqual(self.level.get_field("last_dog_origin").to_list(), [800, 0, 0])
+        self.assertEqual(self.gsc.notifies.count((self.level, "last_dog_down")), 1)
+        self.assertEqual(self.events("death")[0]["origin"], "1100,0,0")
+
+    def test_deleted_last_leader_releases_max_ammo_inside_without_a_kill_reward(self) -> None:
+        self.dog_round(10, 0)
+        z, rec = self.spawn_pack_leader(10, (1100, 0, 0))
+        self.world.ai.remove(z)
+        rec.set_field("ai", UNDEFINED)
+        self.gsc.call(VARIANTS, "bz_variants_watch_removed", rec)
+        self.assertEqual(self.level.get_field("last_dog_origin").to_list(), [0, 0, 0])
+        self.assertEqual(self.gsc.notifies.count((self.level, "last_dog_down")), 1)
+        self.assertEqual(self.drops, [])
+        self.assertEqual(self.p1.get_field("score"), 500)
 
     def test_a_live_player_is_the_last_resort_spot(self) -> None:
         self.p1.set_field("origin", vec(-300, 0, 0))
@@ -1061,6 +1077,7 @@ class TestPackLeaderReward(ReadableCase):
         self.level.set_field("enemy_dog_spawns", GscArray([entity("swamp_hound", (900, 0, 0))]))
         self.kill((1100, 0, 0))
         self.assertEqual(self.drops, [((900, 0, 0), "bonus_points")])
+        self.assertEqual(self.level.get_field("last_dog_origin").to_list(), [900, 0, 0])
 
     def test_with_nowhere_inside_it_still_drops_at_the_death_spot(self) -> None:
         self.world.inside = lambda o: False
@@ -1081,6 +1098,7 @@ class TestPackLeaderReward(ReadableCase):
         self.gsc.call(VARIANTS, "bz_variants_on_death", rec, self.p1)
         self.assertEqual(self.events("death")[0]["last"], "0")
         self.assertEqual(self.drops, [((10, 0, 0), "bonus_points")])
+        self.assertIs(self.level.get_field("last_dog_origin"), UNDEFINED)
 
     def test_without_bonus_points_registered_it_logs_no_drop(self) -> None:
         self.level.set_field("bz_drop_bonus_points_fn", UNDEFINED)

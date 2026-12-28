@@ -127,6 +127,56 @@ class Boons(unittest.TestCase):
         self.assertTrue(self.respond(self.host, "boon_1"))
         self.assertEqual(self.call("load", "host").get_field("owned"), "0D")
 
+    def test_rejoining_spectator_gets_the_offer_after_spawn_and_revive(self):
+        self.dv.set("gauntlet_boons", "peer=3|1|0|0HET")
+        self.peer.set_field("sessionstate", "spectator")  # still has positive health
+        self.call("prep", True)
+        self.call("restore", self.peer, "peer")
+        self.assertTrue(self.peer.get_field("gauntlet_boon_queued"))
+        waits = []
+
+        def during_show(player, name, args):
+            if name != "wait":
+                return
+            waits.append(args[0])
+            self.assertFalse(player.opened_menus)
+            self.assertLessEqual(len(waits), 4)
+            if len(waits) == 2:
+                self.assertNotIn("ui_gb_count", player.client_dvars)
+                player.set_field("sessionstate", "playing")
+            elif len(waits) == 3:  # starts reviving while the labels travel
+                self.assertIn("ui_gb_count", player.client_dvars)
+                player.set_field("reviveProgressBar", GscStruct())
+            elif len(waits) == 4:
+                player.set_field("reviveProgressBar", UNDEFINED)
+
+        self.g.async_driver = during_show
+        self.g.call_on(self.peer, BOONS, "boon_show")
+        self.assertEqual(len(waits), 4)
+        self.assertEqual(self.peer.opened_menus, ["gauntlet_boons"])
+        self.assertEqual(self.peer.get_field("gauntlet_boon_open"), "0HET")
+
+    def test_survivor_click_arriving_in_last_stand_waits_for_revival(self):
+        ledger = "peer=3|1|0|0HET"
+        self.dv.set("gauntlet_boons", ledger)
+        self.assertEqual(self.show(self.peer, "peer"), "0HET")
+        self.peer.set_field("health", 1)
+        self.peer.set_field("revivetrigger", GscStruct())
+        self.g.thread_intents.clear()
+        self.assertFalse(self.respond(self.peer, "boon_1"))
+        self.assertEqual(self.peer.get_field("health"), 1)
+        self.assertEqual(self.dv.get("gauntlet_boons"), ledger)
+        self.assertIs(self.peer.get_field("gauntlet_boon_open"), UNDEFINED)
+        self.assertEqual(self.g.thread_intents, [(self.peer, "boon_show", [])])
+
+        self.peer.set_field("revivetrigger", UNDEFINED)
+        self.peer.set_field("health", 100)
+        self.g.call_on(self.peer, BOONS, "boon_show")
+        self.assertEqual(self.peer.get_field("gauntlet_boon_open"), "0HET")
+        self.assertTrue(self.respond(self.peer, "boon_1"))
+        self.assertEqual(self.peer.get_field("health"), 110)
+        self.assertEqual(self.dv.get("gauntlet_boons"), "peer=3|0|0H|0")
+
     def test_reconnect_cannot_spend_two_saved_picks_in_one_prep(self):
         self.dv.set("gauntlet_boons", "peer=3|2|0|0DSA")
         self.assertEqual(self.show(self.peer, "peer"), "0DSA")

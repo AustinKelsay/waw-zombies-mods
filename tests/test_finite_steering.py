@@ -264,6 +264,30 @@ class OpenSpaceSteererTests(unittest.TestCase):
                 )
                 self.assertGreaterEqual(gap, min(100, min(math.dist(eye, f) for f in targets) - 6))
 
+    def test_repeated_stalls_allow_a_clear_half_stride_along_a_wall(self):
+        # Der Riese, 333700 ms. The two southbound headings looked open
+        # on the rays but both left us pressed against the same corner.
+        spatial = SpatialMap()
+        spatial.record_wall_scan(-578, 489, 48, -2,
+                                 [400, 400, 230, 170, 157, 49, 26, 20, 19, 20, 21, 23, 396, 148, 117, 76],
+                                 engine_ms=333150)
+        sample = _sample(eye=(-575, 489, 57), yaw=29.41, engine_ms=333700,
+                         targets=[(-496, 534, 43), (-491, 548, 45), (-469, 499, 41), (-462, 566, 45)])
+        previous = math.radians(sample.yaw + HEADINGS["d"])
+        spatial.record_stall((-578, 489, 57), math.radians(27.98 + HEADINGS["sd"]), 333500)
+        steerer = OpenSpaceSteerer()
+        # One miss should still respect the usual wall cutoff.
+        first = steerer.choose(sample, spatial, current_heading=previous, blocked_key="d", reloading=True)
+        self.assertEqual(first.keys, "sd")
+        spatial.record_stall(sample.eye, previous, sample.engine_ms)
+        escape = steerer.choose(sample, spatial, current_heading=previous, blocked_key="d", reloading=True)
+        self.assertEqual(escape.keys, "a")
+        self.assertGreaterEqual(spatial.ray_clearance(sample.eye, escape.heading_rad), 40)
+        # Don't push along the same wall if another zombie fills that gap.
+        blocked = _sample(sample.eye, sample.yaw, [*sample.targets, (-594, 524, 48)], sample.engine_ms)
+        self.assertNotEqual(steerer.choose(blocked, spatial, current_heading=previous, blocked_key="d",
+                                           reloading=True).keys, "a")
+
     def test_avoids_running_through_zombie(self):
         steerer = OpenSpaceSteerer()
         spatial = SpatialMap()

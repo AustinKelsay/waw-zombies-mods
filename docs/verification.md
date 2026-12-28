@@ -88,6 +88,12 @@ count is unknown. Each fresh wall probe is saved in `context.wall_scan`
 in `trace.jsonl` so you can inspect the 16 measured distances. Combat replay
 uses the recorded movement proposals and does not re-run navigation.
 
+`trace_metrics.stall_events` lists each stall the controller detected in game
+time, with the eye position, current goal, closest threat and the keys held
+before and after the stall. Older traces can lack `blocked_keys`. The separate
+`stalled_ticks` estimate compares consecutive movement samples in wall time
+and can differ when the game runs slowly.
+
 The test build logs `COMBAT_VITALS` when a combat sample first sees a player or
 their health, remaining solo charges or Quick Revive timestamp changes. The
 final window reports the latest `health`, `solo_charges` and `last_qr_ms` from
@@ -118,6 +124,14 @@ and the player must move 50. The check requires three engine-confirmed shots,
 four kills, positive health at the end and at least 30 matching combat plans.
 This is a staged Enhanced encounter. Use a fresh Gauntlet run to measure
 round survival.
+
+Use the same command with `--scenario finite_reload_factory` to start with
+one round in the magazine. The player must move at least 50 units between
+running dry and refilling, then fire again. The check requires an engine
+reload event and a transfer from reserve into the same weapon.
+`trace_metrics.empty_clip_windows` records displacement, elapsed game time,
+stalls and the peak number of visible enemies within 130 units. An interrupted
+trace or weapon change can leave `refill_ms` unset even after a reload input.
 
 ### Assisted solo survival
 
@@ -1289,6 +1303,7 @@ WAW_STRICT_KNOWN_ISSUES=129,122 python3 scripts/verify_e2e.py --skip-build --tie
 Shi No Numa, Zombie Gauntlet and Gauntlet Roguelite (`#268`). Offline, `tests/test_bz_variants.py` covers the map gate (Shi No Numa in; Nacht and Verruckt never, Classic never), the Stage-end removal and the Shi No Numa anti-stall spots. `tests/test_bz_variants_sumpf.py` covers the build-time Shi No Numa backports of Der Riese's `boss_zombie` branches and `level.next_dog_round`, against the retail scripts when the game is installed. On the rig, all `nightly`:
 
 - `hellhound_round_sumpf` (Enhanced, Shi No Numa): `dog_round 10`, round 1 knifed, then live stock hounds and one Pack Leader (`health=8360`, `boss_zombie`), which runs in from an open zone and past a window. Pinned, it gets `event=unstuck` within 25 game seconds and runs on from the new spot. The round stays open 15 s after the last shot hound. A grabbed Nuke and Insta-Kill (plus a real body shot) leave it alive. A real shot kill gives `points=500;last=1`, the stock Max Ammo and its Bonus Points (`event=reward;dropped=1`), then round 11. The kill spot (10500, 480), down the hound lane, is inside Shi No Numa's stock `playable_area`, where `powerup_drop()` keeps a drop.
+- Run `--scenario pack_leader_window_sumpf` explicitly to kill the Pack Leader last outside the starting hut. The reward must move inside. The test checks a 500-point Bonus Points pickup, a Colt reserve restored to 80 and the start of round 11. Both rewards can land directly on the shooter.
 - `pack_leader_readable_sumpf`: `pack_leader_readable_factory`'s checks (shared in `_pack_leader_readable.py`) in Shi No Numa's starting hut.
 - `pack_leader_gauntlet_factory` (Gauntlet, Der Riese, start round 16) and `pack_leader_roguelite_sumpf` (Roguelite, Shi No Numa, start round 9): the target round is one above the start, so `compute_next_dog_round` puts the Hellhound Round on it (`HIGH_ROUND_APPLIED next_dog_round`). One Pack Leader spawns there with live hounds (`health=16240` and `8360`). The Stage clears on that round with no `event=removed` (a Stage Clear, team wipe or `end_game` would remove a live one with its HUD and FX), and after the Stage Transition, Nacht has no Pack Leader and no `id=pack_leader` event through its first round (its Stage starts past round 12, so Elites may be promoted there, `#361`).
 

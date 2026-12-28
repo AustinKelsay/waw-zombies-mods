@@ -269,6 +269,43 @@ class GoalPlannerTests(unittest.TestCase):
         w.balance = 1799
         self.assertEqual(gp.plan(w, sample, {"goal": "carbine"}, now=2).reason, "routine_refill")
 
+    def test_optional_refill_does_not_leave_an_affordable_perk_during_drink_cooldown(self):
+        # Der Riese at 286500 and 289200 ms. An ammo trip across the
+        # courtyard displaced Quick Revive after paying for Juggernog.
+        w = world_mod.WorldState(map_name="nazi_zombie_factory", balance=1630)
+        w.interactables.ingest_probe_records([
+            {"group": "stations", "list": "perks/-293,-140,-2"},
+            {"group": "stock_walls", "list": "zombie_gewehr43/61,521,65"},
+        ])
+        gp = planner.GoalPlanner()
+        order = {"goal": "center"}
+        before = _sample("zombie_gewehr43", 9, 35, eye=(-275, -139, 57))
+        self.assertIsNone(gp.plan(w, before, order, now=611.787, next_perk_at=619.424))
+        w.perks.add("juggernog")
+        after = _sample("zombie_gewehr43", 9, 35, eye=(-266, -116, 57))
+        self.assertIsNone(gp.plan(w, after, order, now=616.939, next_perk_at=619.424))
+        goal = gp.plan(w, after, order, now=619.424, next_perk_at=619.424)
+        self.assertEqual((goal.kind, goal.item, goal.cost), ("station", "quick_revive", 1500))
+
+        # An unaffordable or backed-off purchase must not strand us here.
+        w.balance = 1490
+        self.assertEqual(gp.plan(w, after, order, now=620).reason, "routine_refill")
+        w.balance = 1630
+        gp.note_unreachable(goal.key, now=621, reason="time_cap")
+        self.assertEqual(gp.plan(w, after, order, now=622).reason, "routine_refill")
+
+    def test_nearby_perk_only_beats_optional_refills(self):
+        w = self._world_with_map()
+        w.balance = 2100
+        w.perks.add("juggernog")
+        gp = planner.GoalPlanner()
+        order = {"goal": "center"}
+        for stock, reason in ((5, "urgent_refill"), (20, "routine_refill"), (21, "buy_perk_quick_revive")):
+            sample = _sample("m1carbine", 10, stock, eye=(-170, 210, 84))
+            self.assertEqual(gp.plan(w, sample, order, now=1).reason, reason)
+        distant = _sample("m1carbine", 10, 21)
+        self.assertEqual(gp.plan(w, distant, order, now=2).reason, "routine_refill")
+
     def test_armed_gewehr_is_already_a_carbine_alternative(self):
         w = self._world_with_map()
         w.balance = 1500

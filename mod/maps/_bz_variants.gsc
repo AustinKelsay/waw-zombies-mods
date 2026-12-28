@@ -13,7 +13,7 @@
 //     the last hound fires "last_dog_down" (get_enemy_count() == 0 and level.zombie_total == 0). The
 //     Pack Leader therefore counts as one enemy still to come (level.zombie_total + 1) while it lives.
 //     If it outlives the hounds, its death fires the stock "last_dog_down" itself, so the stock Max Ammo
-//     drops where it died and the stock round end follows. dog_round_spawning() is not patched.
+//     drops at the same playable spot as Bonus Points and the stock round end follows.
 //   - Movement and hits: the stock run cycle, never sprint; its hits deal regular zombie damage (hit_mult 1,
 //     operator decision 2026-12-08). The hook stays so each hit still logs its reach.
 //   - Anti-stall: no progress for 20 s moves it to the active spawn point nearest the players (inside the
@@ -1150,8 +1150,8 @@ bz_variants_enemy_count( enemies )
 }
 
 // Gives back the enemy the Pack Leader added to level.zombie_total. When it was the last enemy of its
-// Hellhound Round, fires the stock "last_dog_down" at its death spot: stock dog_round_aftermath() then
-// drops the Max Ammo there and ends the round as it would after the last hound. Returns true then.
+// Hellhound Round, fires the stock "last_dog_down" so dog_round_aftermath() drops Max Ammo and ends
+// the round as it would after the last hound. Returns true then.
 bz_variants_release_round_hold( rec, origin )
 {
 	if ( rec.released )
@@ -1179,7 +1179,10 @@ bz_variants_release_round_hold( rec, origin )
 	{
 		return false;
 	}
-	level.last_dog_origin = origin;
+	// Stock deletes Max Ammo outside playable_area. A window kill or a removed leader's last
+	// anchor can be outside, so share the playable drop spot with Bonus Points.
+	rec.spot = bz_variants_reward_spot( origin );
+	level.last_dog_origin = rec.spot.origin;
 	level notify( "last_dog_down" );
 	return true;
 }
@@ -1729,7 +1732,11 @@ bz_variants_drop_reward( rec, origin )
 		return undefined;
 	}
 	drop = undefined;
-	spot = bz_variants_reward_spot( origin );
+	spot = rec.spot;
+	if ( !IsDefined( spot ) )
+	{
+		spot = bz_variants_reward_spot( origin );
+	}
 	if ( IsDefined( level.bz_drop_bonus_points_fn ) )
 	{
 		drop = [[ level.bz_drop_bonus_points_fn ]]( spot.origin );

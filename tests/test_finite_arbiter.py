@@ -281,26 +281,44 @@ class CombatProposerTests(unittest.TestCase):
     def test_passing_shot_accounts_for_relative_strafe_until_weapon_fired(self):
         # Dec 27, Der Riese round 4. COMBAT_SHOT_TARGET supplied the last
         # two positions for validation only, 100 game ms after the decision.
-        for entity, t, eye, pos, yaw, pitch, fired_eye, fired_pos in (
-            (683, 338750, ((164, 389, 57), (158, 390, 57)), ((154, 292, 44), (157, 296, 43)),
+        for reason, entity, t, eye, pos, yaw, pitch, fired_eye, fired_pos in (
+            ("close_passing_fire", 683, 338750, ((164, 389, 57), (158, 390, 57)), ((154, 292, 44), (157, 296, 43)),
              -93.21, 6.33, (145.64, 394.88, 57.12), (164.03, 303.42, 45.13)),
-            (682, 343800, ((-214, 41, 57), (-208, 45, 57)), ((-113, -88, 42), (-116, -86, 43)),
+            ("close_passing_fire", 682, 343800, ((-214, 41, 57), (-208, 45, 57)), ((-113, -88, 42), (-116, -86, 43)),
              -51.76, 6.31, (-197.96, 53.14, 57.12), (-125.01, -83.38, 44.97)),
+            # Shots 104 and 115 used the wider knife-range hipfire cone.
+            # At weapon_fired the targets were over 24 units off the firing line.
+            ("close_hipfire", 711, 321150, ((-657, 176, 65), (-652, 180, 65)), ((-617, 136, 52), (-621, 140, 53)),
+             -38.94, 11.42, (-639.52, 187.97, 65.62), (-624.12, 144.45, 55.06)),
+            ("close_hipfire", 682, 330500, ((-245, 559, 57), (-254, 559, 57)), ((-263, 614, 45), (-263, 614, 46)),
+             111.14, 17.48, (-273.45, 561.64, 57.12), (-263.73, 615.79, 46.51)),
         ):
-            with self.subTest(entity=entity):
+            with self.subTest(entity=entity, reason=reason):
                 proposer = CombatProposer()
                 for i in range(2):
                     sample = make_sample("zombie_gewehr43", seq=i+1, engine_ms=t-50+i*50,
                                          eye=eye[i], yaw=yaw, pitch=pitch,
                                          targets=(combat.ZombieTarget(entity, pos[i]),))
                     aim, shot = proposer.propose(sample, now=10, round_number=4, evading=True)
-                self.assertEqual(shot.action, "fire")
+                self.assertEqual((shot.action, shot.reason, shot.entity), ("fire", reason, entity))
                 self.assertIsNotNone(aim)
                 self.assertEqual(aim.look[1], 0)
+                self.assertLessEqual(abs(aim.look[0]), 256)
                 correction = aim.look[0] * proposer.yaw_rate
-                self.assertLessEqual(abs(correction), 12.0)
+                if reason == "close_passing_fire":
+                    self.assertLessEqual(abs(correction), 12.0)
                 error = combat.pose_error(fired_pos, fired_eye, yaw + correction, pitch)
                 self.assertLess(abs(math.radians(error[0])) * math.dist(fired_eye, fired_pos), 9)
+
+    def test_knife_range_lead_is_specific_to_evading_with_a_gewehr(self):
+        for weapon, evading in (("zombie_gewehr43", False), ("m1carbine", True)):
+            proposer = CombatProposer()
+            for i, y in enumerate((3, 11)):
+                sample = make_sample(weapon, seq=i+1, engine_ms=1000+i*50,
+                                     targets=(combat.ZombieTarget(7, (50, y, 50)),))
+                aim, shot = proposer.propose(sample, now=10, round_number=4, evading=evading)
+            self.assertEqual(shot.reason, "close_hipfire")
+            self.assertIsNone(aim)
 
     def test_passing_shot_ignores_old_or_unrelated_motion(self):
         for delta, entity, y in ((150, 2, -16), (50, 9, -16), (50, 2, -90), (50, 2, 0)):

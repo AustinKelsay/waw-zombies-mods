@@ -150,10 +150,22 @@ boon_queue( player )
 	}
 }
 
+// Spectators and players in Last Stand can still have positive health.
+boon_player_unavailable( player )
+{
+	return !IsAlive( player ) ||
+		( IsDefined( player.sessionstate ) && player.sessionstate != "playing" ) ||
+		( IsDefined( player.is_zombie ) && player.is_zombie ) ||
+		IsDefined( player.revivetrigger ) || IsDefined( player.reviveProgressBar ) ||
+		( IsDefined( player.is_in_laststand ) && player.is_in_laststand ) ||
+		( IsDefined( player.in_last_stand ) && player.in_last_stand ) ||
+		( IsDefined( player.bz_is_downed ) && player.bz_is_downed );
+}
+
 boon_wait_for_menu( player )
 {
 	while ( IsDefined( level.coop_held ) || ( IsDefined( player.coop_menu ) && player.coop_menu ) ||
-		!IsAlive( player ) || ( IsDefined( player.bz_station_open ) && player.bz_station_open ) ||
+		boon_player_unavailable( player ) || ( IsDefined( player.bz_station_open ) && player.bz_station_open ) ||
 		IsDefined( player.bz_drink ) || ( IsDefined( player.bz_build_parity_pending ) && player.bz_build_parity_pending ) )
 	{
 		wait( 0.25 );
@@ -215,6 +227,14 @@ boon_response( player, response )
 	{
 		if ( response == "boon_" + i )
 		{
+			// The click closes the client menu. If the player went down in
+			// transit, keep the same draw and retry while Prep is still active.
+			if ( boon_player_unavailable( player ) )
+			{
+				player.gauntlet_boon_open = undefined;
+				player thread boon_show();
+				return false;
+			}
 			b.owned = b.owned + b.offer[i];
 			b.pending--;
 			b.offer = "0";

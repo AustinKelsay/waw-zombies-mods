@@ -33,6 +33,7 @@ AHEAD_DIST = 150.0
 
 # Safety & engagement thresholds (world units)
 HARD_WALL_DIST = 46.0
+MAX_SINGLE_STALL = 160.0  # SpatialMap.stall_penalty at the point of impact
 TIGHT_WALL_DIST = 75.0
 WALL_REWARD_CAP = 180.0
 PATH_CLEAR_CAP = 68.0
@@ -208,6 +209,7 @@ class OpenSpaceSteerer:
         candidate_scores: dict[str, float] = {"": still_score}
         heading_rads: dict[str, float] = {}
         hard_blocked: set[str] = set()
+        short_exits: list[str] = []
 
         for key, rel_deg in HEADINGS.items():
             world_rad = _wrap_rad(yaw_rad + math.radians(rel_deg))
@@ -222,11 +224,9 @@ class OpenSpaceSteerer:
             if wall_dist is not None:
                 if wall_dist < HARD_WALL_DIST:
                     hard_blocked.add(key)
-                    score -= 500.0
-                else:
-                    score += min(WALL_REWARD_CAP, wall_dist) * 0.45
-                    if wall_dist < TIGHT_WALL_DIST:
-                        score -= (TIGHT_WALL_DIST - wall_dist) * 4.0
+                score += min(WALL_REWARD_CAP, wall_dist) * 0.45
+                if wall_dist < TIGHT_WALL_DIST:
+                    score -= (TIGHT_WALL_DIST - wall_dist) * 4.0
             else:
                 # Neutral baseline when unmapped so headings compare purely on threats/goal/continuity.
                 score += 120.0 * 0.45
@@ -255,7 +255,14 @@ class OpenSpaceSteerer:
 
             # Stall / blocked-edge penalty
             if spatial is not None:
-                score -= spatial.stall_penalty(eye, world_rad, ts)
+                stall = spatial.stall_penalty(eye, world_rad, ts)
+                score -= stall
+                # A short lateral step can break a loop between two blocked
+                # directions. Only consider it if the whole step is clear
+                # and increases separation. Keep it out of normal routing.
+                if (foes and nearest < 130.0 and key in hard_blocked and key != blocked_key
+                        and stride >= STEP_DIST / 2 and not stall and deficit == 0 and end_clear > nearest):
+                    short_exits.append(key)
 
             # Heading continuity
             if current_heading is not None:
@@ -286,6 +293,8 @@ class OpenSpaceSteerer:
             )
 
         best_key = max(viable, key=lambda k: candidate_scores[k])
+        if short_exits and spatial is not None and spatial.stall_penalty(eye, heading_rads[best_key], ts) > MAX_SINGLE_STALL:
+            best_key = max(short_exits, key=lambda k: candidate_scores[k])
         best_score = candidate_scores[best_key]
         if best_score <= still_score:
             return SteeringDecision(

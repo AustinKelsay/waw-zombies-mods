@@ -5,6 +5,8 @@ import time
 from dataclasses import replace
 
 import _common as common
+import _elite as elite
+import _pack_leader as pack_leader
 import finite_combat_replay as combat_replay
 from run_finite_survival import Player
 from waw_harness import finite_reflex, finite_replay
@@ -17,12 +19,27 @@ SCENARIO = replace(
 
 
 def run(ctx):
+    run_fight(ctx, last_round=False)
+
+
+def run_fight(ctx, *, last_round):
     with ctx.step("arrange"):
         common.arrange_solo(ctx, points=500, invuln=False)
         ctx.wait_event("BZ_EVENT", "ROUND_START", since=ctx.tail.map_cursor(), timeout_s=60)
         x, y, z = common.FACTORY_OPEN_FLOOR
         common.stand_at(ctx, (x, y, z), 90)
         ctx.send("give_weapon zombie_gewehr43")
+        if last_round:
+            # Spend nine rounds with real input before placing any targets.
+            # The final shot, reload and follow-up must all come from Reflex.
+            ctx.send("face 90 -60")
+            common.settle(ctx)
+            for _ in range(15):
+                if pack_leader.held_clip(ctx) == 1:
+                    break
+                elite.fire(ctx, ads=False)
+            ctx.require("one_round_left", pack_leader.held_clip(ctx) == 1)
+            ctx.send("face 90 0")
         for dx, dy in ((-104, 55), (-45, 105), (20, 115), (93, 70)):
             ctx.send(f"spawn_zombie_at {x + dx} {y + dy} {z} chaser 180")
         common.settle(ctx)
@@ -69,3 +86,20 @@ def run(ctx):
         ctx.require("moving_attackers", len(moved) >= 2, str(moved))
         ctx.require("walked", retreat >= 50 and any(row["dispatched"]["keys"] for row in rows), str(retreat))
         ctx.require("recorded_health", end and end["health"] is not None, str(end))
+
+    if last_round:
+        with ctx.step("empty_reload"):
+            gun = first["weapon"]
+            ctx.require("started_on_last_round", gun == "zombie_gewehr43" and first["clip"] == 1)
+            windows = finite_replay.empty_clip_windows(rows)
+            common.record(ctx, "empty_clip_windows", windows)
+            ctx.require("ran_dry", bool(windows) and windows[0]["weapon"] == gun)
+            window = windows[0]
+            loaded_ms = window["refill_ms"]
+            ctx.require("reserve_transferred", loaded_ms is not None, str(window))
+            reloads = ctx.tail.events_since(cursor, "BZT", "COMBAT_RELOAD_START")
+            starts = [int(e.fields["t"]) for e in reloads if e.matches(weapon=gun)]
+            ctx.require("engine_reload", any(first["engine_ms"] <= t < loaded_ms for t in starts), str(starts))
+            ctx.require("fired_after_reload", any(int(e.fields["t"]) >= loaded_ms
+                        and e.matches(weapon=gun) for e in shots))
+            ctx.require("evaded_while_empty", window["displacement"] >= 50, str(window))

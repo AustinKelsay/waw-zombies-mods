@@ -388,7 +388,7 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
         self.assertEqual(z_primary.damage_events[0]["damage"], 3125)  # 100% direct_primary Brawler II smash_damage
         self.assertEqual(len(z_cone.damage_events), 1)
         self.assertEqual(z_cone.damage_events[0]["damage"], int(3125 * 0.85))  # 85% heavy-smash cleave damage
-        gsc.call_on(p1, BZ_SPECIAL_MOD, "bz_special_restore_war_club_viewmodel", "thompson", "bz_war_club")
+        gsc.call_on(p1, BZ_SPECIAL_MOD, "bz_special_war_club_deferred_smash")
         self.assertEqual(p1.current_weapon, "thompson")
         self.assertNotIn("bz_war_club", p1.weapons)
 
@@ -571,7 +571,7 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
                 if downed_mid_swing:
                     p1.weapons = [w for w in p1.weapons if w != "bz_war_club"]
                     p1.current_weapon = "zombie_colt"
-                gsc.call_on(p1, BZ_SPECIAL_MOD, "bz_special_restore_war_club_viewmodel", "thompson")
+                gsc.call_on(p1, BZ_SPECIAL_MOD, "bz_special_war_club_deferred_smash")
                 self.assertFalse(p1.get_field("viewmodel_hidden"))
                 self.assertFalse(p1.get_field("bz_war_club_swinging"))
                 self.assertNotIn("bz_war_club", p1.weapons)
@@ -606,7 +606,7 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
             gsc, "_exec_method", side_effect=method
         ):
             gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p1)
-            gsc.call_on(p1, BZ_SPECIAL_MOD, "bz_special_restore_war_club_viewmodel", "thompson")
+            gsc.call_on(p1, BZ_SPECIAL_MOD, "bz_special_war_club_deferred_smash")
         return timeline
 
     def test_issue_122_viewmodel_stays_hidden_until_the_club_is_held_then_shows_for_the_hold(self) -> None:
@@ -630,6 +630,59 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
         gsc.call_on(player, BZ_SPECIAL_MOD, "bz_special_war_club_deferred_smash", False)
         self.assertEqual(sum("SPECIAL_WAR_CLUB_SMASH" in e for e in gsc.emitted_events), 1)
 
+    def test_club_checks_the_held_weapon_at_contact_and_returns_the_loan(self) -> None:
+        for switch in (True, False):
+            with self.subTest(switch=switch):
+                _, gsc, player = _setup_special_env()
+                self._equip_war_club(gsc, player)
+                player.give_weapon("mp40")
+                zombie = self._landing_zombies(gsc, {"front": (60, 0)})["front"]
+                gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", player, True)
+
+                def during_windup(receiver, method, args):
+                    if method == "wait" and args[0] == 0.1 and switch:
+                        player.current_weapon = "mp40"
+
+                gsc.async_driver = during_windup
+                args = next(t[2] for t in gsc._threads if t[1] == "bz_special_war_club_deferred_smash")
+                gsc.call_on(player, BZ_SPECIAL_MOD, "bz_special_war_club_deferred_smash", *args)
+                self.assertEqual(len(zombie.damage_events), 0 if switch else 1)
+                self.assertEqual(player.current_weapon, "mp40" if switch else "thompson")
+                self.assertNotIn("bz_war_club", player.weapons)
+                self.assertFalse(player.viewmodel_hidden)
+                self.assertFalse(player.bz_war_club_swinging)
+
+    def test_replacing_the_club_in_midair_cancels_the_landing_hit(self) -> None:
+        _, gsc, player = _setup_special_env()
+        self._equip_war_club(gsc, player)
+        zombie = self._landing_zombies(gsc, {"behind": (-100, 0)})["behind"]
+        player.on_ground = False
+        gsc.call(BZ_SPECIAL_MOD, "bz_special_track_player_air", player)
+        gsc.sim_time_ms += 300
+        gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", player, True)
+        self.assertTrue(player.bz_war_club_landing_pending)
+        self.assertTrue(_wall_buy(gsc, player, "blade_boomerang"))
+        player.on_ground = True
+        gsc.call_on(player, BZ_SPECIAL_MOD, "bz_special_war_club_landing_resolve")
+        self.assertFalse(player.bz_war_club_landing_pending)
+        self.assertEqual(len(zombie.damage_events), 0)
+
+    def test_press_during_a_slow_raise_does_not_spend_the_next_swing(self) -> None:
+        _, gsc, player = _setup_special_env()
+        self._equip_war_club(gsc, player)
+        trigger = "bz_special_trigger_war_club_swing"
+        worker = "bz_special_war_club_deferred_smash"
+        gsc.call(BZ_SPECIAL_MOD, trigger, player, True)
+        player.current_weapon = "thompson"  # raise still pending when the 750 ms gate expires
+        gsc.sim_time_ms += 750
+        gsc.call(BZ_SPECIAL_MOD, trigger, player, True)
+        self.assertEqual(sum(t[1] == worker for t in gsc._threads), 1)
+        gsc.call_on(player, BZ_SPECIAL_MOD, worker, False)
+        self.assertFalse(player.bz_war_club_swinging)
+        gsc.sim_time_ms += 150  # 800 ms raise timeout plus 100 ms hold
+        gsc.call(BZ_SPECIAL_MOD, trigger, player, True)
+        self.assertEqual(player.current_weapon, "bz_war_club")
+
     def test_issue_122_end_game_mid_swing_shows_the_viewmodel(self) -> None:
         _, gsc, p1 = _setup_special_env()
         self._equip_war_club(gsc, p1)
@@ -638,6 +691,21 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
         gsc.call(BZ_HOOKS_MOD, "bz_on_end_game")
         self.assertFalse(p1.get_field("viewmodel_hidden"))
         self.assertFalse(p1.get_field("bz_war_club_swinging"))
+        self.assertNotIn("bz_war_club", p1.weapons)
+        self.assertEqual(p1.current_weapon, "thompson")
+
+    def test_end_game_mid_throw_returns_the_boomerang_and_keeps_portal_ammo(self) -> None:
+        _, gsc, player = _setup_special_env()
+        self.assertTrue(_wall_buy(gsc, player, "blade_boomerang"))
+        self.assertTrue(_wall_buy(gsc, player, "portal_grenade"))
+        self.assertIsNot(gsc.call(BZ_SPECIAL_MOD, "bz_special_try_activate_portal", player), UNDEFINED)
+        self.assertTrue(gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_boomerang_throw", player))
+        gsc.call(BZ_HOOKS_MOD, "bz_on_end_game")
+        self.assertFalse(player.viewmodel_hidden)
+        self.assertFalse(player.bz_boomerang_throwing)
+        self.assertEqual(player.weapons, {"thompson", "bz_portal_grenade"})
+        self.assertEqual(player.current_weapon, "thompson")
+        self.assertEqual(player.weapon_clips["bz_portal_grenade"], 1)
 
     def test_issue_122_gate_allows_one_smash_per_750_ms(self) -> None:
         _, gsc, p1 = _setup_special_env()
@@ -657,10 +725,10 @@ class TestSpecialWeaponsRegistrationAndWarClub(unittest.TestCase):
         _, gsc, p1 = _setup_special_env()
         self._equip_war_club(gsc, p1)
         gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p1)
-        restores = [t for t in gsc._threads if t[1] == "bz_special_restore_war_club_viewmodel"]
+        restores = [t for t in gsc._threads if t[1] == "bz_special_war_club_deferred_smash"]
         gsc.sim_time_ms += 700
         gsc.call(BZ_SPECIAL_MOD, "bz_special_trigger_war_club_swing", p1)
-        self.assertEqual([t for t in gsc._threads if t[1] == "bz_special_restore_war_club_viewmodel"], restores)
+        self.assertEqual([t for t in gsc._threads if t[1] == "bz_special_war_club_deferred_smash"], restores)
 
     def test_war_club_lock_hands_melee_to_wall_bowie_bought_while_club_equipped(self) -> None:
         _, gsc, p1 = _setup_special_env()
@@ -1494,6 +1562,30 @@ class TestPortalGrenadeSpecialWeapon(unittest.TestCase):
         gsc.call(BZ_SPECIAL_MOD, "bz_special_close_portal", portal)
         self.assertTrue(orb.get_field("bz_special_deleted"))
 
+    def test_wall_throw_protects_the_whole_portal_radius_and_keeps_a_longer_warp_lock(self) -> None:
+        for distance, previous_lock, ready in ((92, 0, 5750), (40, 6200, 6200)):
+            with self.subTest(distance=distance):
+                _, gsc, player = _setup_special_env()
+                self.assertTrue(_wall_buy(gsc, player, "portal_grenade"))
+                player.set_field("bz_initial_spawn_origin", GscArray([-500, 0, 0]))
+                player.set_field("bz_portal_warp_lock_until", previous_lock)
+                gsc.sim_time_ms = 5000
+
+                def wall_and_floor(start, end, hit_chars, ignore):
+                    if start[0] == end[0]:
+                        return {"fraction": 0.35, "position": GscArray([start[0], 0, 0])}
+                    # The throw stops 22 units short of the wall.
+                    return {"fraction": (distance + 22) / 220}
+
+                gsc.trace_handler = wall_and_floor
+                portal = gsc.call(BZ_SPECIAL_MOD, "bz_special_try_activate_portal", player)
+                gsc.trace_handler = None
+                self.assertAlmostEqual(portal.get_pos()[0], distance)
+                for now, expected in ((5000, 0), (ready - 1, 0), (ready, 1)):
+                    gsc.sim_time_ms = now
+                    self.assertEqual(gsc.call(BZ_SPECIAL_MOD, "bz_special_portal_tick", portal, player), expected)
+                self.assertEqual(player.bz_portal_charges, 1)
+
     def test_portal_binds_actionslot2_enforces_cooldown_teleports_squad_excludes_zombies_and_cleans_up(self) -> None:
         _dvars, gsc, p1 = _setup_special_env(map_name="nazi_zombie_factory")
         p1.set_pos(500.0, 500.0, 0.0)
@@ -1667,7 +1759,7 @@ class TestPortalGrenadeSpecialWeapon(unittest.TestCase):
         # Round start recharges portal back to 2 charges, and cooldown expiry allows 2nd throw
         gsc.call(BZ_HOOKS_MOD, "bz_on_round_start", 2)
         self.assertEqual(gsc.call(BZ_STATE_MOD, "bz_state_get_portal_charges", p1), 2)
-        # Point-blank throw against a wall (< 88u) arms a 750ms thrower warp lock so thrower isn't instant-warped
+        # Point-blank throw against a wall (within 96u) arms a 750ms thrower warp lock so thrower isn't instant-warped
         gsc.sim_time_ms = 31000  # 26s after first throw (>= 25s)
         p1.set_pos(500.0, 500.0, 0.0)
         gsc.trace_handler = lambda s, e, _hc, _ig: {"fraction": 0.15, "position": GscArray([530.0, 500.0, 0.0]), "entity": UNDEFINED}

@@ -15,7 +15,7 @@ SCENARIO = replace(plr.scenario("sumpf", pl.SHI_NO_NUMA, "Shi No Numa", "#268, #
                    render_timeout_s=0.0)
 
 
-def run(ctx) -> None:
+def wait_for_hut(ctx) -> None:
     # The stock intro can stay black past round start. Protect the player before
     # waiting for a visible world, and keep the AI running until the fade ends.
     with ctx.step("wait_for_hut"):
@@ -23,4 +23,8 @@ def run(ctx) -> None:
         ctx.send("invuln 1")
         variance = wait_rendered(ctx.display, ctx.window, ctx.evidence.ensure() / ".hut.png", 300.0, 20.0)
         common.record(ctx, "render_variance", round(variance, 1))
+
+
+def run(ctx) -> None:
+    wait_for_hut(ctx)
     plr.run(ctx, pl.SHI_NO_NUMA)

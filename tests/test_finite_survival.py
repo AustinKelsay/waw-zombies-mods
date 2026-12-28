@@ -421,6 +421,26 @@ class FiniteSurvivalTests(unittest.TestCase):
         tail.reset()
         self.assertIsNone(end(rows, tail=tail)["solo_charges"])
 
+    def test_empty_clip_windows_track_escape_and_confirm_reserve_transfer(self):
+        def tick(ms, x, clip, stock, *, weapon="gewehr43", epoch=1):
+            return dict(sample=dict(engine_ms=ms, epoch=epoch, generation=1, weapon=weapon,
+                                    eye=[x, 0, 50], clip=clip, stock=stock,
+                                    targets=[dict(position=[125, 0, 50]), dict(position=[160, 0, 50])]),
+                        context=dict(map="nazi_zombie_factory", stalled=ms == 150))
+
+        rows = [tick(100, 0, 0, 20), tick(150, 40, 0, 20), tick(200, 75, 10, 10),
+                tick(300, 0, 0, 10), tick(400, 0, 5, 20, weapon="colt"),
+                tick(500, 0, 0, 10), tick(550, 50, 10, 10), tick(600, 0, 0, 0),
+                tick(700, 0, 0, 10), tick(800, 90, 10, 0, epoch=2), tick(900, 0, 0, 10, epoch=2)]
+        windows = pilot.finite_replay.empty_clip_windows(rows)
+        self.assertEqual([w["start_ms"] for w in windows], [100, 300, 500, 700, 900])
+        self.assertEqual([w["refill_ms"] for w in windows], [200, None, None, None, None])
+        self.assertEqual(windows[0]["displacement"], 75)
+        self.assertEqual(windows[0]["peak_visible_within_130"], 2)
+        self.assertEqual(windows[0]["stalls"], 1)
+        self.assertEqual(windows[-1]["observed_ms"], 0)
+        self.assertEqual(pilot.finite_replay.empty_clip_windows([{"kind": "look"}]), [])
+
     def test_fixed_order_runs_without_llm_calls(self):
         self.player.fixed_order = {"goal": "thompson", "style": "aggressive", "first": "save_gun"}
         self.player.reflex = Mock(order=None)

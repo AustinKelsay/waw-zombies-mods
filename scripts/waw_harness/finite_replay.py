@@ -362,6 +362,49 @@ def final_engagement(records: list[dict[str, Any]], *, tail: LogTail | None = No
     }
 
 
+def empty_clip_windows(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Track empty magazines with reserve ammo, including interrupted escapes.
+
+    A reload input can be ignored. Confirm the transfer only when the same
+    gun shows both rounds in the magazine and a decrease in reserve.
+    """
+    windows = []
+    active = None
+    for row in records:
+        sample = row.get("sample") or {}
+        context = row.get("context") or {}
+        ms, eye = sample.get("engine_ms"), sample.get("eye")
+        clip, stock = sample.get("clip"), sample.get("stock")
+        weapon = sample.get("weapon")
+        if (not eye or not weapon or weapon == "none" or ms is None
+                or clip is None or stock is None or clip < 0 or stock < 0):
+            active = None
+            continue
+        identity = (sample.get("generation"), sample.get("epoch"), context.get("map"), weapon)
+        if active and (identity != key or ms < previous_ms):
+            active = None
+        previous_ms = ms
+        if clip == 0 and stock > 0:
+            if active is None:
+                key, origin, reserve = identity, eye, stock
+                active = dict(map=context.get("map"), round=context.get("round"), weapon=weapon,
+                              start_ms=ms, refill_ms=None, stalls=0, peak_visible_within_130=0)
+                windows.append(active)
+            nearby = sum(math.dist(eye, t["position"]) <= 130 for t in sample.get("targets", ()))
+            active["peak_visible_within_130"] = max(active["peak_visible_within_130"], nearby)
+            active["stalls"] += int(bool(context.get("stalled")))
+        elif active and clip > 0 and stock < reserve:
+            active["refill_ms"] = ms
+        else:
+            active = None
+        if active:
+            active["observed_ms"] = ms - active["start_ms"]
+            active["displacement"] = round(math.dist(origin[:2], eye[:2]), 1)
+            if clip > 0:
+                active = None
+    return windows
+
+
 def summarize_trace(
     records: list[dict[str, Any]],
     *,
@@ -387,6 +430,7 @@ def summarize_trace(
     sprint_during_reload_violations = 0
     double_queued_look_violations = 0
     stalled_ticks = 0
+    stall_events = []
     rejection_counts: Counter[str] = Counter()
     weapons_seen: set[str] = set()
     rounds_seen: set[int] = set()
@@ -467,6 +511,14 @@ def summarize_trace(
             elif record.get("kind") == "tactic" and record.get("action") == "sprint":
                 sprint = True
 
+        # The detector observes the previous key hold before steering picks
+        # a new direction. Older traces only recorded the latter.
+        if ctx.get("stalled") and sample is not None:
+            stall_events.append(dict(
+                map=ctx.get("map"), round=rnd_val, engine_ms=sample.engine_ms,
+                eye=list(sample.eye), goal=ctx.get("goal"), threat_distance=ctx.get("threat_distance"),
+                blocked_keys=ctx.get("blocked_keys"), next_keys=keys,
+            ))
         if keys:
             dodges += 1
         if sprint:
@@ -514,6 +566,7 @@ def summarize_trace(
     return {
         "ticks": ticks,
         "final_engagement": final_engagement(records, tail=tail),
+        "empty_clip_windows": empty_clip_windows(records),
         "samples": samples,
         "looks": looks,
         "fires": fires,
@@ -527,6 +580,7 @@ def summarize_trace(
         "sprint_during_reload_violations": sprint_during_reload_violations,
         "double_queued_look_violations": double_queued_look_violations,
         "stalled_ticks": stalled_ticks,
+        "stall_events": stall_events,
         "rejection_counts": dict(rejection_counts),
         "weapons_seen": sorted(weapons_seen),
         "rounds_seen": sorted(rounds_seen),
