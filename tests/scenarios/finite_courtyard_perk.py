@@ -34,7 +34,7 @@ def run_trip(ctx, *, pressure):
         ctx.send("give_weapon zombie_gewehr43")
         if pressure:
             common.stand_at(ctx, common.FACTORY_OPEN_FLOOR, 155)
-            ctx.send("spawn_zombie_at -183 -190 1 new")
+            ctx.send("spawn_zombie_at -183 -190 1 chaser")
         else:
             common.stand_at(ctx, (239, 446, 20), -127, -10, tolerance=3)
         common.settle(ctx)

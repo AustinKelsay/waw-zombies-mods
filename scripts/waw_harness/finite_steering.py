@@ -36,6 +36,8 @@ HARD_WALL_DIST = 46.0
 TIGHT_WALL_DIST = 75.0
 WALL_REWARD_CAP = 180.0
 PATH_CLEAR_CAP = 68.0
+PACK_CLEAR_CAP = 100.0
+PATH_CLEAR_TOL = 6.0
 ADS_PLANT_DIST = 190.0
 ADS_STAY_PLANTED_DIST = 175.0
 ADS_REPLANT_DIST = 200.0
@@ -58,6 +60,7 @@ def _stride_clearance_deficit(
     uy: float,
     stride: float,
     foes: list[tuple[float, float, float]],
+    clearance_cap: float,
 ) -> float:
     """Largest shortfall below any target's own minimum safe distance."""
     ex, ey, ez = eye
@@ -70,7 +73,7 @@ def _stride_clearance_deficit(
         clearance = math.hypot(dx - along * ux, dy - along * uy, z - ez)
         # A zombie already beside us needs room to peel away. Its proximity
         # must not lower the clearance required for the rest of the pack.
-        limit = min(PATH_CLEAR_CAP, math.hypot(dx, dy, z - ez) - 6.0)
+        limit = min(clearance_cap, math.hypot(dx, dy, z - ez) - PATH_CLEAR_TOL)
         deficit = max(deficit, limit - clearance)
     return deficit
 
@@ -123,7 +126,8 @@ class OpenSpaceSteerer:
         eye = (ex, ey, ez)
         yaw_rad = math.radians(float(sample.yaw))
         foes = _target_positions(getattr(sample, "targets", ()))
-        nearest = min((math.dist(eye, f) for f in foes), default=1000.0)
+        distances = [math.dist(eye, f) for f in foes]
+        nearest = min(distances, default=1000.0)
         ts = int(engine_ms) if engine_ms is not None else int(getattr(sample, "engine_ms", 0))
 
         # 1. ADS plant-and-shoot check (with hysteresis: stay planted down to 175u, re-plant above 200u).
@@ -191,6 +195,13 @@ class OpenSpaceSteerer:
                     candidate_scores={"": 0.0},
                 )
 
+        # With multiple zombies in reach, a wide lane can lead back into the
+        # pack. Preserve the buffer we have, up to 100u. Keep the usual
+        # per-zombie limits when already squeezed into melee range.
+        clearance_cap = PATH_CLEAR_CAP
+        if sum(d <= AHEAD_DIST for d in distances) >= 2:
+            clearance_cap = _clamp(nearest - PATH_CLEAR_TOL, PATH_CLEAR_CAP, PACK_CLEAR_CAP)
+
         # 3. Evaluate all 8 movement headings + "still".
         # Under close threat, standing still is fatal — always pick the best non-wall exit.
         still_score = -260.0 if (foes and nearest < 130.0) else 0.0
@@ -232,7 +243,7 @@ class OpenSpaceSteerer:
             if foes:
                 ahead = (ex + reach * ux, ey + reach * uy, ez)
                 end_clear = min(math.dist(end, f) for f in foes)
-                deficit = _stride_clearance_deficit(eye, ux, uy, stride, foes)
+                deficit = _stride_clearance_deficit(eye, ux, uy, stride, foes, clearance_cap)
                 ahead_clear = min(math.dist(ahead, f) for f in foes)
                 score += (end_clear - nearest) + 0.35 * min(130.0, ahead_clear - nearest)
                 if deficit > 0.0:

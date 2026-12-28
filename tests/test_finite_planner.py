@@ -9,13 +9,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from waw_harness import finite_planner as planner
 from waw_harness import finite_world as world_mod
-from waw_harness.playerbot_combat import CombatSample
+from waw_harness.playerbot_combat import CombatSample, ZombieTarget
 
 
-def _sample(weapon="colt", clip=8, stock=32, eye=(0, 0, 60)):
+def _sample(weapon="colt", clip=8, stock=32, eye=(0, 0, 60), targets=()):
     return CombatSample(
         seq=1, epoch=1, generation=1, engine_ms=1000, started=1.0, ended=1.02,
-        eye=eye, yaw=0.0, pitch=0.0, weapon=weapon, clip=clip, stock=stock, targets=(),
+        eye=eye, yaw=0.0, pitch=0.0, weapon=weapon, clip=clip, stock=stock, targets=targets,
     )
 
 
@@ -196,6 +196,37 @@ class GoalPlannerTests(unittest.TestCase):
         self.assertEqual(g.item, "m1carbine")
         self.assertTrue(g.payload["owned"])
         self.assertEqual(g.reason, "urgent_refill")
+
+    def test_optional_refill_waits_for_a_clear_approach(self):
+        # Der Riese, round 3. At 247150 the closest zombie went from
+        # 334 to 248 units while the bot moved toward the rifle wall.
+        w = world_mod.WorldState(map_name="nazi_zombie_factory", balance=870, perks={"quick_revive"})
+        w.interactables.ingest_probe_records([{"group": "stock_walls", "list": "zombie_gewehr43/61,521,65"}])
+        gp = planner.GoalPlanner()
+        order = {"goal": "center"}
+        eye = (200, -379, 57)
+        pack = (ZombieTarget(681, (18, -99, 46)), ZombieTarget(683, (116, -22, 42)))
+        def trip(stock, targets=pack):
+            sample = _sample("zombie_gewehr43", 4, stock, eye=eye, targets=targets)
+            return gp.plan(w, sample, order, now=1)
+        self.assertIsNone(trip(60))
+        self.assertEqual(trip(60, ()).reason, "routine_refill")
+        self.assertEqual(trip(26).reason, "routine_refill")
+        self.assertEqual(trip(11).reason, "urgent_refill")
+
+    def test_refill_checks_beyond_nearest_enemy_and_stops_at_wall(self):
+        w = world_mod.WorldState(map_name="test_arena", balance=600, perks={"quick_revive"})
+        w.interactables.ingest_probe_records([{"group": "stock_walls", "list": "gewehr43/300,0,60"}])
+        gp = planner.GoalPlanner()
+        def trip(*targets, eye=(0, 0, 60)):
+            sample = _sample("gewehr43", 10, 56, eye=eye, targets=targets)
+            return gp.plan(w, sample, {"goal": "center"}, now=1)
+        behind = ZombieTarget(1, (-250, 0, 60))
+        ahead = ZombieTarget(2, (280, 0, 60))
+        self.assertIsNone(trip(behind, ahead))
+        self.assertEqual(trip(behind).reason, "routine_refill")
+        self.assertEqual(trip(ZombieTarget(3, (525, 0, 60)), eye=(250, 0, 60)).reason, "routine_refill")
+        self.assertEqual(trip(ZombieTarget(4, (280, 0, 340))).reason, "routine_refill")
 
     def test_carbine_order_saves_for_semi_auto_instead_of_buying_kar98k(self):
         # Nacht 20261222T221814: the first carbine order came at 500 points with a full Colt.

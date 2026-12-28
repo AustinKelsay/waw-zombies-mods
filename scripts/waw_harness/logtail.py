@@ -26,6 +26,7 @@ from typing import Callable, Iterable
 # (Stock WaW emits benign "Error: Could not load xanim/material" messages during
 # normal startup; those are intentionally excluded.)
 FATAL_LOG_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("Script string limit exceeded", re.compile(r"exceeded maximum number of script strings", re.IGNORECASE)),
     ("400-FX asset limit exceeded", re.compile(r"Exceeded limit of 400 'fx' assets", re.IGNORECASE)),
     ("Asset limit exceeded", re.compile(r"Exceeded limit of \d+ '[^']+' assets", re.IGNORECASE)),
     ("Script compile error", re.compile(r"script compile error", re.IGNORECASE)),
@@ -231,7 +232,7 @@ class LogTail:
             event = parse_event_line(stripped, pos, self.epoch, self.current_map)
             if event is not None:
                 self.events.append(event)
-            elif not dvar:
+            elif not dvar or dvar.group(1).lower() == "com_errormessage":
                 for label, pattern in FATAL_LOG_PATTERNS:
                     if pattern.search(stripped):
                         self.fatal.append((pos, f"{label}: {stripped.strip()}"))

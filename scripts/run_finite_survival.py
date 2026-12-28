@@ -543,7 +543,7 @@ class Player:
                     (self.out / "combat.log").write_text("\n".join(
                         e.raw for e in self.engine.tail.events if e.family == "BZT" and
                         e.event_type in ("COMBAT_SCORE", "COMBAT_SHOT", "COMBAT_SHOT_TARGET",
-                                         "END_SCORE", "COMBAT_RELOAD_START")))
+                                         "END_SCORE", "COMBAT_RELOAD_START", "COMBAT_VITALS")))
                 events = [e.raw for e in self.engine.tail.events if e.family in ("GAUNTLET_EVENT", "BZ_EVENT")]
                 (self.out / "events.log").write_text("\n".join(events) + "\n")
                 (self.out / "inputs.json").write_text(json.dumps(

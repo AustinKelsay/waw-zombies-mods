@@ -255,7 +255,11 @@ class Reflex:
             return
         if not self.world.spatial.needs_wall_scan(sample.eye):
             return
-        if self.world.reloading or (sample.targets and distance < WALL_SCAN_SAFE_THREAT_U):
+        # A long empty reload can carry us beyond the last wall scan.
+        # Refresh while we cannot shoot, keeping the close-threat cutoff.
+        if self.world.reloading and not (sample.clip == 0 and sample.stock > 0):
+            return
+        if sample.targets and distance < WALL_SCAN_SAFE_THREAT_U:
             return
         self._next_wall_scan_at = now + WALL_SCAN_INTERVAL_S
         try:

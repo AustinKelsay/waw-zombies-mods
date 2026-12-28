@@ -88,6 +88,13 @@ count is unknown. Each fresh wall probe is saved in `context.wall_scan`
 in `trace.jsonl` so you can inspect the 16 measured distances. Combat replay
 uses the recorded movement proposals and does not re-run navigation.
 
+The test build logs `COMBAT_VITALS` when a combat sample first sees a player or
+their health, remaining solo charges or Quick Revive timestamp changes. The
+final window reports the latest `health`, `solo_charges` and `last_qr_ms` from
+the same map session. Missing values are unknown. A new timestamp confirms
+a save in solo play even if health recovered between samples. Damage between
+samples can go unseen.
+
 To isolate shopping from combat, run
 `python3 scripts/run_scenarios.py --skip-build --scenario finite_courtyard_perk --retries 0`.
 This opt-in scenario recreates the Der Riese courtyard decision with a Gewehr 43,
@@ -102,6 +109,15 @@ It must kill before buying, pay once, and end with 80 points plus the combat
 awards. Both scenarios require a real solo charge after the drink finishes.
 The player can still lose a bottle and receive a refund between payment and
 activation. Neither check measures survival from a fresh pistol start.
+
+Run `python3 scripts/run_scenarios.py --skip-build --scenario finite_crowd_factory --retries 0`
+for a close fight with damage enabled. Four moving zombies start in front of
+the Gewehr-equipped player on Der Riese. The trace must show four targets
+within 150 units on the first sample. At least two attackers must move 20 units
+and the player must move 50. The check requires three engine-confirmed shots,
+four kills, positive health at the end and at least 30 matching combat plans.
+This is a staged Enhanced encounter. Use a fresh Gauntlet run to measure
+round survival.
 
 ### Assisted solo survival
 
@@ -555,7 +571,23 @@ New recordings include the pending camera movement even if the shot fails.
 Use. It checks the 1,500-point debit, one solo charge, restored health after a
 zombie claw and a spent charge on the next perk check. It then buys Tier II
 for 3,000 points, checks for QRx1 and spends that last save on a second claw.
+Each save must produce a new Quick Revive timestamp in the combat log.
 The nightly tier includes this scenario.
+
+### Check Der Riese reloads after changing the test agent
+
+Run `python3 scripts/run_scenarios.py --skip-build --retries 0 --scenario class_persistence_gauntlet_titan`.
+The first map can load even when the second hits WaW's script string limit.
+Look for a second Stage Init, Titan restored with 200 maximum health, and
+the damage check passing on both sides of the transition. The harness
+recognizes `com_errorMessage exceeded maximum number of script strings` as
+a fatal error even when the engine only logs it as a dvar update.
+
+The test build groups agent field labels into shared strings and extracts
+each label when emitting the probe. HUD allocation labels share a script
+name and append the source line at runtime. The emitted labels and source
+line numbers stay the same. Keep probe keys in the agent source readable
+and run the field packing round-trip test when changing the formatter.
 
 ### Check wall recovery and elemental knife hits on Der Riese
 
@@ -1051,7 +1083,7 @@ Wayland window focus and pointer capture during the human recording.
 
 - **Transport:** the runner writes `<AppData>/CoDWaW/main/bzt_binds.cfg` (`bind F11 "exec bzt_next.cfg"`) and launches with `+exec bzt_binds.cfg`. Each command is one `bzt_next.cfg` (`set bzt_cmd "..."`, `set bzt_seq <n>`, `set bzt_nonce "<nonce>"`) followed by one F11 press.
 - **Replies:** the agent answers `BZT|ACK|seq=<n>;nonce=<nonce>;ok=1|0;...` through `SetDvar("bzt_event", ...)`. A fresh nonce with a stale seq answers `BZT|DUP` and does nothing. Leftover dvars from a previous map are never replayed.
-- **Arrange vocabulary (closed):** `ping`, `teleport x y z [yaw [pitch]]`, `face yaw [pitch]`, `points n`, `health n`, `invuln 0|1|2` (`EnableInvulnerability`; `2` (`#267`) is the mod's own post-revive shield instead, so damage hooks still log each hit before the Perks hook cancels it), `give_weapon name` (precached weapons only), `spawn_zombie_at x y z`, `spawn_dog_at x y z [yaw [goal_x goal_y goal_z]]` (a live Hellhound that hunts the targeted player, or runs to the goal), `glide_dog_model x y z yaw goal_x goal_y goal_z ms` (the bind-pose negative control: the dog xmodel as an un-animated `script_model`; `ms 0` removes it), `freeze_ai 0|1`, `set_round n` (applies from the next round start), `damage_from_zombie n` (real `DoDamage` with a live zombie as attacker), `roll_drops n x y z` (`#132`: `n` pairs of kills credited to the player through the live patched `powerup_drop()`, 1-40; ends with one `BZT|TRACE|kind=drops;flagged=;plain=`), `zombie_health n` (`#115`: health of every live zombie and Hellhound; Zombie Variants keep theirs), `dog_round n` (`#267`: the round after this one is Hellhound Round `n`; the stock `level.next_dog_round`, which Shi No Numa's staged dogs script also keeps since `#268`; its hounds all take the ash trail, because knifing a fire-trail hound trips a stock delete-vs-audio-thread script error), `drop_powerup name x y z` (`#267`: one stock Power-up by name through the patched `powerup_drop()`, as the last hound drops its Max Ammo), `move_variant x y z [health [yaw]]` (`#267`: moves the live Pack Leader, optionally setting its health; `#269`: health `0` keeps it, and `yaw` turns it to face that heading), `fill_powerup_cap` (`#269`: fills the round's Power-up drop count to the stock cap), `play_sound alias` (`#281`: one Wunderwaffe alias, `tesla_*` or `wpn_tesla_*` only, played at the host's position, so a solo scenario streams the aliases a co-op guest's shots would), `refill_ammo` (`#282`: max reserve and a full clip for the held weapon, so a held trigger can fire for a whole round), `drain_reserve` (`#127`: the held weapon's reserve and overflow to 0, so the Field Medic regen's next tick has room to add a magazine), `set_class medic|titan|assassin|broker` (`#127`: grants a Class with no Station and no points; only a player with no Class yet, and it applies the Class's loops without the purchase hook).
+- **Arrange vocabulary (closed):** `ping`, `teleport x y z [yaw [pitch]]`, `face yaw [pitch]`, `points n`, `health n`, `invuln 0|1|2` (`EnableInvulnerability`; `2` (`#267`) is the mod's own post-revive shield instead, so damage hooks still log each hit before the Perks hook cancels it), `give_weapon name` (precached weapons only), `spawn_zombie_at x y z` (on Der Riese, append `chaser [health]` to start a fresh zombie inside the map with normal pursuit and melee), `spawn_dog_at x y z [yaw [goal_x goal_y goal_z]]` (a live Hellhound that hunts the targeted player, or runs to the goal), `glide_dog_model x y z yaw goal_x goal_y goal_z ms` (the bind-pose negative control: the dog xmodel as an un-animated `script_model`; `ms 0` removes it), `freeze_ai 0|1`, `set_round n` (applies from the next round start), `damage_from_zombie n` (real `DoDamage` with a live zombie as attacker), `roll_drops n x y z` (`#132`: `n` pairs of kills credited to the player through the live patched `powerup_drop()`, 1-40; ends with one `BZT|TRACE|kind=drops;flagged=;plain=`), `zombie_health n` (`#115`: health of every live zombie and Hellhound; Zombie Variants keep theirs), `dog_round n` (`#267`: the round after this one is Hellhound Round `n`; the stock `level.next_dog_round`, which Shi No Numa's staged dogs script also keeps since `#268`; its hounds all take the ash trail, because knifing a fire-trail hound trips a stock delete-vs-audio-thread script error), `drop_powerup name x y z` (`#267`: one stock Power-up by name through the patched `powerup_drop()`, as the last hound drops its Max Ammo), `move_variant x y z [health [yaw]]` (`#267`: moves the live Pack Leader, optionally setting its health; `#269`: health `0` keeps it, and `yaw` turns it to face that heading), `fill_powerup_cap` (`#269`: fills the round's Power-up drop count to the stock cap), `play_sound alias` (`#281`: one Wunderwaffe alias, `tesla_*` or `wpn_tesla_*` only, played at the host's position, so a solo scenario streams the aliases a co-op guest's shots would), `refill_ammo` (`#282`: max reserve and a full clip for the held weapon, so a held trigger can fire for a whole round), `drain_reserve` (`#127`: the held weapon's reserve and overflow to 0, so the Field Medic regen's next tick has room to add a magazine), `set_class medic|titan|assassin|broker` (`#127`: grants a Class with no Station and no points; only a player with no Class yet, and it applies the Class's loops without the purchase hook).
 - **Probe vocabulary (read-only):** `probe hud|perks|weapons|world|players|ai|companions` emit `BZT|PROBE|seq=<n>;kind=<kind>;...` before the ACK. `probe perks_owned` is `probe perks` without the icon slots (a full kit's slots run `probe perks` past the console line, which swallows the ACK). `probe weapons` reports each primary's `reserves` as `<weapon>:<stock>:<target>:<overflow>`. `probe melee_slot` (#386) reports the Melee Slot weapon, the Special Weapons HUD lane text (`hud`, spaces as `_`, `-` when hidden), the melee-input lock (`locked`), a Boomerang in flight (`out`), the Bowie's `specialty_altmelee`, and `downed`/`alive`.
   - `hud` also lists the bottom-left perk icon slots: `icons=<n>;icon_list=<perk_hud key>:<shader>:<x>:<y>,...` (stock-created icons read `stock`).
   - `weapons` also lists `clips=<weapon>:<n>,...` and Grenadier's `grenade_reserve=<pool>:<n>,...` (`-` when empty).

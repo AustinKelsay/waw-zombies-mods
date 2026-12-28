@@ -1644,8 +1644,16 @@ class TestBzStationSpentUse(unittest.TestCase):
 
     def press_at_perks(self, during_frame=None, *, close=True) -> bool:
         """One Use press on the Perk Station trigger. Returns whether its menu opened."""
-        delivered = []
         previous = len(self.player.opened_menus)
+        self.player.set_field("bz_station_next_use_time", 0)
+        self.fire_trigger(self.perks, during_frame)
+        opened = self.player.opened_menus[previous:] == ["bz_station_perks"]
+        if opened and close:
+            self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.player, "bz_station_perks", "close")
+        return opened
+
+    def fire_trigger(self, station, during_frame=None) -> None:
+        delivered = []
 
         def drive(_receiver: Any, name: str, args: list[Any]) -> Any:
             if name == "waittill" and args and args[0] == "trigger":
@@ -1659,17 +1667,12 @@ class TestBzStationSpentUse(unittest.TestCase):
                     during_frame()
             return None
 
-        self.player.set_field("bz_station_next_use_time", 0)
         self.gsc.async_driver = drive
         try:
             with self.assertRaises(self.Stop):
-                self.gsc.call_on(self.perks, BZ_STATIONS_MOD, "bz_station_trigger_think")
+                self.gsc.call_on(station, BZ_STATIONS_MOD, "bz_station_trigger_think")
         finally:
             self.gsc.async_driver = None
-        opened = self.player.opened_menus[previous:] == ["bz_station_perks"]
-        if opened and close:
-            self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.player, "bz_station_perks", "close")
-        return opened
 
     def test_holding_use_past_cooldown_cannot_restart_an_open_panel(self) -> None:
         self.assertTrue(self.press_at_perks(close=False))
@@ -1710,6 +1713,28 @@ class TestBzStationSpentUse(unittest.TestCase):
         self.assertFalse(self.press_at_perks(during_frame=start_revive))
         self.assertEqual(len(self.threads(self.player, "bz_stations_consume_held_use")), 1)
 
+    def test_turning_to_the_bowie_wall_after_reviving_requires_a_fresh_press(self) -> None:
+        wall = self.gsc.level.get_field("bz_stations")["wb_equip_bowie"]
+        self.player.set_field("score", 5000)
+        self.player.set_field("origin", GscArray([-140, -20, 24]))
+        self.player.set_field("angles", GscArray([0, 0, 0]))  # Facing away inside the wall trigger.
+        self.player.set_field("reviveProgressBar", GscStruct())
+        self.fire_trigger(wall)
+        # The runtime records child threads. Step the timer only if the trigger started it.
+        if self.threads(self.player, "bz_stations_consume_held_use"):
+            self.hold_use(release_at_ms=5000, stop_at_ms=3200)
+        self.player.set_field("reviveProgressBar", UNDEFINED)
+        self.player.set_field("angles", GscArray([0, 180, 0]))
+        self.fire_trigger(wall)
+        self.assertEqual(self.player.get_field("score"), 5000)
+        self.assertFalse(any("|WALLBUY_PURCHASE|" in event for event in self.gsc.emitted_events))
+
+        self.hold_use(release_at_ms=0)
+        self.player.use_pressed = True
+        self.fire_trigger(wall)
+        self.assertEqual(self.player.get_field("score"), 2000)
+        self.assertTrue(self.player.has_perk("specialty_altmelee"))
+
     def test_revive_hides_the_overlapping_shop_prompt(self) -> None:
         def refresh():
             self.gsc.call(BZ_STATIONS_MOD, "bz_stations_update_prompt_hud", self.player)
@@ -1721,10 +1746,25 @@ class TestBzStationSpentUse(unittest.TestCase):
         self.player.set_field("reviveProgressBar", UNDEFINED)
         self.assertEqual(refresh(), 1)
 
-    def test_instant_medic_revive_can_finish_within_the_station_frame(self) -> None:
+    def test_instant_medic_revive_spends_use_before_the_station_frame_wait(self) -> None:
+        start = self.gsc.sim_time_ms
         self.player.set_field("reviveProgressBar", GscStruct())
-        self.assertFalse(self.press_at_perks(
-            during_frame=lambda: self.player.set_field("reviveProgressBar", UNDEFINED)))
+        self.assertFalse(self.press_at_perks())
+        self.assertEqual(self.gsc.sim_time_ms, start)
+        self.assertEqual(len(self.threads(self.player, "bz_stations_consume_held_use")), 1)
+
+    def test_medic_revive_during_previous_press_cooldown_spends_the_new_hold_once(self) -> None:
+        # A stock tap was released, but its half-second timer is still pending.
+        self.player.set_field("bz_station_use_consumed", self.gsc.sim_time_ms - 200)
+        self.player.set_field("reviveProgressBar", GscStruct())
+        self.fire_trigger(self.perks)
+        self.assertEqual(len(self.threads(self.player, "bz_stations_consume_held_use")), 1)
+        self.hold_use(release_at_ms=1000, stop_at_ms=50)
+        self.fire_trigger(self.perks)
+        self.assertEqual(len(self.threads(self.player, "bz_stations_consume_held_use")), 1)
+        self.player.set_field("reviveProgressBar", UNDEFINED)
+        self.gsc.sim_time_ms += 500
+        self.assertFalse(self.press_at_perks())
 
     def hold_use(self, release_at_ms: int, stop_at_ms: int | None = None, *,
                  press_again_at_ms: int | None = None) -> list[tuple[int, Any]]:

@@ -9,7 +9,9 @@ from __future__ import annotations
 from pathlib import Path
 import unittest
 
-from tests.gsc_runtime import FakeDvarStore, GscRuntime, GscStruct, UNDEFINED
+from tests.gsc_runtime import FakeDvarStore, GscArray, GscRuntime, GscStruct, UNDEFINED
+from tests.waw_sim.domains.gauntlet import GauntletBzRuntime
+from tests.waw_sim.domains.perks import PerksFakeEntity
 
 MOD_ROOT = Path(__file__).resolve().parent.parent / "mod"
 STATE_MOD = "maps\\_gauntlet_state"
@@ -163,9 +165,68 @@ class TestGauntletStatePersistence(unittest.TestCase):
 
     def test_guid_balance_does_not_consume_another_players_name_record(self) -> None:
         self.dvars.set("gauntlet_player_points", "n_takeo=8750;g_20001=0")
+        self.dvars.set("gauntlet_bz_perm", "n_takeo=titan|-|knife")
         entry = self.gsc.call(STATE_MOD, "resolve_player_roster_entry", 20001, "Takeo", 13, False, True)
         self.assertEqual((entry.carried, entry.points), (0, 1300))
         self.assertEqual(self.gsc.call(STATE_MOD, "get_recorded_player_points", 0, "Takeo"), 8750)
+        self.assertEqual(self.dvars.get("gauntlet_bz_perm"), "n_takeo=titan|-|knife")
+
+    def test_lan_rejoin_restores_class_and_boons_with_the_claimed_points(self) -> None:
+        # Name-keyed Stage Clear from class_persistence_gauntlet_titan, plus a banked Boon.
+        for flag in ("gauntlet_enabled", "gauntlet_roguelite", "bz_enabled", "bz_classes_enabled"):
+            self.dvars.set(flag, "1")
+        runtime = GauntletBzRuntime(MOD_ROOT, self.dvars)
+        runtime.call(r"maps\_bz_hooks", "bz_init")
+        self.dvars.set("gauntlet_player_points", "n_wavetest=33120")
+        self.dvars.set("gauntlet_bz_perm", "n_wavetest=titan|-|knife")
+        self.dvars.set("gauntlet_boons", "n_wavetest=3|1|0D|0")
+        spent = GscArray()
+        spent.set_item("n_wavetest", True)
+        runtime.level.set_field("gauntlet_boon_spent", spent)
+        runtime.level.set_field("gauntlet_boon_prep", True)
+        player = PerksFakeEntity("WaveTest")
+        player.set_field("guid", "20001")
+        player.set_field("initialized", True)
+        player.set_field("sessionstate", "playing")
+        runtime.players.append(player)
+        runtime.call(r"maps\_gauntlet_mode", "apply_player_starting_points", player, 17, "nazi_zombie_factory", True)
+        self.assertEqual(player.get_field("score"), 33120)
+        self.assertEqual(player.get_field("bz_class"), "titan")
+        self.assertEqual(player.get_field("maxhealth"), 200)
+        self.assertEqual(player.get_field("gauntlet_boons"), "0D")
+        self.assertIs(player.get_field("gauntlet_boon_queued"), UNDEFINED)
+        self.assertEqual(self.dvars.get("gauntlet_boons"), "g_20001=3|1|0D|0")
+        self.assertEqual(self.dvars.get("gauntlet_bz_perm"), "g_20001=titan|-|knife")
+
+    def test_join_reward_claim_moves_only_the_lan_players_loadout_once(self) -> None:
+        self.dvars.set("gauntlet_player_points", "n_wavetest=50050")
+        records = {
+            "gauntlet_bz_perks": "mk|-|-",
+            "gauntlet_bz_weapons": "tg:1,gl:0,pp:1",
+            "gauntlet_bz_gear": "fr:4",
+            "gauntlet_bz_companions": "3:1,0:2,1:3",
+            "gauntlet_boons": "1|1|0|0ADH",
+        }
+        for ledger, value in records.items():
+            self.dvars.set(ledger, "n_wavetest=" + value)
+        self.dvars.set("gauntlet_bz_perm", "n_wavetest=titan|-|knife;g_20001=broker|-|knife")
+        self.gsc.call(STATE_MOD, "get_recorded_player_points", 20002, "WaveTest")
+        self.assertEqual(self.gsc.call(STATE_MOD, "resolve_player_starting_points", 20001, "WaveTest", 17), 50050)
+        self.gsc.call(STATE_MOD, "resolve_player_roster_entry", 20002, "WaveTest", 17, False, True)
+        for ledger, value in records.items():
+            self.assertEqual(self.dvars.get(ledger), "g_20001=" + value)
+        self.assertEqual(self.dvars.get("gauntlet_bz_perm"), "g_20001=broker|-|knife")
+
+    def test_guid_join_cannot_claim_a_connected_lan_players_save(self) -> None:
+        owner = PerksFakeEntity("WaveTest")
+        owner.set_field("guid", "0")
+        self.gsc.players.append(owner)
+        self.dvars.set("gauntlet_player_points", "n_wavetest=33120")
+        self.dvars.set("gauntlet_bz_perm", "n_wavetest=titan|-|knife")
+        other = self.gsc.call(STATE_MOD, "resolve_player_roster_entry", 20002, "WaveTest", 17, False, True)
+        self.assertEqual((other.role, other.points), ("late_joiner", 1700))
+        self.assertEqual(self.dvars.get("gauntlet_player_points"), "n_wavetest=33120")
+        self.assertEqual(self.dvars.get("gauntlet_bz_perm"), "n_wavetest=titan|-|knife")
 
     def test_corrupt_and_missing_dvar_resilience(self) -> None:
         # Completely empty dvar store -> clean inactive defaults

@@ -477,6 +477,17 @@ class TestAgentRuntime(unittest.TestCase):
         probe = next(line for line in emitted if line.startswith("BZT|PROBE|"))
         self.assertIn(";t=1000;hud=1;bar_w=60;variants=pack_leader/8000/1,2,3;elite_hud=-;", probe)
 
+    def test_chaser_requires_factory_and_never_reuses_a_live_actor(self) -> None:
+        self._start()
+        self.rt.level.set_field("script", "nazi_zombie_prototype")
+        cmd = bridge.validate_command("spawn_zombie_at -40 -250 1 chaser 180")
+        self._send(1, "other", cmd)
+        self.assertIn(";ok=0;err=chaser_requires_factory", self._event())
+        self.rt.level.set_field("script", "nazi_zombie_factory")
+        self.rt.test_dogs = [FakePlayer("existing")]
+        self._send(2, "factory", cmd)
+        self.assertIn(";ok=0;err=no_zombie", self._event())
+
     def test_named_melee_target_can_be_reset_and_probed_independent_of_ai_order(self) -> None:
         from tests.waw_sim import FakeEntity, GscArray
 
@@ -1079,7 +1090,7 @@ class TestAgentTh4Probes(unittest.TestCase):
         self.rt.call(AGENT_MODULE, "bzt_agent_trace_origin", self.player, 9, 5)
         self.assertTrue(self.dvars.get("bzt_event").endswith(";stand_up=2;air_prof="), self.dvars.get("bzt_event"))
 
-    def test_combat_sample_selects_nearest_8_visible_zombies_sorted_ascending(self) -> None:
+    def _combat_fixture(self) -> None:
         from tests.waw_sim import FakeEntity, GscArray
 
         # 12 zombies: distant ones first in GetAiSpeciesArray, closer ones later, plus 1 dead & 1 occluded close zombie.
@@ -1135,6 +1146,8 @@ class TestAgentTh4Probes(unittest.TestCase):
 
         self.rt.registries = (BuiltinRegistry(functions=functions, methods=methods), *self.rt.registries)
 
+    def _capture_combat_events(self) -> list[str]:
+        self._combat_fixture()
         emitted = []
         original = self.dvars.set
 
@@ -1144,11 +1157,29 @@ class TestAgentTh4Probes(unittest.TestCase):
             original(name, value)
 
         self.dvars.set = spy
-        try:
-            self._send(1, "probe combat_sample")
-        finally:
-            self.dvars.set = original
+        self.addCleanup(setattr, self.dvars, "set", original)
+        return emitted
 
+    def test_combat_vitals_emit_only_changes_and_include_the_last_save(self) -> None:
+        emitted = self._capture_combat_events()
+        self.player.set_field("health", 100)
+        self.player.set_field("bz_extra_solo_revives", 1)
+        self._send(1, "probe combat_sample")
+        self._send(2, "probe combat_sample")
+        self.player.set_field("health", 25)
+        self._send(3, "probe combat_sample")
+        self.player.set_field("health", 100)
+        self.player.set_field("bz_extra_solo_revives", 0)
+        self.player.set_field("bz_last_qr_revive_ms", 1550)
+        self._send(4, "probe combat_sample")
+
+        vitals = [line.split(";health=")[1] for line in emitted if line.startswith("BZT|COMBAT_VITALS|")]
+        self.assertEqual(vitals, ["100;solo_charges=1;last_qr_ms=-1", "25;solo_charges=1;last_qr_ms=-1",
+                                  "100;solo_charges=0;last_qr_ms=1550"])
+
+    def test_combat_sample_selects_nearest_8_visible_zombies_sorted_ascending(self) -> None:
+        emitted = self._capture_combat_events()
+        self._send(1, "probe combat_sample")
         targets = [line for line in emitted if ";kind=combat_target;" in line]
         samples = [line for line in emitted if ";kind=combat_sample;" in line]
         self.assertEqual(len(targets), 8)

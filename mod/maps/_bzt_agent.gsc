@@ -17,7 +17,7 @@
 // post-revive shield instead of engine god mode, so damage hooks still see each hit),
 // Prefix with p0 or p1 to target a specific LAN player by probe index.
 // face yaw [pitch], points n, health n, invuln 0|1, give_weapon name,
-// spawn_zombie_at x y z [new|walker|crawler|move_walker|move_crawler|firing_target|target0..target4] [health],
+// spawn_zombie_at x y z [new|chaser|walker|crawler|move_walker|move_crawler|firing_target|target0..target4] [health],
 // freeze_ai 0|1, set_round n, damage_from_zombie n,
 // override_hit n (n damage straight into level.overridePlayerDamage with no attacker, exactly as the
 // patched Shi No Numa solo pendulum trap sends it),
@@ -645,6 +645,13 @@ bzt_agent_spawn_zombie_at( toks )
 			z = level.bzt_arranged_zombies[mode];
 		}
 	}
+	else if ( mode == "chaser" )
+	{
+		if ( bzt_agent_map_name() != "nazi_zombie_factory" )
+		{
+			return bzt_agent_result( false, "chaser_requires_factory", "" );
+		}
+	}
 	else if ( mode != "new" )
 	{
 		z = bzt_agent_first_live_zombie();
@@ -655,7 +662,19 @@ bzt_agent_spawn_zombie_at( toks )
 		spawner = level.enemy_spawns[RandomInt( level.enemy_spawns.size )];
 		if ( IsDefined( spawner ) )
 		{
+			if ( mode == "chaser" )
+			{
+				level.bzt_combat_spawning = true;
+			}
 			z = spawner StalingradSpawn();
+			if ( mode == "chaser" )
+			{
+				level.bzt_combat_spawning = undefined;
+				if ( IsDefined( z ) )
+				{
+					z.bzt_combat_chaser = "spawned";
+				}
+			}
 			src = "spawned";
 			wait( 0.5 );
 		}
@@ -693,6 +712,14 @@ bzt_agent_spawn_zombie_at( toks )
 	if ( IsDefined( z.bzt_frozen_origin ) )
 	{
 		z.bzt_frozen_origin = pos;
+	}
+	if ( mode == "chaser" )
+	{
+		if ( !IsDefined( z.bzt_combat_chaser ) || z.bzt_combat_chaser != "ready" )
+		{
+			return bzt_agent_result( false, "chaser_not_ready", "" );
+		}
+		z.bzt_combat_chaser = "placed";
 	}
 	if ( mode == "firing_target" || mode == "walker" || named_target )
 	{
@@ -3684,6 +3711,16 @@ bzt_agent_combat_sample( seq, p )
 	t = GetTime();
 	eye = p GetEye();
 	view = p GetPlayerAngles();
+	// Keep health and revive history out of the controller's targeting data.
+	// Emit only changes, including saves that restore health between probes.
+	vitals = ";health=" + bzt_agent_int_field( p.health ) +
+		";solo_charges=" + bzt_agent_int_field( p.bz_extra_solo_revives ) +
+		";last_qr_ms=" + bzt_agent_int_field( p.bz_last_qr_revive_ms );
+	if ( !IsDefined( p.bzt_combat_vitals ) || p.bzt_combat_vitals != vitals )
+	{
+		bzt_agent_emit( "COMBAT_VITALS", "t=" + t + vitals );
+		p.bzt_combat_vitals = vitals;
+	}
 	ai = GetAiSpeciesArray( "axis", "all" );
 	best_z = [];
 	best_pos = [];

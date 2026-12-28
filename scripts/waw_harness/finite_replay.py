@@ -329,6 +329,7 @@ def final_engagement(records: list[dict[str, Any]], *, tail: LogTail | None = No
     # One fire dispatch can send multiple clicks or be ignored during a reload.
     # Without a matching log, the number of engine shots is unknown.
     shots = None
+    vitals = {"health": None, "solo_charges": None, "last_qr_ms": None}
     if tail is not None and tail.generation == last.get("generation"):
         for event in tail.events:
             if event.family != "BZT" or event.epoch != last.get("epoch"):
@@ -338,11 +339,19 @@ def final_engagement(records: list[dict[str, Any]], *, tail: LogTail | None = No
             if shots is None:
                 shots = 0
             t = event.fields.get("t", "")
-            if event.event_type == "COMBAT_SHOT" and t.isdecimal() and first_ms <= int(t) <= last["engine_ms"]:
+            if not t.isdecimal() or int(t) > last["engine_ms"]:
+                continue
+            if event.event_type == "COMBAT_SHOT" and int(t) >= first_ms:
                 shots += 1
+            elif event.event_type == "COMBAT_VITALS":
+                # Change-only snapshots remain current across quiet stretches.
+                for key in vitals:
+                    value = event.fields.get(key, "")
+                    vitals[key] = int(value) if value.isdecimal() else None
     return {
         "observed_ms": last["engine_ms"] - first_ms,
         "engine_shots": shots,
+        **vitals,
         "samples": len(window),
         "map": context.get("map"), "round": context.get("round"), "balance": context.get("balance"),
         "weapon": last.get("weapon"), "clip": last.get("clip"), "reserve": last.get("stock"),

@@ -247,6 +247,27 @@ class TestReleaseStaging(unittest.TestCase):
             build_mod.build_iwd(stage, out_dir=root / "dist" / profile / build_mod.MOD_NAME)
         return snapshot
 
+    def test_agent_field_packing_round_trips_every_label(self) -> None:
+        source = (MOD_ROOT / "maps/_bzt_agent.gsc").read_bytes()
+        packed = build_mod.pack_agent_fields(source)
+        token = rb'GetSubStr\( "([a-zA-Z0-9_;=]+)", (\d+), (\d+) \)'
+        labels = re.findall(token, packed)
+        self.assertGreater(len(labels), 200)
+        self.assertLess(len({block for block, _, _ in labels}), 40)
+        restored = re.sub(token, lambda m: b'"' + m[1][int(m[2]):int(m[3])] + b'"', packed)
+        self.assertEqual(restored, source)
+        self.assertEqual(packed.count(b"\n"), source.count(b"\n"))
+
+    def test_factory_chase_only_redirects_the_marked_actor_before_window_selection(self) -> None:
+        source = 'zombie_think()\r\n{\r\n    self endon( "death" );\r\n    select_window();\r\n}'
+        staged = build_mod.inject_factory_test_chase(source)
+        self.assertLess(staged.index('self endon'), staged.index('IsDefined( self.bzt_combat_chaser )'))
+        self.assertLess(staged.index('while ( self.bzt_combat_chaser == "ready" )'), staged.index("zombie_setup_attack_properties()"))
+        self.assertLess(staged.index("self thread find_flesh()"), staged.index("select_window()"))
+        for invalid in ("", source + "\n" + source, staged):
+            with self.assertRaises(ValueError):
+                build_mod.inject_factory_test_chase(invalid)
+
     def test_release_drops_selftest_and_swaps_the_seam(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

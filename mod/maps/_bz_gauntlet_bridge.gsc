@@ -1375,6 +1375,49 @@ get_player_ledger_identity( player )
 	return identity;
 }
 
+// A GUID joiner may share a display name with a still-connected LAN player.
+claim_player_progress( name_key, guid_key )
+{
+	players = GetPlayers();
+	for ( i = 0; i < players.size; i++ )
+	{
+		identity = get_player_ledger_identity( players[i] );
+		if ( identity.key == name_key )
+		{
+			return false;
+		}
+	}
+
+	// A join reward can claim the points before spawn. Move the other
+	// records at the same time so the bridge and Boons see the new key.
+	ledgers = StrTok( "gauntlet_bz_perm;gauntlet_bz_perks;gauntlet_bz_weapons;" +
+		"gauntlet_bz_gear;gauntlet_bz_companions;gauntlet_boons", ";" );
+	for ( i = 0; i < ledgers.size; i++ )
+	{
+		ledger = ledgers[i];
+		value = get_dvar_entry( ledger, name_key );
+		if ( value == "" )
+		{
+			continue;
+		}
+		upsert_dvar_entry( ledger, name_key, "" );
+		// Prefer a newer GUID record, but always retire the claimed name.
+		if ( get_dvar_entry( ledger, guid_key ) == "" )
+		{
+			upsert_dvar_entry( ledger, guid_key, value );
+		}
+
+		// Changing keys during Prep must not grant another pick.
+		if ( ledger == "gauntlet_boons" && IsDefined( level.gauntlet_boon_spent ) &&
+			IsDefined( level.gauntlet_boon_spent[name_key] ) )
+		{
+			level.gauntlet_boon_spent[guid_key] = true;
+			level.gauntlet_boon_spent[name_key] = undefined;
+		}
+	}
+	return true;
+}
+
 record_player_bz_state( player_guid, player_name, perm_str, perks_str, weapons_str, companions_str, gear_str )
 {
 	key = maps\_gauntlet_state::make_player_key( player_guid, player_name );

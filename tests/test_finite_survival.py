@@ -403,6 +403,24 @@ class FiniteSurvivalTests(unittest.TestCase):
         tail.generation += 1
         self.assertIsNone(pilot.finite_replay.final_engagement(rows, tail=tail)["engine_shots"])
 
+    def test_final_vitals_carry_over_until_changed_on_this_map_only(self):
+        tail = self.engine.tail
+        tail.feed("BZT|COMBAT_VITALS|t=10;health=20;solo_charges=1;last_qr_ms=-1\n"
+                  "Loading fastfile 'nazi_zombie_factory_load'\n------ Server Initialization ------\n")
+        rows = [dict(sample=dict(engine_ms=5500, epoch=tail.epoch, generation=tail.generation),
+                     context=dict(map="nazi_zombie_factory"))]
+        end = pilot.finite_replay.final_engagement
+        self.assertIsNone(end(rows, tail=tail)["health"])
+        tail.feed("BZT|COMBAT_VITALS|t=500;health=100;solo_charges=1;last_qr_ms=-1\n")
+        self.assertEqual(end(rows, tail=tail)["solo_charges"], 1)
+        self.assertIsNone(end(rows, tail=tail)["last_qr_ms"])
+        tail.feed("BZT|COMBAT_VITALS|t=5350;health=100;solo_charges=0;last_qr_ms=5300\n"
+                  "BZT|COMBAT_VITALS|t=5550;health=25;solo_charges=0;last_qr_ms=5300\n")
+        last = end(rows, tail=tail)
+        self.assertEqual((last["health"], last["solo_charges"], last["last_qr_ms"]), (100, 0, 5300))
+        tail.reset()
+        self.assertIsNone(end(rows, tail=tail)["solo_charges"])
+
     def test_fixed_order_runs_without_llm_calls(self):
         self.player.fixed_order = {"goal": "thompson", "style": "aggressive", "first": "save_gun"}
         self.player.reflex = Mock(order=None)

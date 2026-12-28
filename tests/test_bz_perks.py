@@ -408,7 +408,7 @@ class TestBzStandardPerksAndTier2Upgrades(unittest.TestCase):
             self.assertEqual(self._lethal_claw(), 0)
             self.gsc.sim_time_ms += 1
             self.assertEqual(self._lethal_claw(), 150)
-            self.gsc.call(BZ_PERKS_MOD, "bz_perks_sync_invuln_hud", self.player)
+            self.gsc.call(BZ_PERKS_MOD, "bz_perks_sync_save_hud", self.player)
             self.assertEqual(self.player.bz_perks_hud_text, "")
         self.assertEqual(sum("|PERK_QR2_REVIVE|" in event for event in self.gsc.emitted_events), 1)
 
@@ -456,6 +456,38 @@ class TestBzStandardPerksAndTier2Upgrades(unittest.TestCase):
         self._buy_perks_menu("buy_t2:quick_revive")
         self.assertEqual(self.player.bz_extra_solo_revives, 2)
 
+    def test_quick_revive_hud_tracks_solo_eligibility_without_refunding_a_spent_save(self) -> None:
+        self._buy_perks_menu("buy_perk:quick_revive")
+        self._buy_perks_menu("buy_t2:quick_revive")
+        self.assertEqual(self._lethal_claw(), 0)
+        self.gsc.sim_time_ms += 2000
+
+        def poll_status():
+            self.gsc.call(BZ_PERKS_MOD, "bz_perks_sync_stock_perks", self.player)
+            self.gsc.call(BZ_PERKS_MOD, "bz_perks_sync_save_hud", self.player)
+            return self.player.bz_perks_hud_text
+
+        self.assertEqual(poll_status(), "STATUS: QRx1")
+        hud = self.player.bz_perks_hud
+        ally = PerksFakeEntity("Ally", ent_num=1)
+        self.gsc.players.append(ally)
+        self.gsc.call(BZ_HOOKS_MOD, "bz_on_player_connect", ally)
+        self.assertEqual(poll_status(), "")
+        self.assertEqual(hud.get_field("alpha"), 0)
+        self.assertEqual(self._lethal_claw(), 150)
+        self.assertEqual(self.player.bz_extra_solo_revives, 1)
+
+        # The disconnect callback can still see the departing player.
+        self.gsc.call(BZ_PERKS_MOD, "bz_perks_on_player_disconnect", ally)
+        self.gsc.players.remove(ally)
+        self.assertEqual(poll_status(), "STATUS: QRx1")
+        self.assertIs(self.player.bz_perks_hud, hud)
+        writes = len(hud.set_text_calls)
+        self.assertEqual(poll_status(), "STATUS: QRx1")
+        self.assertEqual(len(hud.set_text_calls), writes)
+        self.assertEqual(self._lethal_claw(), 0)
+        self.assertEqual(self.player.bz_extra_solo_revives, 0)
+
     def test_quick_revive_t2_revive_timing_post_revive_invuln_and_extra_solo_revive(self) -> None:
         ally = PerksFakeEntity("RevivedAlly", ent_num=1)
         ally.set_field("health", 100)
@@ -497,7 +529,7 @@ class TestBzStandardPerksAndTier2Upgrades(unittest.TestCase):
         granted = self.gsc.call(BZ_PERKS_MOD, "bz_perks_apply_revive_completed", self.player, ally)
         self.assertTrue(granted)
         for participant in (self.player, ally):
-            self.gsc.call(BZ_PERKS_MOD, "bz_perks_sync_invuln_hud", participant)
+            self.gsc.call(BZ_PERKS_MOD, "bz_perks_sync_save_hud", participant)
             self.assertEqual(participant.get_field("bz_perks_hud_text"), "STATUS: INVULN")
 
         # At t=11500ms (inside 2s window): damage to both reviver and revived is cancelled (0)
@@ -522,7 +554,7 @@ class TestBzStandardPerksAndTier2Upgrades(unittest.TestCase):
         )
         self.assertEqual(dmg_after, 50)
         for participant in (self.player, ally):
-            self.assertTrue(self.gsc.call(BZ_PERKS_MOD, "bz_perks_sync_invuln_hud", participant))
+            self.assertTrue(self.gsc.call(BZ_PERKS_MOD, "bz_perks_sync_save_hud", participant))
             self.assertEqual(participant.get_field("bz_perks_hud_text"), "")
             self.assertEqual(participant.get_field("bz_perks_hud").get_field("alpha"), 0)
 
@@ -841,7 +873,7 @@ class TestBzPerksDownResetHudAndWaw17Compliance(unittest.TestCase):
         self.gsc.call(BZ_HOOKS_MOD, "bz_init")
 
     def test_invulnerability_label_follows_an_extended_timer_without_rewriting_the_rest_of_status(self):
-        sync = "bz_perks_sync_invuln_hud"
+        sync = "bz_perks_sync_save_hud"
         self.assertFalse(self.gsc.call(BZ_PERKS_MOD, sync, self.p1))
         self.gsc.call(BZ_HOOKS_MOD, "bz_on_menu_response", self.p1, "bz_station_perks", "buy_apex:second_chance")
         self.p1.set_field("bz_second_chance_ready", False)

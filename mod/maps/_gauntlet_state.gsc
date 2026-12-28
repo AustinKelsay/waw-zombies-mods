@@ -651,6 +651,10 @@ get_recorded_player_points( player_guid, player_name, claim_fallback )
 		// to the GUID so a later player using that name cannot claim it again.
 		if ( IsDefined( name_pts ) && guid_key != "" && IsDefined( claim_fallback ) && claim_fallback )
 		{
+			if ( !maps\_bz_gauntlet_bridge::claim_player_progress( name_key, guid_key ) )
+			{
+				return undefined;
+			}
 			record_player_points( player_guid, player_name, name_pts, name_key );
 		}
 		return name_pts;

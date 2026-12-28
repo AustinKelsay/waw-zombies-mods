@@ -254,6 +254,8 @@ class ScenarioContext:
             lambda t: t.first_since(since, family, event_type, **expected), timeout_s, alive=self.session.alive
         )
         if event is None:
+            if self.tail.fatal:
+                raise ScenarioFailure(self.tail.fatal[-1][1])
             want = ";".join(f"{k}={v}" for k, v in expected.items())
             raise ScenarioFailure(f"No {family}|{event_type}|{want} within {timeout_s:.1f}s")
         return event

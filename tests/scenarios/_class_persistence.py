@@ -71,14 +71,14 @@ def solo_scenario(cls: str) -> Scenario:
     )
 
 
-def gauntlet_dvars() -> tuple[tuple[str, str], ...]:
+def gauntlet_dvars(prep_s: int = GAUNTLET_PREP_S) -> tuple[tuple[str, str], ...]:
     """``_world_state.revisit_dvars("factory")`` with a Prep Phase long enough for every measurement."""
     rest = ws.other_maps("factory")
     return ws.run_dvars(
         1, 4, [*rest, "factory"],
         ("gauntlet_test_next_cycle_order", ws.names(["factory", *rest])),
         ("gauntlet_test_target_round", str(ws.START_ROUND)),
-        ("gauntlet_test_prep_duration", str(GAUNTLET_PREP_S)),
+        ("gauntlet_test_prep_duration", str(prep_s)),
         ("gauntlet_test_autoclear", "1"),
     )
 
@@ -89,7 +89,9 @@ def gauntlet_scenario(cls: str) -> Scenario:
         title=f"{cls}: the Class and every ability come through a Stage Transition",
         map_name=FACTORY,
         tiers=("nightly",),
-        dvars=gauntlet_dvars(),
+        # Titan measures health and one hit. Only longer checks like Medic
+        # need the full wait for timed abilities before the map reload.
+        dvars=gauntlet_dvars(60 if cls == "titan" else GAUNTLET_PREP_S),
         launch_cmd="+map",
         fresh_boot=True,
         render_timeout_s=0.0,

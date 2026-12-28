@@ -1775,10 +1775,10 @@ def _hud_census_owner(fn: str, caller: str | None, args: list[str]) -> str:
     return "level"
 
 
-def _hud_census_record(elem: str, owner: str, site: str) -> str:
+def _hud_census_record(elem: str, owner: str, site_expr: str) -> str:
     return (
         f"level.bzt_hud_elem[level.bzt_hud_n] = {elem}; level.bzt_hud_owner[level.bzt_hud_n] = {owner}; "
-        f'level.bzt_hud_site[level.bzt_hud_n] = "{site}"; level.bzt_hud_n++;'
+        f'level.bzt_hud_site[level.bzt_hud_n] = {site_expr}; level.bzt_hud_n++;'
     )
 
 
@@ -1803,10 +1803,13 @@ def inject_hud_census(text: str, site_stem: str) -> tuple[str, int, list[int]]:
         lhs = m["lhs"]
         args = _hud_census_args(m["args"])
         owner = _hud_census_owner(m["fn"], m["caller"], args)
-        site = f"{site_stem}@{line_no}"
+        # Share one literal per file. Unique labels for every constructor
+        # consume scarce script strings even on maps that never use them.
+        site = f'"{site_stem}@" + {line_no}'
         record = _hud_census_record(lhs, owner, site)
         if m["fn"].lower() in HUD_UTIL_BAR_FNS:
-            record += f" if ( IsDefined( {lhs}.bar ) ) {{ {_hud_census_record(lhs + '.bar', owner, site + 'b')} }}"
+            bar = _hud_census_record(lhs + ".bar", owner, site + ' + "b"')
+            record += f" if ( IsDefined( {lhs}.bar ) ) {{ {bar} }}"
         census = (
             'if ( GetDvarInt( "bzt_agent" ) == 1 ) { if ( !IsDefined( level.bzt_hud_n ) ) { level.bzt_hud_n = 0; '
             "level.bzt_hud_elem = []; level.bzt_hud_owner = []; level.bzt_hud_site = []; } "
@@ -2521,6 +2524,59 @@ def guard_spawner_stock_bugs(text: str) -> str:
             raise ValueError(f"Expected at most 1 {old!r} in _zombiemode_spawner.gsc")
         text = text.replace(old, new)
     return text
+
+
+def pack_agent_fields(source: bytes) -> bytes:
+    """Share script strings for the test agent's wire labels on map reload."""
+    # Keep source line numbers and the protocol intact. GetSubStr's end is
+    # exclusive. Only field labels are eligible, never commands or assets.
+    token = re.compile(rb'//[^\n]*|/\*[\s\S]*?\*/|"(?:[^"\\\n]|\\.)*"')
+    fields = sorted({m[0][1:-1] for m in token.finditer(source)
+                     if re.fullmatch(rb'";?[A-Za-z0-9_]+="', m[0])})
+    replacements = {}
+    while fields:
+        block = bytearray()
+        offsets = {}
+        while fields and len(block) + len(fields[-1]) <= 128:
+            field = fields.pop()
+            offsets[field] = len(block)
+            block.extend(field)
+        if not offsets:
+            raise ValueError("Oversized test agent field label")
+        for field, start in offsets.items():
+            replacements[b'"' + field + b'"'] = b'GetSubStr( "%s", %d, %d )' % (
+                block, start, start + len(field))
+    return token.sub(lambda m: replacements.get(m[0], m[0]), source)
+
+
+def inject_factory_test_chase(text: str) -> str:
+    """Let an explicitly arranged indoor zombie skip its exterior window route."""
+    # Spawn callbacks can start before StalingradSpawn returns the new entity.
+    # After one frame only that entity has the marker. Use the map's normal
+    # targeting and attack logic once the test agent has teleported it.
+    hook = r'''
+    if ( IsDefined( level.bzt_combat_spawning ) )
+    {
+        wait( 0.05 );
+    }
+    if ( IsDefined( self.bzt_combat_chaser ) )
+    {
+        self notify( "no_rise" );
+        self.bzt_combat_chaser = "ready";
+        while ( self.bzt_combat_chaser == "ready" )
+        {
+            wait( 0.05 );
+        }
+        self zombie_setup_attack_properties();
+        self thread find_flesh();
+        return;
+    }
+'''
+    start = r'(?m)^zombie_think\(\s*\)\s*\{\s*self endon\(\s*"death"\s*\);'
+    result, hits = re.subn(start, lambda m: m[0] + hook, text)
+    if hits != 1 or "bzt_combat_chaser" in text:
+        raise ValueError("Expected one unpatched Der Riese zombie_think entry")
+    return result
 
 
 def inject_spawner_drop_killer(text: str, map_name: str) -> str:
@@ -5401,6 +5457,9 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
 
     # Copy all tracked mod files (mod.csv, maps/_gauntlet_*.gsc, etc.) for this profile.
     _copy_mod_sources(stage_dir, profile)
+    if profile == PROFILE_TEST:
+        agent = stage_dir / "maps/_bzt_agent.gsc"
+        agent.write_bytes(pack_agent_fields(agent.read_bytes()))
     state = stage_dir / "maps/_gauntlet_state.gsc"
     state.write_bytes(render_key_alphabet(state.read_bytes()))
     station_audio.stage(stage_dir)
@@ -5479,6 +5538,8 @@ def stage_mod_files(tools_root: Path, steam_game: Path, profile: str = PROFILE_T
             )
             spawner_text = inject_spawner_drop_killer(spawner_text, map_name)
             spawner_text = guard_spawner_stock_bugs(spawner_text)
+            if profile == PROFILE_TEST and map_name == "nazi_zombie_factory":
+                spawner_text = inject_factory_test_chase(spawner_text)
             if map_name in box_weapons.MONKEY_PORT_MAPS:
                 spawner_text = inject_monkey_poi_spawner_hooks(spawner_text, map_name)
             # Prevent stock orange flame ignition when sprayed by bz_acid_sprayer (or _pap1/_pap2) (ADR-0004/ADR-0007).

@@ -48,6 +48,10 @@ def run(ctx):
         finally:
             ctx.input.release_all()
         ctx.require("engine_confirmed_shots", len(shots) >= 3, str(len(shots)))
+    verify_replay(ctx, player, shots)
+
+
+def verify_replay(ctx, player, shots):
     with ctx.step("offline_replay"):
         records = finite_replay.load_trace(player.out / "trace.jsonl")
         replayed = finite_replay.replay_trace(records)
@@ -58,3 +62,4 @@ def run(ctx):
         ctx.require("combat_trace", len(records) >= 30, str(len(records)))
         ctx.require("plans_match", not mismatches, str(mismatches[:10]))
         ctx.require("arbiter_invariants", not violations, str(violations[:10]))
+        return records

@@ -2530,10 +2530,20 @@ bz_perks_format_hud_row2_text( player )
 	return "";
 }
 
-// A save can expire while the player stays still, with no perk or stance
-// change to redraw STATUS. A co-op revive can start the timer on either HUD.
-bz_perks_sync_invuln_hud( player )
+// A teammate can join or leave without a perk change on this player.
+// Poll the settled roster since disconnect can still include the departing player.
+bz_perks_sync_save_hud( player )
 {
+	if ( IsDefined( player.bz_extra_solo_revives ) && Int( player.bz_extra_solo_revives ) > 0 )
+	{
+		qr_shown = IsDefined( player.bz_perks_hud_text ) && IsSubStr( player.bz_perks_hud_text, "QRx" );
+		if ( qr_shown != bz_perks_is_solo() )
+		{
+			return bz_perks_update_hud( player );
+		}
+	}
+
+	// A co-op revive can start the timer on either HUD, and it can expire while idle.
 	if ( !IsDefined( player.bz_invuln_until ) )
 	{
 		return false;
@@ -2661,7 +2671,7 @@ bz_perks_player_monitor()
 		}
 
 		bz_perks_sync_stock_perks( self );
-		bz_perks_sync_invuln_hud( self );
+		bz_perks_sync_save_hud( self );
 
 		prev_order = self.bz_primary_weapon_order;
 		new_order = bz_perks_sync_weapon_order( self );

@@ -1248,9 +1248,10 @@ class TestBzBuildPatchersAndMenus(unittest.TestCase):
             with self.subTest(lhs=lhs):
                 self.assertIn(
                     f"level.bzt_hud_elem[level.bzt_hud_n] = {lhs}; level.bzt_hud_owner[level.bzt_hud_n] = {owner}; "
-                    f'level.bzt_hud_site[level.bzt_hud_n] = "demo@{line}";', patched)
+                    f'level.bzt_hud_site[level.bzt_hud_n] = "demo@" + {line};', patched)
         # A progress bar is two elements; the brace-less if keeps its one (now braced) statement.
-        self.assertIn('"demo@6b"', patched)
+        self.assertIn('"demo@" + 6 + "b"', patched)
+        self.assertNotRegex(patched, r'"demo@\d')
         self.assertIn("\t\t{ self.bar = self createPrimaryProgressBar(); if ( GetDvarInt( \"bzt_agent\" ) == 1 )", patched)
         self.assertIn("\t// hud = NewHudElem();\n", patched)
         self.assertNotRegex(patched, r"maps\\_(?:bz|bzt|gauntlet)_\w+::")

@@ -5,6 +5,7 @@ import time
 import _common as common
 import _world_state as world
 from solo_down_controls import claw_until
+from waw_harness.playerbot_combat import sample_game
 from waw_harness.scenarios import Scenario
 
 SCENARIO = Scenario(
@@ -20,6 +21,17 @@ SCENARIO = Scenario(
 
 # specialty_quickrevive trigger in tests/fixtures/stock_map_entities.json.
 TRIGGER = (-487, -2067, 182)
+
+
+def confirm_save(ctx, previous_ms):
+    """A spent charge should have a matching new save timestamp in the bot log."""
+    cursor = ctx.tail.cursor()
+    sample_game(ctx)
+    event = ctx.wait_event("BZT", "COMBAT_VITALS", since=cursor, timeout_s=3)
+    saved_ms = int(event.fields["last_qr_ms"])
+    ctx.require("new_solo_save", previous_ms < saved_ms <= int(event.fields["t"])
+                and event.matches(solo_charges=0), event.raw)
+    return saved_ms
 
 
 def run(ctx):
@@ -55,7 +67,7 @@ def run(ctx):
         common.stand_at(ctx, common.FACTORY_OPEN_FLOOR, 90)
         cursor = ctx.tail.cursor()
         x, y, z = common.FACTORY_OPEN_FLOOR
-        ctx.send(f"spawn_zombie_at {x} {y + 35} {z} new 10000")
+        ctx.send(f"spawn_zombie_at {x} {y + 35} {z} chaser 10000")
         ctx.send("freeze_ai 0")
 
         def saved():
@@ -66,6 +78,7 @@ def run(ctx):
         ctx.send("invuln 1")
         ctx.send("freeze_ai 1")
         ctx.require("health_restored", int(snapshot["health"]) > 1, str(snapshot))
+        first_save_ms = confirm_save(ctx, 0)
         time.sleep(1.0)
         after = ctx.probe("perks")
         ctx.require("charge_stays_spent", after["solo_charges"] == "0" and
@@ -75,7 +88,8 @@ def run(ctx):
         ctx.capture("native_save")
 
     with ctx.step("upgrade_after_spending_first_save"):
-        common.buy_from_station(ctx, "perks", "btn_t2_quick_revive", "quick_revive", cost=3000)
+        # A frozen attacker can still nudge the player by one unit before the position probe.
+        common.buy_from_station(ctx, "perks", "btn_t2_quick_revive", "quick_revive", cost=3000, tolerance=2)
         upgraded = ctx.probe("perks")
         ctx.require("tier_two_owned", "quick_revive" in upgraded["t2"].split(","), str(upgraded))
         ctx.require("one_new_save", upgraded["solo_charges"] == "1", str(upgraded))
@@ -90,5 +104,6 @@ def run(ctx):
         ctx.send("invuln 1")
         ctx.send("freeze_ai 1")
         ctx.require("upgraded_save_restored_health", int(last["health"]) > 1, str(last))
+        confirm_save(ctx, first_save_ms)
         ctx.require("no_save_left", ctx.probe("perks")["solo_charges"] == "0", str(last))
         ctx.require("no_script_errors_after_upgrade", not ctx.tail.fatal_errors(0))

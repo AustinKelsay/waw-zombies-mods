@@ -140,6 +140,16 @@ class TestLogTail(unittest.TestCase):
         tail.feed("******* script compile error *******\n")
         self.assertTrue(tail.has_fatal())
         self.assertIn("Script compile error", tail.fatal[0][1])
+        overflow = "dvar set com_errorMessage exceeded maximum number of script strings"
+        tail = logtail.LogTail(None)
+        tail.feed("dvar set test_note exceeded maximum number of script strings\n")
+        self.assertFalse(tail.has_fatal())
+        tail.feed("      " + overflow + "\r\n")
+        self.assertTrue(tail.has_fatal())
+        with self.assertRaisesRegex(scenarios.ScenarioFailure, "Script string limit exceeded"):
+            scenarios.ScenarioContext.wait_event(Mock(tail=tail), "GAUNTLET_EVENT", "STAGE_INIT", since=0)
+        self.assertTrue(logtail.has_fatal(overflow))
+        self.assertEqual(logtail.fatal_errors(overflow), ["Script string limit exceeded: " + overflow])
         self.assertEqual(logtail.fatal_errors("Exceeded limit of 400 'fx' assets\n")[0].split(":")[0], "400-FX asset limit exceeded")
 
     def test_wait_until_stops_on_predicate_or_timeout(self) -> None:
@@ -1006,7 +1016,7 @@ class TestScenarioRegistry(unittest.TestCase):
         for sid, scenario in reg.items():
             self.assertLessEqual(len(scenario.spec.dvars), 16, sid)
         for sid in ("finite_perk_station", "finite_save_return_factory", "finite_courtyard_perk",
-                    "finite_courtyard_pressure"):
+                    "finite_courtyard_pressure", "finite_crowd_factory"):
             pilot = reg[sid]
             self.assertNotIn(pilot, scenarios.select(reg, ["*"]))
             self.assertNotIn(pilot, scenarios.select(reg, [], "nightly"))

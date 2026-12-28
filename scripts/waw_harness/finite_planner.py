@@ -17,6 +17,8 @@ from typing import Any
 
 from waw_harness import finite_catalog as catalog
 from waw_harness import playerbot_navigate as nav
+from waw_harness.finite_arbiter import NAV_THREAT_UNITS
+from waw_harness.finite_steering import AHEAD_DIST
 from waw_harness.finite_world import Interactable, WorldState
 
 SAME_FLOOR_Z_TOL = 90.0
@@ -74,6 +76,23 @@ def _point_to_segment_2d(px: float, py: float, ax: float, ay: float, bx: float, 
 
 def _same_floor(z1: float, z2: float, tol: float = SAME_FLOOR_Z_TOL) -> bool:
     return abs(z1 - z2) <= tol
+
+
+def _refill_approach_threatened(sample: Any, wall: Interactable) -> bool:
+    """Would walking toward Use range put a visible enemy inside the combat radius?"""
+    x, y, z = sample.eye
+    dx, dy = wall.x - x, wall.y - y
+    distance = math.hypot(dx, dy)
+    reach = min(AHEAD_DIST, distance - WALL_INTERACT_RADIUS)
+    if reach <= 0:
+        return False
+    ux, uy = dx / distance, dy / distance
+    for target in sample.targets:
+        tx, ty, _ = target.position
+        along = min(reach, (tx - x) * ux + (ty - y) * uy)
+        if along > 0 and math.dist((x + along * ux, y + along * uy, z), target.position) <= NAV_THREAT_UNITS:
+            return True
+    return False
 
 
 def _between_endpoints(dist: float, d_eye: float, d_dest: float, offset: float) -> bool:
@@ -288,7 +307,11 @@ class GoalPlanner:
             return None
         profile = catalog.classify_weapon(sample.weapon)
         refill_stock = REFILL_STOCK_BY_FAMILY.get(profile.family, 45)
-        if sample.stock <= refill_stock or sample.clip + sample.stock <= LOW_AMMO_TOTAL:
+        if sample.clip + sample.stock <= LOW_AMMO_TOTAL:
+            return obj
+        # Navigation suspends shooting outside the combat radius. With
+        # rounds to spare, fight first if the wall route leads into danger.
+        if sample.stock <= refill_stock and not _refill_approach_threatened(sample, obj):
             return obj
         return None
 

@@ -18,7 +18,7 @@ CONTROLLER_VERSION = 13
 GUIDANCE_VERSIONS = ((1, 1), (2, 2), (3, 2), (3, 3), (4, 3), (5, 3), (6, 3), (7, 3), (8, 3), (9, 3), (10, 3), (11, 3), (12, 3), (13, 3))
 FRESH_S = .5
 MAX_TARGETS = 8
-COMBAT_EVIDENCE_EVENTS = frozenset({"COMBAT_SHOT", "COMBAT_SHOT_TARGET", "COMBAT_SCORE", "COMBAT_RELOAD_START"})
+COMBAT_EVIDENCE_EVENTS = frozenset({"COMBAT_SHOT", "COMBAT_SHOT_TARGET", "COMBAT_SCORE", "COMBAT_RELOAD_START", "COMBAT_VITALS"})
 # v4: a reload tap issued just after a shot can be dropped by the engine, and a
 # fixed 2 s cooldown then leaves an empty clip while a zombie closes. The retry
 # window is bounded and evidence-based instead: re-arm as soon as a fresh sample

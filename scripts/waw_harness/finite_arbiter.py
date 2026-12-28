@@ -35,6 +35,9 @@ SEMI_RELOAD_MIN_MS = 2500
 RIFLE_RELOAD_MS = {"gewehr43": (3000, 4000), "m1carbine": (2900, 3700)}
 SEMI_UNSPENT_WINDOW_MS = 1000
 SEMI_UNSPENT_LIMIT = 4
+# Both Der Riese traces put the Gewehr weapon_fired notification two
+# 50 ms game frames after the hipfire sample.
+GEWEHR_FIRE_DELAY_MS = 100
 INTERACT_SAFE_THREAT_UNITS = 235.0
 # The planner stops proposing combat aim outside this radius when navigating.
 # A larger camera exclusion zone would reject the only available turn.
@@ -353,6 +356,7 @@ class CombatProposer:
         self.reload_weapon: str | None = None
         self._fired_clip: tuple[str, int, int] | None = None
         self._unspent_ms: list[int] = []
+        self._last_sample: combat.CombatSample | None = None
         self.hold_started: dict[int, float] = {}
         self.last_distance: dict[int, list[tuple[float, float]]] = {}
         self._last_identity: tuple[int, int, int] | None = None
@@ -366,6 +370,7 @@ class CombatProposer:
         self._reload_multiplier = 1.0
         self._fired_clip = None
         self._unspent_ms.clear()
+        self._last_sample = None
         self.hold_started.clear()
         self.last_distance.clear()
         self._last_identity = None
@@ -508,6 +513,39 @@ class CombatProposer:
             reason=reason,
         )
 
+    def _passing_aim(
+        self,
+        previous: combat.CombatSample | None,
+        sample: combat.CombatSample,
+        candidate: combat.ZombieTarget,
+        half_width: float,
+        yaw_cap: float,
+    ) -> AimProposal | None:
+        """Follow lateral motion through the click without postponing the shot."""
+        if previous is None or previous.weapon != sample.weapon:
+            return None
+        dt = sample.engine_ms - previous.engine_ms
+        if not 0 < dt <= GEWEHR_FIRE_DELAY_MS:
+            return None
+        prior = next((t for t in previous.targets if t.entity == candidate.entity), None)
+        if prior is None:
+            return None
+        # Compare relative positions in world coordinates. A camera turn
+        # alone should never look like movement across the firing line.
+        x, y = (candidate.position[i] - sample.eye[i] for i in (0, 1))
+        dx = x - (prior.position[0] - previous.eye[0])
+        dy = y - (prior.position[1] - previous.eye[1])
+        if math.hypot(dx, dy) > 0.4 * dt:  # Reject discontinuities above 400 units/s.
+            return None
+        x += dx * GEWEHR_FIRE_DELAY_MS / dt
+        y += dy * GEWEHR_FIRE_DELAY_MS / dt
+        yaw = math.radians(sample.yaw)
+        if abs(y * math.cos(yaw) - x * math.sin(yaw)) <= half_width:
+            return None
+        offset = combat.CombatPolicy.wrap(math.degrees(math.atan2(y, x)) - sample.yaw)
+        return self._make_aim(max(-yaw_cap, min(yaw_cap, offset)), 0, math.hypot(x, y),
+                              reason="passing_lead", priority=70)
+
     def propose(
         self,
         sample: combat.CombatSample | None,
@@ -536,6 +574,7 @@ class CombatProposer:
         if self._last_identity is not None:
             if identity[:2] != self._last_identity[:2]:
                 self.target = None
+                self._last_sample = None
                 self._unspent_ms.clear()
                 self._clear_reload()
                 self.hold_started.clear()
@@ -552,6 +591,7 @@ class CombatProposer:
 
         self._last_identity = identity
         self._last_engine_ms = sample.engine_ms
+        previous, self._last_sample = self._last_sample, sample
         if sample.clip >= 0:
             self.max_clip[sample.weapon] = max(sample.clip, self.max_clip.get(sample.weapon, 0))
         self._reload_evidence(sample, now)
@@ -833,8 +873,11 @@ class CombatProposer:
                 if abs(cand_err[0]) <= yaw_tol and abs(cand_err[1]) <= pitch_tol:
                     cand_angle = math.hypot(*cand_err)
                     if not sample.weapon_busy and sample.engine_ms >= next_fire_ms and now >= self.next_action:
+                        aim = None
+                        if evading and base == "gewehr43":
+                            aim = self._passing_aim(previous, sample, candidate, half_width, yaw_cap)
                         return (
-                            None,
+                            aim,
                             WeaponProposal(
                                 action="fire",
                                 entity=candidate.entity,

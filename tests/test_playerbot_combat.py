@@ -29,9 +29,9 @@ class CombatBoundaryTests(unittest.TestCase):
         self.assertEqual({f["match"].lower() for f in findings},
                          {"combat_sample", "combat_shot", "combat_score"})
         new_leaks = build_audit.audit_forbidden_symbols(
-            {"maps/stock.gsc": 'x() { y = "COMBAT_SHOT_TARGET"; z = "COMBAT_RELOAD_START"; }'}, owned=set())
+            {"maps/stock.gsc": 'x() { y = "COMBAT_SHOT_TARGET"; z = "COMBAT_RELOAD_START"; v = "COMBAT_VITALS"; }'}, owned=set())
         self.assertEqual({f["match"].lower() for f in new_leaks},
-                         {"combat_shot_target", "combat_reload_start"})
+                         {"combat_shot_target", "combat_reload_start", "combat_vitals"})
 
 class SampleTests(unittest.TestCase):
     def test_only_correlated_visible_sample_is_accepted(self):

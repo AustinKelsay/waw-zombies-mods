@@ -297,6 +297,28 @@ class GenericReflexTests(unittest.TestCase):
         self.assertTrue(replayed.ingest_wall_probe(rows[0]["context"]["wall_scan"]))
         self.assertEqual(replayed.ray_clearance((0, 0, 60), 0), 40)
 
+    def test_empty_reload_can_refresh_wall_rays_before_a_dead_end(self):
+        # Der Riese, round 3. The bot backed beyond its scan while empty,
+        # then stalled at (300, 188) with two zombies closing in.
+        bot = self.reflex
+        bot.world.spatial.ingest_wall_probe(dict(
+            x="267", y="328", floor="32", walls="92,97,104,193,400,344,296,250,210,250,327,400,400,173,130,99",
+        ))
+        fields = dict(x="291", y="244", floor="49", walls=",".join(["100"] * 16))
+        reply = Mock(ok=True, probes=True)
+        reply.probe_fields.return_value = fields
+        bot.ctx.bridge.send = Mock(return_value=reply)
+        bot.world.reloading = True
+        sample = _make_sample(engine_ms=271950, eye=(291, 244, 106), clip=0, stock=69,
+                              weapon="zombie_gewehr43", targets=(ZombieTarget(698, (167, 268, 43)),))
+        distance = math.dist(sample.eye, sample.targets[0].position)
+        self.assertIsNone(bot._maybe_scan_walls(_make_sample(eye=sample.eye, clip=3), distance, 510.4))
+        self.assertIsNone(bot._maybe_scan_walls(sample, 127, 510.5))
+        bot.ctx.bridge.send.assert_not_called()
+        self.assertEqual(bot._maybe_scan_walls(sample, distance, 510.648), fields)
+        self.assertFalse(bot.world.spatial.needs_wall_scan((300, 188, 111)))
+        bot.ctx.bridge.send.assert_called_once()
+
     def test_held_forward_after_turn_records_the_wall_ahead(self):
         bot = self.reflex
         forward = reflex_mod.arbiter.MovementProposal(keys="w")

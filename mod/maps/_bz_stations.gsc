@@ -1800,6 +1800,21 @@ bz_stations_has_line_of_sight( player, station )
 	return false;
 }
 
+// Last Stand uses a trigger_radius outside the stock trigger_use watcher.
+// Spend the revive press even if the player only turns to the wall afterwards.
+bz_stations_consume_revive_use( player )
+{
+	if ( !bz_stations_is_player_reviving( player ) )
+	{
+		return false;
+	}
+	if ( !IsDefined( player.bz_station_use_held ) )
+	{
+		player thread bz_stations_consume_held_use();
+	}
+	return true;
+}
+
 bz_station_trigger_think()
 {
 	level endon( "end_game" );
@@ -1822,6 +1837,10 @@ bz_station_trigger_think()
 		{
 			continue;
 		}
+		if ( bz_stations_consume_revive_use( player ) )
+		{
+			continue;
+		}
 
 		// Resolve the exact eligible station (range + LOS + facing) and sync HUD immediately if prompt went stale between ticks (A14/S14/O23/F26).
 		target_id = bz_stations_resolve_use_target( player, "" );
@@ -1841,9 +1860,6 @@ bz_station_trigger_think()
 			continue;
 		}
 		is_wallbuy = bz_wallbuy_is_id( target_id );
-		// Last Stand spawns a trigger_radius, outside the stock trigger_use
-		// watcher. An instant Medic revive can finish during our frame wait.
-		reviving = bz_stations_is_player_reviving( player );
 		if ( !is_wallbuy )
 		{
 			// A stock Use trigger can take this same press, as the Nacht spawn Kar98k does (#371).
@@ -1851,19 +1867,13 @@ bz_station_trigger_think()
 			// Use must still be down: the spent press's timer clears on its release, which can land in
 			// this very frame, so a released press would otherwise open the menu (#399).
 			wait( 0.05 );
-			if ( !IsDefined( player ) || !player UseButtonPressed() )
+			if ( !IsDefined( player ) || !player UseButtonPressed() || bz_stations_consume_revive_use( player ) )
 			{
 				continue;
 			}
 		}
 		if ( IsDefined( player.bz_station_use_consumed ) )
 		{
-			continue;
-		}
-		if ( reviving || ( !is_wallbuy && bz_stations_is_player_reviving( player ) ) )
-		{
-			// The same held Use stays spent after the revive trigger disappears.
-			player thread bz_stations_consume_held_use();
 			continue;
 		}
 		// A shove or turn during the stock trigger wait can invalidate the original prompt.
@@ -1907,12 +1917,15 @@ bz_stations_consume_held_use()
 
 	stamp = GetTime();
 	self.bz_station_use_consumed = stamp;
+	// A new revive can start during the cooldown of a press already released.
+	self.bz_station_use_held = true;
 	// Observe release from the first frame. Otherwise a new hold begun during
 	// the cooldown looks like the original press and stays blocked indefinitely.
 	while ( IsDefined( self ) && self UseButtonPressed() )
 	{
 		wait( 0.05 );
 	}
+	self.bz_station_use_held = undefined;
 	remaining_ms = 500 - ( GetTime() - stamp );
 	if ( remaining_ms > 0 )
 	{

@@ -231,6 +231,39 @@ class OpenSpaceSteererTests(unittest.TestCase):
                     limit = min(68.0, math.dist(eye, target) - 6.0)
                     self.assertGreaterEqual(min(math.dist(p, target) for p in path), limit)
 
+    def test_open_lane_does_not_pull_bot_back_into_a_close_pack(self):
+        # Round 4 wipes at 340400 and 346150 ms. Both bots held wd into a
+        # wide lane despite another clear stride preserving their buffer.
+        cases = [
+            (
+                (73, 546, 57), -39.31, (99, 515, 48),
+                [241, 261, 289, 129, 131, 109, 59, 45, 41, 45, 59, 127, 400, 375, 281, 261],
+                [(175, 583, 41), (187, 518, 45), (151, 438, 45), (124, 407, 44)],
+            ),
+            (
+                (-282, -133, 57), 60.1, (-281, -148, 48),
+                [400, 400, 240, 303, 400, 55, 29, 27, 24, 27, 29, 160, 221, 309, 237, 400],
+                [(-247, -51, 45), (-217, -202, 42), (-244, -17, 45)],
+            ),
+        ]
+        for eye, yaw, origin, rays, targets in cases:
+            with self.subTest(eye=eye):
+                spatial = SpatialMap()
+                spatial.record_wall_scan(*origin, -2, rays)
+                decision = OpenSpaceSteerer().choose(
+                    _sample(eye, yaw, targets), spatial,
+                    current_heading=math.radians(yaw + HEADINGS["wd"]),
+                )
+                heading = decision.heading_rad
+                self.assertIsNotNone(heading)
+                self.assertGreaterEqual(spatial.ray_clearance(eye, heading), 80)
+                x, y, z = eye
+                gap = min(
+                    math.dist((x + i * math.cos(heading), y + i * math.sin(heading), z), foe)
+                    for i in range(81) for foe in targets
+                )
+                self.assertGreaterEqual(gap, min(100, min(math.dist(eye, f) for f in targets) - 6))
+
     def test_avoids_running_through_zombie(self):
         steerer = OpenSpaceSteerer()
         spatial = SpatialMap()
