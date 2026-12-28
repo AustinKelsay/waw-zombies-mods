@@ -4,6 +4,22 @@ This runbook documents how operators and agents run the automated verification q
 
 ---
 
+## v0.30.0 checkpoint · 28 December 2026
+
+The nine bug-fix sprints run from `7ad3405` through `56ca462` on main. The final offline suite passed 3,966 tests in 178 modules. PowerShell parity skipped because `pwsh` was unavailable. Both build profiles passed their audits.
+
+To repeat the final seven solo checks, build the test profile in the isolated prefix and run
+
+```sh
+python3 scripts/run_scenarios.py --skip-build --retries 0 --scenario \
+  portal_spawn_factory bonus_points_factory world_state_revisit_factory world_state_revisit_asylum \
+  finite_approach_factory finite_platform_factory finite_refill_factory
+```
+
+All seven passed across targeted runs. The portal fired once until the player left and returned. Bonus Points updated both spendable points and the match score. Return visits restored routes and power before Prep. The bot bought Quick Revive, descended from the upper platform and reached wall ammo. The first platform test failed before the floor probe fix and passed twice afterward.
+
+A separate Der Riese run reached round 4 with 36 kills. All 5,566 recorded combat decisions replayed identically using the recorded movement proposals. Movement still stalled 31 times. The ammo routing change came after that run and passed a targeted refill check. Its effect on full runs is unmeasured. The last sprint had no second PC for guest reconnect, bleed-out or map transition checks. Repeat those with a peer before treating them as live verified.
+
 ## v0.30.0 playtest
 
 Run these in the isolated test profile after building with `python3 scripts/build_mod.py --profile test`.
