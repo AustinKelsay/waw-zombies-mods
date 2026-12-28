@@ -155,6 +155,33 @@ class OpenSpaceSteererTests(unittest.TestCase):
         self.assertEqual(dec2.keys, "a")
         self.assertEqual(dec2.reason, "open_space")
 
+    def test_reload_escape_does_not_count_separation_beyond_a_corner(self):
+        # Der Riese, Dec 27 tick 235350, reduced to the four nearest threats.
+        # That trace had no wall data. Model a corner 49u east and 56u south.
+        sample = _sample(
+            eye=(293, 234, 107), yaw=157.1, engine_ms=235350,
+            targets=[(241, 349, 71), (244, 399, 72), (223, 401, 61), (103, 73, 45)],
+        )
+        spatial = SpatialMap()
+        rays = [49, 53, 69, 128, 400, 400, 400, 400, 400, 146, 79, 61, 56, 61, 69, 53]
+        spatial.record_wall_scan(*sample.eye, 47, rays, engine_ms=sample.engine_ms)
+        previous = math.radians(sample.yaw + HEADINGS["sa"])
+        decision = OpenSpaceSteerer().choose(sample, spatial, current_heading=previous, reloading=True)
+        self.assertLess(spatial.ray_clearance(sample.eye, previous), 62)
+        self.assertEqual(decision.keys, "wa")
+        self.assertGreater(spatial.ray_clearance(sample.eye, decision.heading_rad), 150)
+
+    def test_visited_floor_bonus_stops_at_exposed_wall(self):
+        spatial = SpatialMap(visit_xy=8)
+        spatial.record_wall_scan(0, 0, 50, 0, [60] + [400] * 15)
+        sample = _sample(targets=[(-120, 0, 50)])
+        steerer = OpenSpaceSteerer()
+        baseline = steerer.choose(sample, spatial).candidate_scores["w"]
+        spatial.record_position((80, 0, 50))  # beyond the wall
+        self.assertEqual(steerer.choose(sample, spatial).candidate_scores["w"], baseline)
+        spatial.record_position((60, 0, 50))
+        self.assertGreater(steerer.choose(sample, spatial).candidate_scores["w"], baseline)
+
     def test_escape_checks_entire_stride_when_turning_past_a_zombie(self):
         # Dec 22 traces, reduced to the nearby targets. The old 35u sample
         # missed the closest approach at 14u, 21u and 47u respectively.
@@ -173,6 +200,36 @@ class OpenSpaceSteererTests(unittest.TestCase):
                 # Independently sample each unit of the chosen 80u stride.
                 path = [(eye[0] + i * math.cos(angle), eye[1] + i * math.sin(angle), eye[2]) for i in range(81)]
                 self.assertGreater(min(math.dist(p, foe) for p in path for foe in targets), clearance)
+
+    def test_nearby_zombie_does_not_hide_another_in_the_escape_path(self):
+        # Round-three escapes from Dec 22 and 27. A zombie already close
+        # to the player used to mask a second one in the proposed stride.
+        for tick, eye, yaw, held, targets in (
+            (299000, (228, 209, 75), 84.19, "wa",
+             [(186, 189, 45), (257, 258, 79), (241, 282, 69), (284, 270, 93)]),
+            (359750, (-83, -752, 63), -163.05, "s",
+             [(-83, -749, 52), (-117, -767, 49), (-4, -778, 67), (-57, -644, 48)]),
+            (236850, (315, 202, 118), 111.78, "d",
+             [(294, 229, 93), (281, 275, 87), (264, 298, 81)]),
+        ):
+            with self.subTest(tick=tick):
+                spatial = SpatialMap()
+                if tick == 359750:
+                    spatial.record_position((0, -735, 78))
+                if tick == 236850:
+                    # Nearest wall scan from a later Der Riese run at 76.75 s.
+                    rays = [117, 127, 146, 260, 400, 400, 261, 223, 185, 219, 261, 400, 93, 101, 132, 107]
+                    spatial.record_wall_scan(242, 261, 69, 19, rays)
+                decision = OpenSpaceSteerer().choose(
+                    _sample(eye=eye, yaw=yaw, targets=targets, engine_ms=tick), spatial,
+                    current_heading=math.radians(yaw + HEADINGS[held]),
+                )
+                self.assertIn(decision.keys, HEADINGS)
+                angle = decision.heading_rad
+                path = [(eye[0] + i * math.cos(angle), eye[1] + i * math.sin(angle), eye[2]) for i in range(81)]
+                for target in targets:
+                    limit = min(68.0, math.dist(eye, target) - 6.0)
+                    self.assertGreaterEqual(min(math.dist(p, target) for p in path), limit)
 
     def test_avoids_running_through_zombie(self):
         steerer = OpenSpaceSteerer()

@@ -20,6 +20,8 @@ from waw_harness import playerbot_navigate as nav
 from waw_harness.finite_world import Interactable, WorldState
 
 SAME_FLOOR_Z_TOL = 90.0
+STARTER_FLOOR_MARGIN = 8.0
+STANDING_EYE_HEIGHT = 60.0
 WALL_INTERACT_RADIUS = 30.0
 STATION_INTERACT_RADIUS = 48.0
 BARRIER_INTERACT_RADIUS = 62.0
@@ -74,8 +76,25 @@ def _same_floor(z1: float, z2: float, tol: float = SAME_FLOOR_Z_TOL) -> bool:
     return abs(z1 - z2) <= tol
 
 
+def _between_endpoints(dist: float, d_eye: float, d_dest: float, offset: float) -> bool:
+    """Reject side doors consistently when detecting and choosing a blocker."""
+    if max(d_eye, d_dest) >= dist:
+        return False
+    # Outside Use range require more distance along the route than across
+    # it at both ends. A prior timeout does not make a side door mandatory.
+    return offset <= BARRIER_INTERACT_RADIUS or min(d_eye, d_dest) >= math.sqrt(2) * offset
+
+
+def _target_z(obj: Interactable) -> float:
+    # Station and Roguelite probes report floor-snapped origins. Both the
+    # planner and Navigator compare their destinations to the player's eye.
+    if obj.kind in ("station", "roguelite"):
+        return obj.z + STANDING_EYE_HEIGHT
+    return obj.z
+
+
 def _make_target(name: str, obj: Interactable, radius: float) -> nav.Target:
-    return nav.Target(name, obj.x, obj.y, obj.z, radius, face=True, floor="any")
+    return nav.Target(name, obj.x, obj.y, _target_z(obj), radius, face=True, floor="any")
 
 
 class GoalPlanner:
@@ -85,10 +104,12 @@ class GoalPlanner:
         self.failure_backoff_s = float(failure_backoff_s)
         self._blocked_until: dict[str, float] = {}
         self._needs_barrier_for: set[str] = set()
+        self._starter_item: str | None = None
 
     def reset(self) -> None:
         self._blocked_until.clear()
         self._needs_barrier_for.clear()
+        self._starter_item = None
 
     def note_unreachable(self, goal_key: str, now: float, *, reason: str = "") -> None:
         """Back off a goal that failed navigation, and mark it as potentially barrier-gated."""
@@ -122,7 +143,8 @@ class GoalPlanner:
 
         ex, ey, ez = eye
         dist_dest = math.hypot(dest.x - ex, dest.y - ey)
-        different_floor = not _same_floor(dest.z, ez)
+        dest_z = _target_z(dest)
+        different_floor = not _same_floor(dest_z, ez)
 
         candidates: list[tuple[float, Interactable]] = []
         for barrier in closed:
@@ -133,7 +155,7 @@ class GoalPlanner:
             # when the destination is on another floor.
             if different_floor:
                 # Prefer stair/elevated debris whose z bridges our floor and the destination floor.
-                lo_z, hi_z = min(ez, dest.z), max(ez, dest.z)
+                lo_z, hi_z = min(ez, dest_z), max(ez, dest_z)
                 between_z = lo_z + 15.0 <= barrier.z <= hi_z + 15.0
                 score = (
                     d_eye * 0.5 + d_dest * 0.25
@@ -141,7 +163,8 @@ class GoalPlanner:
                     + (0.0 if between_z else 140.0)
                 )
                 candidates.append((score, barrier))
-            elif d_eye < dist_dest + 120.0 and seg_dist < max(260.0, dist_dest * 0.45):
+            elif (_between_endpoints(dist_dest, d_eye, d_dest, seg_dist)
+                  and seg_dist < max(260.0, dist_dest * 0.45)):
                 score = seg_dist + d_eye * 0.25
                 candidates.append((score, barrier))
         if not candidates:
@@ -177,17 +200,18 @@ class GoalPlanner:
         """Return ``goal`` if reachable on our floor, or its gating barrier if needed & affordable."""
         if self._is_backed_off(goal.key, now):
             return None
+        same_floor = _same_floor(_target_z(dest), eye[2])
         needs_barrier = (
-            not _same_floor(dest.z, eye[2])
+            not same_floor
             or goal.key in self._needs_barrier_for
             or self._ray_clearly_blocked_by_barrier(world, eye, dest, now)
         )
         if needs_barrier:
             barrier = self._find_gating_barrier(world, eye, dest, now)
             if barrier is None:
-                return None if not _same_floor(dest.z, eye[2]) else (goal if world.balance >= goal.cost else None)
+                return goal if same_floor and world.balance >= goal.cost else None
             b_cost = barrier.cost if barrier.cost is not None else 1000
-            required = (b_cost + goal.cost) if save_combined else b_cost
+            required = b_cost + goal.cost + goal.payload.get("reserve", 0) if save_combined else b_cost
             if world.balance < required:
                 return None
             return self._barrier_goal(barrier, reason=f"unlock_{goal.item}")
@@ -214,15 +238,8 @@ class GoalPlanner:
                 continue
             d_eye = math.hypot(b.x - eye[0], b.y - eye[1])
             d_dest = math.hypot(b.x - dest.x, b.y - dest.y)
-            if d_eye >= dist or d_dest >= dist:
-                continue
             seg = _point_to_segment_2d(b.x, b.y, eye[0], eye[1], dest.x, dest.y)
-            # Near either endpoint a side door can be close to the segment
-            # while lying almost perpendicular to the trip. Outside Use range,
-            # require more distance along the route than across it at both ends.
-            if seg > BARRIER_INTERACT_RADIUS and min(d_eye, d_dest) < math.sqrt(2) * seg:
-                continue
-            if seg <= 185.0:
+            if seg <= 185.0 and _between_endpoints(dist, d_eye, d_dest, seg):
                 return True
         return False
 
@@ -281,6 +298,7 @@ class GoalPlanner:
         sample: Any,
         eye: tuple[float, float, float],
         now: float,
+        previous: str | None,
     ) -> PlannedGoal | None:
         """If still holding a starter pistol, arm with the best same-floor starter wall rifle.
 
@@ -294,11 +312,19 @@ class GoalPlanner:
         semi_candidates: list[tuple[bool, float, str, Interactable]] = []
         bolt_candidates: list[tuple[bool, float, str, Interactable]] = []
         for candidate in PREFERRED_STARTER_WALLS:
-            obj = world.interactables.nearest("stock_wall", eye, item=candidate, same_floor_tol=SAME_FLOOR_Z_TOL)
+            obj = world.interactables.get("stock_wall", candidate)
             if obj is None or self._is_backed_off(f"stock_wall:{candidate}", now):
                 continue
-            blocked = self._ray_clearly_blocked_by_barrier(world, eye, obj, now)
             dist = math.dist(eye[:2], obj.xy)
+            # A new goal resets the Navigator, including its timeout. Keep a
+            # trip through small height changes and near ties while travelling.
+            continuing = candidate == previous and dist > WALL_INTERACT_RADIUS
+            tolerance = SAME_FLOOR_Z_TOL + (STARTER_FLOOR_MARGIN if continuing else 0)
+            if not _same_floor(obj.z, eye[2], tolerance):
+                continue
+            if continuing:
+                dist -= WALL_INTERACT_RADIUS
+            blocked = self._ray_clearly_blocked_by_barrier(world, eye, obj, now)
             profile = catalog.classify_weapon(candidate)
             if profile.family == "semi_rifle":
                 semi_candidates.append((blocked, dist, candidate, obj))
@@ -366,7 +392,7 @@ class GoalPlanner:
         if rl_machines:
             rl_sorted = sorted(
                 rl_machines,
-                key=lambda m: (not _same_floor(m.z, eye[2]), math.dist(eye[:2], m.xy)),
+                key=lambda m: (not _same_floor(_target_z(m), eye[2]), math.dist(eye[:2], m.xy)),
             )
             rl_by_perk = {m.item: m for m in rl_sorted}
             if tokens_override is not None:
@@ -389,7 +415,7 @@ class GoalPlanner:
                         target=_make_target(f"rl_{spec.item}", machine, STATION_INTERACT_RADIUS),
                         cost=spec.cost,
                         interact_action="roguelite",
-                        payload={"perk_id": spec.item, "cost": spec.cost},
+                        payload={"perk_id": spec.item, "cost": spec.cost, "reserve": reserve},
                         reason=f"buy_roguelite_{spec.item}",
                     )
                     return self._gate_or_return(world, eye, machine, goal, now, save_combined=True)
@@ -520,6 +546,7 @@ class GoalPlanner:
         coverage_box_spins: int = 0,
     ) -> PlannedGoal | None:
         """Select the highest-priority feasible goal for the current world state."""
+        previous_starter, self._starter_item = self._starter_item, None
         if not order or sample is None or sample.weapon == "none":
             return None
         goal_name = order["goal"]
@@ -567,8 +594,9 @@ class GoalPlanner:
             world.interactables.get("stock_wall", w) for w in CARBINE_WALLS
         )
         if now >= next_shop_at and base_weapon in STARTER_PISTOLS and effective_goal != "rifle":
-            starter = self._starter_gun_goal(world, sample, eye, now)
+            starter = self._starter_gun_goal(world, sample, eye, now, previous_starter)
             if starter is not None and (not want_carbine or starter.item in CARBINE_WALLS):
+                self._starter_item = starter.item
                 return starter
 
         # 3. A reload alone should not divert an affordable first perk trip.

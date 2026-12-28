@@ -1915,7 +1915,7 @@ roguelite_watch_list_power( perks )
 roguelite_watch_hud_cleanup( event_name )
 {
 	level endon( "end_game" );
-	level endon( "gauntlet_rl_list_destroyed" );
+	// Players can still get buy prompts after the Prep list disappears.
 	level waittill( event_name );
 	roguelite_destroy_prompts();
 	roguelite_destroy_list_hud();
@@ -1960,7 +1960,7 @@ roguelite_destroy_list_hud()
 		}
 		level.gauntlet_rl_list_huds = [];
 		level.gauntlet_rl_list_hud = undefined;
-		// Notify last: the cleanup watchers end on it.
+		// Notify last: the list window and power watcher end on it.
 		level notify( "gauntlet_rl_list_destroyed" );
 	}
 }

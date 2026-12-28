@@ -62,6 +62,9 @@ WALL_SCAN_INTERVAL_S = 1.2
 WALL_SCAN_SAFE_THREAT_U = 140.0
 NAV_THREAT_UNITS = arbiter.NAV_THREAT_UNITS
 NAV_Z_TOL = 88.0
+# Measured from Gewehr turns on the private profile. After the zoom
+# transition, both axes move about 0.04 degrees per count instead of 0.11.
+GEWEHR_ADS_SCALE = 0.04 / abs(nav.YAW_DEG_PER_COUNT)
 
 
 def parse_order(raw: str) -> dict:
@@ -173,9 +176,11 @@ class Reflex:
         self.active_goal: planner.PlannedGoal | None = None
         self.route: nav.Navigator | None = None
         self._route_interrupted_at: float | None = None
+        self._last_nav_eye: tuple[float, float] | None = None
         self._held_keys: str = ""
         self._move_anchor: tuple[str, int, tuple[float, float, float]] | None = None
         self._blocked_key: str | None = None
+        self._pending_drink = None
         self._interactables_probed = False
         self._next_wall_scan_at = 0.0
         self._next_shop_at = 0.0
@@ -245,7 +250,7 @@ class Reflex:
             # Catalog fallback is already seeded; degrade cleanly if offline/busy.
             pass
 
-    def _maybe_scan_walls(self, sample: combat.CombatSample, distance: float, now: float) -> None:
+    def _maybe_scan_walls(self, sample: combat.CombatSample, distance: float, now: float) -> dict | None:
         if now < self._next_wall_scan_at:
             return
         if not self.world.spatial.needs_wall_scan(sample.eye):
@@ -262,8 +267,10 @@ class Reflex:
                 press_key=lambda key: self.x.press(key, 0.04),
             )
             if reply.ok and reply.probes:
-                if self.world.spatial.ingest_wall_probe(reply.probe_fields(), engine_ms=sample.engine_ms):
+                fields = reply.probe_fields()
+                if self.world.spatial.ingest_wall_probe(fields, engine_ms=sample.engine_ms):
                     self.counts["wall_scan"] += 1
+                    return {k: fields[k] for k in ("x", "y", "z", "floor", "walls") if k in fields}
         except Exception:
             pass
 
@@ -323,16 +330,16 @@ class Reflex:
             return
         prev_keys, started_ms, start_eye = self._move_anchor
         elapsed = sample.engine_ms - started_ms
-        if elapsed < 170:
-            return
         moved = math.dist(sample.eye, start_eye)
-        if moved < 7.0:
+        # Time a stall from the last meaningful progress, even on a long
+        # continuous key hold that started well before we reached a wall.
+        if moved >= 7.0:
+            self._move_anchor = (prev_keys, sample.engine_ms, sample.eye)
+        elif elapsed >= 170:
             self.world.spatial.record_stall(sample.eye, heading, sample.engine_ms)
             self._blocked_key = prev_keys
-            self._move_anchor = (prev_keys, sample.engine_ms, tuple(float(v) for v in sample.eye))
+            self._move_anchor = (prev_keys, sample.engine_ms, sample.eye)
             self.counts["stall"] += 1
-        elif elapsed >= 350:
-            self._move_anchor = (prev_keys, sample.engine_ms, tuple(float(v) for v in sample.eye))
 
     # ------------------------------------------------------------------
     # ADS Rifle Bounded Burst & Weapon Dispatch
@@ -372,10 +379,13 @@ class Reflex:
                 miss = math.dist(aim, fresh.eye) * math.radians(math.hypot(*errors))
                 if miss > 4.5:
                     if fresh.engine_ms - last_look >= 110:
-                        dx = max(-60, min(60, round(errors[0] / nav.YAW_DEG_PER_COUNT)))
-                        dy = max(-60, min(60, round(errors[1] / 0.11)))
+                        sighted = base == "gewehr43" and fresh.engine_ms - original.engine_ms >= 350
+                        scale = GEWEHR_ADS_SCALE if sighted else 1.0
+                        limit = round(60 / scale)  # Keep the same angular bound.
+                        dx = max(-limit, min(limit, round(errors[0] / (self.arbiter.yaw_rate * scale))))
+                        dy = max(-limit, min(limit, round(errors[1] / (self.arbiter.pitch_rate * scale))))
                         self.x.move_relative(dx, dy)
-                        self.arbiter.commit_look(fresh, time.monotonic(), dx, dy)
+                        self.arbiter.commit_look(fresh, time.monotonic(), dx, dy, sensitivity_scale=scale)
                         last_look = fresh.engine_ms
                     continue
                 if fresh.engine_ms - original.engine_ms >= 420 and fresh.engine_ms - last_shot >= 175:
@@ -444,31 +454,38 @@ class Reflex:
     # Verified Interaction Execution
     # ------------------------------------------------------------------
 
-    def _apply_station_receipt(self, spec: catalog.StationItemSpec, receipt: dict) -> None:
-        self.purchases.append(dict(receipt, round=self.round))
-        self.world.balance = int(receipt["score"])
-        if spec.category == "perk":
-            self.world.perks.add(spec.item)
-        elif spec.category == "perk_t2":
-            self.world.perks_t2.add(spec.item)
-        elif spec.category == "apex":
-            self.world.apex_perks.add(spec.item)
-        elif spec.category == "class":
-            self.world.active_class = spec.item
-        elif spec.category == "pap":
-            if spec.item == "single_pap" and self.last_weapon:
-                self.world.pap_weapons.add(self.last_weapon)
-            elif spec.item == "double_pap" and self.last_weapon:
-                self.world.double_pap_weapons.add(self.last_weapon)
-            elif spec.item == "pap_cluster":
-                self.world.has_pap_cluster = True
-        elif spec.category == "companion":
-            if spec.item == "hire":
-                self.world.companions_hired += 1
-            else:
-                self.world.companion_upgrades += 1
-        elif spec.category == "requisition":
-            self.world.requisitions.add(spec.item)
+    def _credit_purchase(self, spec: catalog.StationItemSpec | None, receipt: dict) -> None:
+        if spec is None:
+            self.coverage.roguelite_perks_bought.add(receipt["perk"])
+        else:
+            self.coverage.note_station_purchase(spec)
+            self.purchases.append(dict(receipt, round=self.round))
+
+    def _sync_events(self) -> None:
+        # Apply each debit, hire and upgrade once, including events received inside a click.
+        start = self.world.score_index
+        self.world.sync_from_events(self.tail.events, start)
+        if self._pending_drink is None:
+            return
+        spec, receipt = self._pending_drink
+        item = receipt.get("item") if spec else receipt["perk"]
+        for event in self.tail.events[start:]:
+            if not event.matches("GAUNTLET_EVENT", "PERK_DRINK", perk=item, category=receipt["category"]):
+                continue
+            result = event.fields.get("result")
+            if result in ("applied", "stage_clear"):
+                self._credit_purchase(spec, receipt)
+            self.log("drink", item=item, result=result, balance=self.world.balance)
+            self._pending_drink = None
+            break
+
+    def _accept_receipt(self, spec: catalog.StationItemSpec | None, receipt: dict) -> None:
+        # Keep moving during the bottle animation. A down can still refund it.
+        if self.world.has_perk_bottles() and receipt.get("category") in ("perk", "perk_t2", "apex"):
+            self._pending_drink = (spec, receipt)
+        else:
+            self._credit_purchase(spec, receipt)
+        self._sync_events()
 
     def _dispatch_interact(self, proposal: arbiter.InteractProposal, sample: combat.CombatSample, now: float) -> bool:
         action = proposal.action
@@ -478,7 +495,7 @@ class Reflex:
             spec = payload["spec"]
             receipt = self.station_shopper.buy(sample, spec, reserve=int(payload.get("reserve", 0)))
             if receipt:
-                self._apply_station_receipt(spec, receipt)
+                self._accept_receipt(spec, receipt)
             self._next_perk_at = time.monotonic() + 8.0
             self.active_goal = None
             self.route = None
@@ -544,11 +561,7 @@ class Reflex:
             cost = int(payload["cost"])
             receipt = self.wall_box_shopper.buy_roguelite_machine(sample, perk_id, self.world.balance, cost)
             if receipt:
-                self.world.balance = int(receipt["score"])
-                if perk_id in catalog.STANDARD_PERK_COSTS:
-                    self.world.perks.add(perk_id)
-                elif perk_id in catalog.APEX_PERK_COSTS:
-                    self.world.apex_perks.add(perk_id)
+                self._accept_receipt(None, receipt)
             self._next_perk_at = time.monotonic() + 8.0
             self.active_goal = None
             self.route = None
@@ -571,6 +584,7 @@ class Reflex:
         style: str,
         tactics: set[str],
     ) -> tuple[arbiter.MovementProposal | None, arbiter.AimProposal | None, arbiter.InteractProposal | None]:
+        previous_xy, self._last_nav_eye = self._last_nav_eye, sample.eye[:2]
         planned = self.goal_planner.plan(
             self.world,
             sample,
@@ -622,11 +636,22 @@ class Reflex:
         # wall scan or a recent Navigator side-step), let OpenSpaceSteerer flow around
         # the obstacle toward goal_xy instead of walking straight into the divider.
         dist_xy = math.hypot(self.active_goal.target.x - sample.eye[0], self.active_goal.target.y - sample.eye[1])
+        # Navigator latches arrival. Release movement and let the player
+        # coast to a stop before locking the bearing for a close wall buy.
+        if not expired and planned.interact_action == "stock_wall" and dist_xy <= planned.target.radius:
+            if self._held_keys or (previous_xy is not None and math.dist(previous_xy, sample.eye[:2]) > 1):
+                return (
+                    arbiter.MovementProposal(keys="", source="navigation", priority=35, reason="nav_brake"),
+                    None,
+                    None,
+                )
         if not expired and dist_xy > max(55.0, self.active_goal.target.radius * 1.6):
             goal_bearing = math.atan2(self.active_goal.target.y - sample.eye[1], self.active_goal.target.x - sample.eye[0])
             ahead_wall = self.world.spatial.ray_clearance(sample.eye, goal_bearing)
             obstacle_ahead = (ahead_wall is not None and ahead_wall < min(95.0, dist_xy - 15.0))
-            if obstacle_ahead or self.route.side_steps > 0 or self._blocked_key is not None:
+            # A single sidestep clears _blocked_key long before we clear the wall.
+            stalled_ahead = self.world.spatial.stall_penalty(sample.eye, goal_bearing, sample.engine_ms) > 0
+            if obstacle_ahead or stalled_ahead or self.route.side_steps > 0 or self._blocked_key is not None:
                 steer_nav = self.steerer.choose(
                     sample,
                     self.world.spatial,
@@ -735,7 +760,7 @@ class Reflex:
 
         # 1. Sync WorldState (events, round, weapon, spatial breadcrumbs, stalls).
         self.loadout = dict(weapon=sample.weapon, loaded=sample.clip, reserve=sample.stock)
-        self.world.score_index = self.world.sync_from_events(self.tail.events, self.world.score_index)
+        self._sync_events()
         reloading = self.combat_proposer.is_reloading(sample)
         self.world.update_sample(sample, reloading=reloading)
         self._update_stall_detector(sample)
@@ -755,7 +780,7 @@ class Reflex:
         # 2. Passive read-only sensing (interactables once per stage; wall scans on new cells).
         distance = min((math.dist(t.position, sample.eye) for t in sample.targets), default=math.inf)
         self._probe_interactables_once()
-        self._maybe_scan_walls(sample, distance, now)
+        wall_scan = self._maybe_scan_walls(sample, distance, now)
 
         style = self.order["style"]
         tactics = set(self.order.get("tactics", ()))
@@ -921,6 +946,7 @@ class Reflex:
                 self.route._turn_stalls = 0
             if plan.weapon.action != "wait":
                 before_aim = self.arbiter.look_flight
+                before_clicks = self.counts["aimed"]
                 if self._dispatch_weapon(plan.weapon, sample, distance, now, all_perks):
                     self.combat_proposer.commit_dispatched(plan, sample, now)
                     self.counts[plan.weapon.action] += 1
@@ -937,6 +963,10 @@ class Reflex:
                         t=sample.engine_ms,
                     )
 
+                # One sighted burst can include several clicks, or lose its target
+                # before the first click. Only COMBAT_SHOT confirms actual fire.
+                if plan.weapon.action == "ads_fire":
+                    dispatched["ads_clicks"] = self.counts["aimed"] - before_clicks
                 # ADS can adjust aim several times between ticks, even on a missed shot.
                 # Replay needs the last pending camera movement for the next tick.
                 if self.arbiter.look_flight != before_aim:
@@ -954,6 +984,7 @@ class Reflex:
             plan=plan,
             dispatched=dispatched,
             context={
+                **({"wall_scan": wall_scan} if wall_scan else {}),
                 "round": self.round,
                 "map": self.world.map_name,
                 "balance": self.world.balance,

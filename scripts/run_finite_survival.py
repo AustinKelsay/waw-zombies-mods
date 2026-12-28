@@ -532,7 +532,7 @@ class Player:
                 if self.reflex:
                     trace_path = self.out / "trace.jsonl"
                     trace_metrics = (
-                        finite_replay.summarize_trace(finite_replay.load_trace(trace_path))
+                        finite_replay.summarize_trace(finite_replay.load_trace(trace_path), tail=self.engine.tail)
                         if trace_path.is_file() else None
                     )
                     result.update(assisted=True, perk_purchases=self.reflex.purchases,
@@ -542,7 +542,8 @@ class Player:
                                   **finite_reflex.evidence(self.engine.tail))
                     (self.out / "combat.log").write_text("\n".join(
                         e.raw for e in self.engine.tail.events if e.family == "BZT" and
-                        e.event_type in ("COMBAT_SCORE", "COMBAT_SHOT", "END_SCORE", "COMBAT_RELOAD_START")))
+                        e.event_type in ("COMBAT_SCORE", "COMBAT_SHOT", "COMBAT_SHOT_TARGET",
+                                         "END_SCORE", "COMBAT_RELOAD_START")))
                 events = [e.raw for e in self.engine.tail.events if e.family in ("GAUNTLET_EVENT", "BZ_EVENT")]
                 (self.out / "events.log").write_text("\n".join(events) + "\n")
                 (self.out / "inputs.json").write_text(json.dumps(

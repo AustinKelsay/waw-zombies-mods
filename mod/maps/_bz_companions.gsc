@@ -61,6 +61,8 @@ bz_companions_register()
 	bz_register_hook( "pre_init", ::bz_companions_on_pre_init, "companions" );
 	bz_register_hook( "init", ::bz_companions_on_init, "companions" );
 	bz_register_hook( "player_connect", ::bz_companions_on_player_connect, "companions" );
+	// Even a nearby respawn starts a new trail. Never follow the owner back to the bleed-out spot.
+	bz_register_hook( "player_spawned", ::bz_companions_reset_crumbs, "companions" );
 	bz_register_hook( "player_downed", ::bz_companions_on_player_downed, "companions" );
 	bz_register_hook( "round_start", ::bz_companions_on_round_start, "companions" );
 	bz_register_hook( "end_game", ::bz_companions_on_end_game, "companions" );

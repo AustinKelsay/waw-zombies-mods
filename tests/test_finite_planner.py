@@ -45,6 +45,26 @@ class GoalPlannerTests(unittest.TestCase):
         self.assertEqual(g.item, "m1carbine")
         self.assertEqual(g.target.floor, "any")
 
+    def test_starter_trip_survives_small_changes_in_eye_height_and_distance(self):
+        # Der Riese 20261227T201700. Crossing the lip of the raised floor
+        # repeatedly changed the selected rifle and reset the route timer.
+        w = world_mod.WorldState(map_name="nazi_zombie_factory", balance=610)
+        w.interactables.ingest_probe_records([
+            {"group": "stock_walls", "list": "zombie_m1carbine/480,31,129|zombie_gewehr43/61,521,65"},
+        ])
+        gp = planner.GoalPlanner()
+        order = {"goal": "center"}
+        for i, eye in enumerate(((23, 99, 153), (-35, 215, 156), (7, 224, 161), (-21, 25, 126))):
+            self.assertEqual(gp.plan(w, _sample(eye=eye), order, now=i).item, "gewehr43", eye)
+
+        # An appreciably closer gun wins. Backoff still rules it out.
+        sample = _sample(eye=(40, 25, 110))
+        self.assertEqual(gp.plan(w, sample, order, now=5).item, "m1carbine")
+        gp.note_unreachable("stock_wall:m1carbine", now=6, reason="blocked")
+        self.assertEqual(gp.plan(w, sample, order, now=7).item, "gewehr43")
+        # At the wall, a real height difference still prevents use.
+        self.assertIsNone(gp.plan(w, _sample(eye=(61, 521, 161)), order, now=8))
+
     def test_save_gun_waits_for_barrier_plus_gun_cost_before_opening_door(self):
         gp = planner.GoalPlanner()
         w = self._world_with_map()
@@ -91,6 +111,68 @@ class GoalPlannerTests(unittest.TestCase):
         self.assertIsNone(gp.plan(w, sample, order, now=11))
         w.balance = 2250
         self.assertEqual(gp.plan(w, sample, order, now=12).item, "door:-27/153")
+
+    def test_courtyard_retry_ignores_doors_beside_or_behind_the_trip(self):
+        # Replay the first two stretches of a successful Der Riese trip after
+        # an earlier route exhausted its time budget. Neither requires a door.
+        w = world_mod.WorldState(map_name="nazi_zombie_factory", balance=1580)
+        w.interactables.ingest_probe_records([
+            {"group": "stations", "list": "perks/-293,-140,-2"},
+            {"group": "barriers", "list": "door/356/304/356,304,119/0/750|door/359/304/359,304,94/0/750"},
+        ])
+        gp = planner.GoalPlanner()
+        order = {"goal": "center"}
+        start = _sample("zombie_gewehr43", 10, 83, eye=(238, 446, 80))
+        goal = gp.plan(w, start, order, now=0)
+        gp.note_unreachable(goal.key, now=28, reason="time_cap")
+        self.assertIsNone(gp.plan(w, start, order, now=45))
+        for eye in (start.eye, (233, 439, 77)):
+            sample = _sample("zombie_gewehr43", 10, 83, eye=eye)
+            self.assertEqual(gp.plan(w, sample, order, now=47), goal, eye)
+
+        # A real blocker farther along the route must still win over the side door.
+        w.interactables.ingest_probe_records([
+            {"group": "barriers", "list": "door/-229/-70/-229,-70,60/0/750"},
+        ])
+        w.balance = 2250
+        self.assertEqual(gp.plan(w, start, order, now=48).item, "door:-229/-70")
+
+    def test_factory_perk_route_survives_evading_up_the_steps(self):
+        # Der Riese 20261227T194635, with a floor-snapped Station probe.
+        w = world_mod.WorldState(map_name="nazi_zombie_factory", balance=1610)
+        w.interactables.ingest_probe_records([
+            {"group": "stations", "list": "perks/-293,-140,-2"},
+            {"group": "barriers", "list": "door/356/304/356,304,119/0/750"},
+        ])
+        gp = planner.GoalPlanner()
+        for eye in ((239, 446, 80), (280, 438, 89), (325, 289, 123)):
+            sample = _sample("zombie_gewehr43", 10, 83, eye=eye)
+            goal = gp.plan(w, sample, {"goal": "center"}, now=10)
+            self.assertIsNotNone(goal, eye)
+            self.assertEqual(goal.item, "quick_revive")
+        navigator = planner.nav.Navigator(goal.target, started=10)
+        navigator.tick(11, (-293, -140, 123), yaw=0)
+        self.assertEqual(navigator.outcome, "arrived")
+
+    def test_station_one_storey_above_player_is_not_on_the_same_floor(self):
+        w = world_mod.WorldState(map_name="test_arena", balance=1500)
+        w.interactables.ingest_probe_records([{"group": "stations", "list": "perks/0,0,125"}])
+        sample = _sample("m1carbine", 15, 90, eye=(0, 0, 60))
+        self.assertIsNone(planner.GoalPlanner().plan(w, sample, {"goal": "center"}, now=10))
+
+    def test_perk_door_budget_preserves_refill_money_during_wall_cooldown(self):
+        w = world_mod.WorldState(map_name="test_arena", balance=2500)
+        w.interactables.ingest_probe_records([
+            {"group": "stations", "list": "perks/0,700,0"},
+            {"group": "stock_walls", "list": "m1carbine/-90,-250,60"},
+            {"group": "barriers", "list": "door/0/350/0,350,51/0/1000"},
+        ])
+        gp = planner.GoalPlanner()
+        sample = _sample("m1carbine", 10, 20)
+        order = {"goal": "perks", "perk": "quick_revive"}
+        self.assertIsNone(gp.plan(w, sample, order, now=1, next_shop_at=3))
+        w.balance += 300
+        self.assertEqual(gp.plan(w, sample, order, now=2, next_shop_at=3).kind, "barrier")
 
     def test_upper_floor_station_routes_through_debris_barrier_first(self):
         gp = planner.GoalPlanner()
@@ -179,7 +261,8 @@ class GoalPlannerTests(unittest.TestCase):
         gp = planner.GoalPlanner()
         w = self._world_with_map()
         w.balance = 3000
-        w.interactables.ingest_roguelite_machine("brawler", 100.0, 200.0, 180.0)   # upstairs
+        # The nearer machine is upstairs, even though its base is only 65 units above eye height.
+        w.interactables.ingest_roguelite_machine("brawler", 40.0, 20.0, 125.0)
         w.interactables.ingest_roguelite_machine("staminup", -120.0, 100.0, 24.0)  # ground floor
         sample = _sample("m1carbine", 15, 90, eye=(0, 0, 60))
         g = gp.plan(w, sample, {"goal": "perks", "style": "aggressive"}, now=10.0)

@@ -384,6 +384,25 @@ class FiniteSurvivalTests(unittest.TestCase):
         self.assertIsNone(pilot.finite_replay.final_engagement([{"kind": "look"}]))
         self.assertIsNone(pilot.finite_replay.final_engagement(rows[-1:])["nearest_visible_units"])
 
+    def test_dispatched_fire_is_separate_from_engine_shots_on_the_same_map(self):
+        tail = self.engine.tail
+        tail.feed("BZT|COMBAT_SHOT|t=500\n"
+                  "Loading fastfile 'nazi_zombie_factory_load'\n------ Server Initialization ------\n"
+                  "BZT|COMBAT_SHOT|t=499\nBZT|COMBAT_SHOT|t=3501\n")
+        rows = [dict(sample=dict(engine_ms=t, epoch=tail.epoch, generation=tail.generation),
+                     dispatched=dict(weapon_action="fire")) for t in (500, 3500)]
+        summary = pilot.finite_replay.final_engagement(rows, tail=tail)
+        self.assertEqual(summary["weapon_actions"], {"fire": 2})
+        self.assertEqual(summary["engine_shots"], 0)
+        tail.feed("BZT|COMBAT_SHOT|t=3500\n")
+        self.assertEqual(pilot.finite_replay.final_engagement(rows, tail=tail)["engine_shots"], 1)
+        other_epoch = [dict(row, sample=dict(row["sample"], epoch=tail.epoch + 1)) for row in rows]
+        self.assertIsNone(pilot.finite_replay.final_engagement(other_epoch, tail=tail)["engine_shots"])
+        other_map = [dict(row, context={"map": "nazi_zombie_sumpf"}) for row in rows]
+        self.assertIsNone(pilot.finite_replay.final_engagement(other_map, tail=tail)["engine_shots"])
+        tail.generation += 1
+        self.assertIsNone(pilot.finite_replay.final_engagement(rows, tail=tail)["engine_shots"])
+
     def test_fixed_order_runs_without_llm_calls(self):
         self.player.fixed_order = {"goal": "thompson", "style": "aggressive", "first": "save_gun"}
         self.player.reflex = Mock(order=None)

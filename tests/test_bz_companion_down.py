@@ -1011,6 +1011,41 @@ class TestOwnerDownAndLeaving(unittest.TestCase):
         self.assertFalse(comp.hidden)
         self.assertEqual(comp.get_field("bz_weapon"), "zombie_thompson")
 
+    def test_nearby_owner_respawn_starts_a_fresh_follow_trail(self) -> None:
+        # A nearby spawn can precede the round hook by less than a tick, or
+        # be too close to add a new trail point even with time to sample it.
+        for spawn_x, early_ticks in ((100, 0), (32, 5)):
+            with self.subTest(spawn_x=spawn_x):
+                gsc, (owner, _), (comp,) = _squad(player_count=2)
+
+                def follow(ticks):
+                    for _ in range(ticks):
+                        gsc.sim_time_ms += 100
+                        _think(gsc, comp)
+
+                owner.set_pos(0, 0, 0)
+                follow(1)
+                owner.set_field("sessionstate", "spectator")
+                follow(1)
+                self.assertTrue(comp.hidden)
+
+                owner.set_pos(spawn_x, 0, 0)
+                owner.set_field("sessionstate", "playing")
+                gsc.call(BZ_HOOKS_MOD, "bz_on_player_spawned", owner)
+                follow(early_ticks)
+                _round_start(gsc)
+                self.assertFalse(comp.hidden)
+                start = comp.get_pos()
+                follow(1)
+                owner.set_pos(spawn_x + 40, 0, 0)
+                follow(5)
+                self.assertEqual(comp.get_pos(), start)
+
+                # Two steps behind the owner, the first stop is the new spawn.
+                owner.set_pos(spawn_x + 80, 0, 0)
+                follow(10)
+                self.assertEqual(comp.get_pos(), (spawn_x, 0, 0))
+
     def test_round_start_waits_for_an_owner_who_is_still_out(self) -> None:
         gsc, (owner, _), (comp,) = _squad(player_count=2)
         _down(gsc, comp)

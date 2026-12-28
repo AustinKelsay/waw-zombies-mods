@@ -52,22 +52,27 @@ def _wrap_rad(rad: float) -> float:
     return math.atan2(math.sin(rad), math.cos(rad))
 
 
-def _stride_clearance(
+def _stride_clearance_deficit(
     eye: tuple[float, float, float],
     ux: float,
     uy: float,
+    stride: float,
     foes: list[tuple[float, float, float]],
 ) -> float:
-    """Closest approach to any observed target along this horizontal step."""
+    """Largest shortfall below any target's own minimum safe distance."""
     ex, ey, ez = eye
-    clearance = math.inf
+    deficit = 0.0
     for x, y, z in foes:
         dx, dy = x - ex, y - ey
         # Project onto the movement segment. Even an exit with a clear end
         # can lead straight through a zombie during the first few steps.
-        along = _clamp(dx * ux + dy * uy, 0.0, STEP_DIST)
-        clearance = min(clearance, math.hypot(dx - along * ux, dy - along * uy, z - ez))
-    return clearance
+        along = _clamp(dx * ux + dy * uy, 0.0, stride)
+        clearance = math.hypot(dx - along * ux, dy - along * uy, z - ez)
+        # A zombie already beside us needs room to peel away. Its proximity
+        # must not lower the clearance required for the rest of the pack.
+        limit = min(PATH_CLEAR_CAP, math.hypot(dx, dy, z - ez) - 6.0)
+        deficit = max(deficit, limit - clearance)
+    return deficit
 
 
 def _target_positions(targets: Any) -> list[tuple[float, float, float]]:
@@ -192,15 +197,11 @@ class OpenSpaceSteerer:
         candidate_scores: dict[str, float] = {"": still_score}
         heading_rads: dict[str, float] = {}
         hard_blocked: set[str] = set()
-        path_limit = min(PATH_CLEAR_CAP, nearest - 6.0)
 
         for key, rel_deg in HEADINGS.items():
             world_rad = _wrap_rad(yaw_rad + math.radians(rel_deg))
             heading_rads[key] = world_rad
             ux, uy = math.cos(world_rad), math.sin(world_rad)
-            end = (ex + STEP_DIST * ux, ey + STEP_DIST * uy, ez)
-            ahead = (ex + AHEAD_DIST * ux, ey + AHEAD_DIST * uy, ez)
-
             score = 0.0
 
             # Wall clearance & hard wall filter
@@ -221,14 +222,21 @@ class OpenSpaceSteerer:
 
             score += openness * 95.0
 
+            # A wall can end the escape before either forecast point. Never
+            # credit separation or familiar floor on the other side of it.
+            reach = min(AHEAD_DIST, wall_dist) if wall_dist is not None else AHEAD_DIST
+            stride = min(STEP_DIST, reach)
+            end = (ex + stride * ux, ey + stride * uy, ez)
+
             # Reward separation while penalizing paths that cut through a threat.
             if foes:
+                ahead = (ex + reach * ux, ey + reach * uy, ez)
                 end_clear = min(math.dist(end, f) for f in foes)
-                path_clear = _stride_clearance(eye, ux, uy, foes)
+                deficit = _stride_clearance_deficit(eye, ux, uy, stride, foes)
                 ahead_clear = min(math.dist(ahead, f) for f in foes)
                 score += (end_clear - nearest) + 0.35 * min(130.0, ahead_clear - nearest)
-                if path_clear < path_limit:
-                    score -= 220.0 + (path_limit - path_clear) * 3.0
+                if deficit > 0.0:
+                    score -= 220.0 + deficit * 3.0
 
             # Visited traversable floor bonus
             if spatial is not None and spatial.is_visited(end[0], end[1], ez):

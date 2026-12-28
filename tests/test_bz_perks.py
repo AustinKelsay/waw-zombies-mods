@@ -380,6 +380,38 @@ class TestBzStandardPerksAndTier2Upgrades(unittest.TestCase):
         self.gsc.call(BZ_PERKS_MOD, "bz_perks_sync_stock_perks", self.player)
         self.assertEqual(self._lethal_claw(), 150)
 
+    def test_laststand_sees_native_quick_revive_before_first_poll_without_refunding_it(self) -> None:
+        self.player.give_perk("specialty_quickrevive")
+        self.assertEqual(self.player.bz_extra_solo_revives, 0)
+        self.dvars.set("bz_perks_enabled", "0")
+        self.assertFalse(self.gsc.call(BZ_HOOKS_MOD, "bz_laststand_event", "try_solo_revive", self.player))
+        self.dvars.set("bz_perks_enabled", "1")
+        self.assertTrue(self.gsc.call(BZ_HOOKS_MOD, "bz_laststand_event", "try_solo_revive", self.player))
+        self.gsc.call(BZ_HOOKS_MOD, "bz_laststand_event", "revive_completed", self.player, self.player)
+        self.assertEqual(self.player.bz_perks_hud_text, "STATUS: INVULN")
+        self.gsc.call(BZ_PERKS_MOD, "bz_perks_sync_stock_perks", self.player)
+        self.assertEqual(self.player.bz_extra_solo_revives, 0)
+        self.gsc.sim_time_ms += 3000
+        self.assertEqual(self._lethal_claw(), 150)
+        self.assertFalse(self.gsc.call(BZ_HOOKS_MOD, "bz_laststand_event", "try_solo_revive", self.player))
+
+    def test_laststand_solo_save_updates_status_and_protection_at_each_tier(self) -> None:
+        self._buy_perks_menu("buy_perk:quick_revive")
+        for tier, duration in ((1, 1500), (2, 2000)):
+            if tier == 2:
+                self._buy_perks_menu("buy_t2:quick_revive")
+            self.assertEqual(self.player.bz_perks_hud_text, "STATUS: QRx1")
+            self.assertTrue(self.gsc.call(BZ_HOOKS_MOD, "bz_laststand_event", "try_solo_revive", self.player))
+            self.gsc.call(BZ_HOOKS_MOD, "bz_laststand_event", "revive_completed", self.player, self.player)
+            self.assertEqual(self.player.bz_perks_hud_text, "STATUS: INVULN")
+            self.gsc.sim_time_ms += duration - 1
+            self.assertEqual(self._lethal_claw(), 0)
+            self.gsc.sim_time_ms += 1
+            self.assertEqual(self._lethal_claw(), 150)
+            self.gsc.call(BZ_PERKS_MOD, "bz_perks_sync_invuln_hud", self.player)
+            self.assertEqual(self.player.bz_perks_hud_text, "")
+        self.assertEqual(sum("|PERK_QR2_REVIVE|" in event for event in self.gsc.emitted_events), 1)
+
     def test_quick_revive_upgrade_does_not_refund_a_spent_tier_one_save(self) -> None:
         self.player.set_field("lives", 3)
         self._buy_perks_menu("buy_perk:quick_revive")
@@ -439,6 +471,7 @@ class TestBzStandardPerksAndTier2Upgrades(unittest.TestCase):
         self.assertNotIn("QRx", self.gsc.call(BZ_PERKS_MOD, "bz_perks_format_hud_text", self.player))
         self.assertEqual(self._lethal_claw(), 150)  # a co-op down cannot consume a solo charge
         self.assertEqual(self.player.bz_extra_solo_revives, 1)
+        self.assertFalse(self.gsc.call(BZ_PERKS_MOD, "bz_perks_apply_revive_completed", self.player, ally))
         self.assertAlmostEqual(
             self.gsc.call(BZ_PERKS_MOD, "bz_perks_get_revive_time", self.player, 3.0),
             1.5,

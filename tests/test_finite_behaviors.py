@@ -166,9 +166,40 @@ class BehaviorsAndIntegrationTests(unittest.TestCase):
             if bucket:
                 self.assertIn(expected, self.bot.coverage.summary()[bucket])
         self.assertEqual(self.bot.world.companions_hired, 1)
+        self.bot.world.sync_from_events(self.tail.events, self.bot.world.score_index)
+        self.assertEqual(self.bot.world.companions_hired, 1)
         self.assertEqual(self.bot.world.active_class, "titan")
         self.assertIn("speed_cola", self.bot.world.perks_t2)
         self.assertIn("grenadier", self.bot.world.apex_perks)
+
+    @patch.object(behaviors.time, "sleep")
+    @patch.object(behaviors.menu_rects, "load_menu_rects", return_value={"menus": {}})
+    def test_ui_payment_is_not_a_perk_until_drink_finishes(self, _layout, _sleep):
+        self.bot.world.map_name = "nazi_zombie_factory"
+        spec = catalog.perk_item_spec("quick_revive")
+        prop = arbiter.InteractProposal("station", "perks", {"spec": spec})
+        def open_station(_key, pred, max_s):
+            self.tail.feed(f"BZ_EVENT|STATION_OPEN|menu={spec.menu};station=perks;source=ui;score=1650\n")
+            return pred()
+        def pay(*_):
+            self.tail.feed(f"BZ_EVENT|STATION_PURCHASE|menu={spec.menu};source=ui;category=perk;"
+                           "item=quick_revive;status=ok;cost=1500;score=150\n"
+                           f"BZ_EVENT|STATION_CLOSE|menu={spec.menu};reason=drink\n")
+        self.player.x.hold_until.side_effect = open_station
+        self.player.x.click_menu_item.side_effect = pay
+        for result, score in (("refunded", 1650), ("applied", 150)):
+            self.assertTrue(self.bot._dispatch_interact(prop, make_sample(), 10))
+            self.assertEqual(self.bot.world.balance, 150)
+            self.assertNotIn("quick_revive", self.bot.world.perks)
+            self.assertFalse(self.bot.coverage.perks_bought)
+            self.assertFalse(self.bot.purchases)
+            self.tail.feed("GAUNTLET_EVENT|PERK_DRINK|perk=quick_revive;category=perk;"
+                           f"result={result};cost=1500;score={score}\n")
+            self.bot._sync_events()
+            self.assertEqual(self.bot.world.balance, score)
+            self.assertEqual("quick_revive" in self.bot.world.perks, result == "applied")
+        self.assertEqual(self.bot.coverage.perks_bought, {"quick_revive"})
+        self.assertEqual(len(self.bot.purchases), 1)
 
     def test_t2_perk_plan_buys_t1_prerequisite_first(self):
         self.bot.world.balance = 10000
@@ -350,7 +381,7 @@ class BehaviorsAndIntegrationTests(unittest.TestCase):
         self.bot._held_keys = "w"
         with patch.object(combat, "sample_game", return_value=sample) as observe, \
              patch.object(self.bot, "_propose_navigation", return_value=(walk, None, None)), \
-             patch.object(self.bot, "_probe_interactables_once"), patch.object(self.bot, "_maybe_scan_walls"), \
+             patch.object(self.bot, "_probe_interactables_once"), patch.object(self.bot, "_maybe_scan_walls", return_value=None), \
              patch.object(self.bot, "_dispatch_interact", return_value=True) as dispatch:
             self.bot.tick()
             dispatch.assert_not_called()
@@ -429,6 +460,17 @@ class BehaviorsAndIntegrationTests(unittest.TestCase):
         price = self.bot.wall_box_shopper.buy_stock_wall(start, "doublebarrel", balance=2000, owned=False)
         self.assertIsNone(price)
         self.assertNotIn("doublebarrel", self.bot.coverage.wallbuys_bought)
+
+        # Der Riese exposed the new rifle one probe after Use was released.
+        changing = replace(start, weapon_busy=True)
+        swapped = replace(changing, weapon="zombie_doublebarrel")
+        observe.side_effect = [start, changing, replace(swapped, epoch=2)]
+        shopper = self.bot.wall_box_shopper
+        self.assertIsNone(shopper.buy_stock_wall(start, "doublebarrel", balance=2000, owned=False))
+        self.assertNotIn("doublebarrel", self.bot.coverage.wallbuys_bought)
+        observe.side_effect = [start, changing, swapped]
+        self.assertEqual(shopper.buy_stock_wall(start, "doublebarrel", balance=2000, owned=False), 1200)
+        self.assertEqual(self.player.x.hold_until.call_count, 3)
 
         # 2. Confirmed weapon swap -> returns gun cost & records wallbuy in coverage.
         swapped = make_sample("zombie_doublebarrel", 600, clip=2, stock=60, eye=(1035, 771, 59))

@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from waw_harness import playerbot_combat as combat
+from waw_harness.logtail import LogTail
 from waw_harness.finite_arbiter import (
     ActionArbiter,
     AimProposal,
@@ -288,7 +289,7 @@ def _sample_or_minimal(record: dict[str, Any], ts: float) -> combat.CombatSample
     return None
 
 
-def final_engagement(records: list[dict[str, Any]]) -> dict[str, Any] | None:
+def final_engagement(records: list[dict[str, Any]], *, tail: LogTail | None = None) -> dict[str, Any] | None:
     """Describe the last three game seconds observed on a single map.
 
     Engine time can run slower than wall time. A visible target is evidence
@@ -324,8 +325,24 @@ def final_engagement(records: list[dict[str, Any]]) -> dict[str, Any] | None:
         if action and action != "wait":
             actions[action] += 1
 
+    first_ms = window[-1]["sample"]["engine_ms"]
+    # One fire dispatch can send multiple clicks or be ignored during a reload.
+    # Without a matching log, the number of engine shots is unknown.
+    shots = None
+    if tail is not None and tail.generation == last.get("generation"):
+        for event in tail.events:
+            if event.family != "BZT" or event.epoch != last.get("epoch"):
+                continue
+            if context.get("map") and event.map_name != context["map"]:
+                continue
+            if shots is None:
+                shots = 0
+            t = event.fields.get("t", "")
+            if event.event_type == "COMBAT_SHOT" and t.isdecimal() and first_ms <= int(t) <= last["engine_ms"]:
+                shots += 1
     return {
-        "observed_ms": last["engine_ms"] - window[-1]["sample"]["engine_ms"],
+        "observed_ms": last["engine_ms"] - first_ms,
+        "engine_shots": shots,
         "samples": len(window),
         "map": context.get("map"), "round": context.get("round"), "balance": context.get("balance"),
         "weapon": last.get("weapon"), "clip": last.get("clip"), "reserve": last.get("stock"),
@@ -340,6 +357,7 @@ def summarize_trace(
     records: list[dict[str, Any]],
     *,
     events: list[dict[str, Any]] | None = None,
+    tail: LogTail | None = None,
 ) -> dict[str, Any]:
     """Compute benchmark metrics from a ``trace.jsonl`` or legacy ``reflex.jsonl`` trace."""
     timestamps = [_record_timestamp(r, i) for i, r in enumerate(records)]
@@ -486,7 +504,7 @@ def summarize_trace(
 
     return {
         "ticks": ticks,
-        "final_engagement": final_engagement(records),
+        "final_engagement": final_engagement(records, tail=tail),
         "samples": samples,
         "looks": looks,
         "fires": fires,

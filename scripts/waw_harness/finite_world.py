@@ -1120,6 +1120,10 @@ class WorldState:
         if sample is not None and getattr(sample, "eye", None) is not None:
             self.spatial.record_position(sample.eye)
 
+    def has_perk_bottles(self) -> bool:
+        """Maps where bz_get_perk_bottle holds UI purchases until PERK_DRINK."""
+        return _resolve_map_name(self.map_name) in ("nazi_zombie_asylum", "nazi_zombie_sumpf", "nazi_zombie_factory")
+
     def _current_weapon_base(self, fields: Mapping[str, str]) -> str:
         raw = fields.get("weapon") or (getattr(self.sample, "weapon", "") if self.sample is not None else "")
         base = catalog.normalize_weapon_base(raw)
@@ -1231,20 +1235,16 @@ class WorldState:
                     elif item == "pap_cluster":
                         self.has_pap_cluster = True
 
-            elif _event_matches(event, "GAUNTLET_EVENT", "ROGUELITE_BUY"):
+            elif (_event_matches(event, "GAUNTLET_EVENT", "ROGUELITE_BUY")
+                  or _event_matches(event, "GAUNTLET_EVENT", "PERK_DRINK")):
                 score = _safe_int(fields.get("score"))
                 if score is not None:
                     self.balance = score
-                if fields.get("status") == "ok":
-                    perk = (fields.get("perk") or "").strip().lower()
-                    cat = (fields.get("category") or "").strip().lower()
-                    if cat == "perk_t2":
-                        self.perks.add(perk)
-                        self.perks_t2.add(perk)
-                    elif cat == "apex" or perk in catalog.APEX_PERK_COSTS:
-                        self.apex_perks.add(perk)
-                    elif perk in catalog.STANDARD_PERK_COSTS:
-                        self.perks.add(perk)
+                if (fields.get("result") in ("applied", "stage_clear")
+                        or (fields.get("status") == "ok" and not self.has_perk_bottles())):
+                    perk = fields.get("perk", "")
+                    default = "apex" if perk in catalog.APEX_PERK_COSTS else "perk"
+                    self._grant_perk(fields.get("category", default), perk)
 
             elif _event_matches(event, "BZ_EVENT", "STATION_PURCHASE"):
                 self._apply_station_purchase(fields)
@@ -1369,6 +1369,14 @@ class WorldState:
         elif not was_open and target is not None and target.cost is not None and target.cost > 0:
             self.balance = max(0, self.balance - target.cost)
 
+    def _grant_perk(self, category: str, item: str) -> None:
+        if category in ("perk", "perk_t2") and item in catalog.STANDARD_PERK_COSTS:
+            self.perks.add(item)
+            if category == "perk_t2":
+                self.perks_t2.add(item)
+        elif category == "apex" and item in catalog.APEX_PERK_COSTS:
+            self.apex_perks.add(item)
+
     def _apply_station_purchase(self, fields: Mapping[str, str]) -> None:
         score = _safe_int(fields.get("score"))
         if score is not None:
@@ -1377,13 +1385,9 @@ class WorldState:
             return
         cat = (fields.get("category") or "").strip().lower()
         item = (fields.get("item") or "").strip().lower()
-        if cat == "perk" and item:
-            self.perks.add(item)
-        elif cat == "perk_t2" and item:
-            self.perks.add(item)
-            self.perks_t2.add(item)
-        elif cat == "apex" and item:
-            self.apex_perks.add(item)
+        if cat in ("perk", "perk_t2", "apex"):
+            if fields.get("source") != "ui" or not self.has_perk_bottles():
+                self._grant_perk(cat, item)
         elif cat == "class" and item:
             self.active_class = item
         elif cat == "pap":

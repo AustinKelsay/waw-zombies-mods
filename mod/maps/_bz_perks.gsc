@@ -827,20 +827,6 @@ bz_perks_on_player_damage( player, ctx )
 	{
 		solo_players = GetPlayers();
 		solo = IsDefined( solo_players ) && solo_players.size == 1;
-		if ( solo && player HasPerk( "specialty_quickrevive" ) )
-		{
-			// A claw can land between the native bottle grant and the next perk poll.
-			if ( !bz_state_has_perk_t2( player, "quick_revive" ) )
-			{
-				bz_perks_grant_first_solo_save( player );
-			}
-			// UGX also tests the engine perk on lethal damage. Prevent its
-			// separate self-revive from awarding an additional save on Kino.
-			if ( kino && player.bz_extra_solo_revives <= 0 )
-			{
-				player UnsetPerk( "specialty_quickrevive" );
-			}
-		}
 		if ( solo && bz_perks_try_consume_solo_revive( player ) )
 		{
 			ctx.cancelled = true;
@@ -853,13 +839,14 @@ bz_perks_on_player_damage( player, ctx )
 			player.maxhealth = max_hp;
 			player.health = max_hp;
 			player.maxhealth = max_hp;
-			if ( !bz_perks_apply_revive_completed( player, player ) )
-			{
-				bz_perks_grant_invuln( player, 1.5 );
-			}
-			bz_perks_play_save_feedback( player, "quick_revive" );
-			bz_perks_update_hud( player );
+			bz_perks_apply_revive_completed( player, player );
 			return;
+		}
+		// UGX also tests the engine perk on lethal damage. Prevent its
+		// separate self-revive from awarding an additional save on Kino.
+		if ( solo && kino && player HasPerk( "specialty_quickrevive" ) )
+		{
+			player UnsetPerk( "specialty_quickrevive" );
 		}
 	}
 }
@@ -1915,9 +1902,16 @@ bz_perks_grant_first_solo_save( player )
 
 bz_perks_try_consume_solo_revive( player )
 {
-	if ( !IsDefined( player ) )
+	if ( !bz_perks_enabled() || !IsDefined( player ) )
 	{
 		return false;
+	}
+
+	// Both the damage override and stock PlayerLastStand can run between
+	// the native bottle grant and the first perk poll.
+	if ( player HasPerk( "specialty_quickrevive" ) && !bz_state_has_perk_t2( player, "quick_revive" ) )
+	{
+		bz_perks_grant_first_solo_save( player );
 	}
 
 	if ( !IsDefined( player.bz_extra_solo_revives ) || Int( player.bz_extra_solo_revives ) <= 0 )
@@ -1939,6 +1933,11 @@ bz_perks_apply_revive_completed( reviver, revived )
 	has_qr = bz_state_has_perk( reviver, "quick_revive" );
 	has_qr2 = bz_state_has_perk_t2( reviver, "quick_revive" );
 	dur = maps\_bz_rules::bz_get_post_revive_invuln_duration( has_qr, has_qr2 );
+	solo_save = IsDefined( revived ) && revived == reviver;
+	if ( solo_save && !has_qr2 && IsDefined( reviver.bz_qr_t1_solo_granted ) && reviver.bz_qr_t1_solo_granted )
+	{
+		dur = 1.5;
+	}
 	if ( dur <= 0.0 )
 	{
 		return false;
@@ -1950,18 +1949,32 @@ bz_perks_apply_revive_completed( reviver, revived )
 	{
 		dedupe_target = revived;
 	}
-	if ( IsDefined( dedupe_target.bz_last_qr2_revive_ms ) && dedupe_target.bz_last_qr2_revive_ms == now )
+	if ( IsDefined( dedupe_target.bz_last_qr_revive_ms ) && dedupe_target.bz_last_qr_revive_ms == now )
 	{
 		return true;
 	}
-	dedupe_target.bz_last_qr2_revive_ms = now;
+	dedupe_target.bz_last_qr_revive_ms = now;
 
 	bz_perks_grant_invuln( reviver, dur );
-	reviver PlayLocalSound( "powerup_grabbed" );
-	if ( IsDefined( revived ) && revived != reviver )
+	// Stock's solo branch returns immediately after this callback. Finish
+	// the charge display and feedback here for both ways to spend a save.
+	if ( solo_save )
 	{
-		bz_perks_grant_invuln( revived, dur );
-		revived PlayLocalSound( "powerup_grabbed" );
+		bz_perks_play_save_feedback( reviver, "quick_revive" );
+		bz_perks_update_hud( reviver );
+		if ( !has_qr2 )
+		{
+			return true;
+		}
+	}
+	else
+	{
+		reviver PlayLocalSound( "powerup_grabbed" );
+		if ( IsDefined( revived ) )
+		{
+			bz_perks_grant_invuln( revived, dur );
+			revived PlayLocalSound( "powerup_grabbed" );
+		}
 	}
 
 	fields = [];

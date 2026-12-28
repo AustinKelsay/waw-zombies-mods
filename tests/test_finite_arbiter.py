@@ -277,6 +277,109 @@ class ActionArbiterCameraAndInvariantsTests(unittest.TestCase):
 
 
 class CombatProposerTests(unittest.TestCase):
+    def test_keep_loaded_rounds_while_a_pack_interrupts_navigation(self):
+        proposer = CombatProposer()
+        # Last two partial reloads on Der Riese. Both packs closed to
+        # under 120 units during the three-second animation.
+        for distance, clip in ((236, 4), (239, 3)):
+            sample = make_sample("zombie_gewehr43", distance, clip=clip)
+            pack = replace(sample, targets=sample.targets + (combat.ZombieTarget(9, (310, 50, 50)),))
+            self.assertFalse(proposer.want_reload_window(pack, distance))
+            self.assertTrue(proposer.want_reload_window(sample, distance))
+            farther = replace(pack, targets=(combat.ZombieTarget(8, (300, 0, 50)), pack.targets[1]))
+            self.assertTrue(proposer.want_reload_window(farther, 300))
+
+    def test_slow_game_does_not_retry_reload_just_before_the_clip_fills(self):
+        proposer = CombatProposer()
+        dry = make_sample("zombie_gewehr43", 123, clip=0, stock=81, engine_ms=233900)
+        _, reload = proposer.propose(dry, now=10, round_number=3)
+        self.assertEqual(reload.action, "reload")
+        proposer.commit_dispatched(ActionArbiter().resolve(dry, now=10, weapon_proposals=[reload]), dry, 10)
+        # Dec 27 Der Riese, 4.08 s on the host but only 1.9 s in-game.
+        pending = replace(dry, seq=2, engine_ms=235800, started=14.08, ended=14.08)
+        _, wp = proposer.propose(pending, now=14.08, round_number=3)
+        self.assertEqual(wp.reason, "reload_pending")
+        restored = replace(pending, seq=3, engine_ms=236000, started=14.5, ended=14.5, clip=10, stock=71)
+        # The clip was full and combat_busy false, but none of the next 12 clicks fired.
+        self.assertTrue(proposer.is_reloading(restored))
+        self.assertEqual(proposer.propose(restored, now=14.5, round_number=3)[1].reason, "reload_pending")
+        close = make_sample("zombie_gewehr43", 55, seq=4, now=15.7, engine_ms=236600, clip=10, stock=71)
+        self.assertEqual(proposer.propose(close, now=15.7, round_number=3)[1].action, "knife")
+        ready = replace(restored, seq=5, engine_ms=237900, started=18.0, ended=18.0)
+        self.assertFalse(proposer.is_reloading(ready))
+        self.assertEqual(proposer.propose(ready, now=18, round_number=3)[1].action, "fire")
+
+    def test_rifle_reload_locks_fire_until_animation_finishes_with_perk_scaling(self):
+        for gun, clip, perks, duration in (
+            ("zombie_gewehr43_upgraded", 4, set(), 3000),
+            ("m1carbine", 0, set(), 3700),
+            ("zombie_m1carbine", 4, set(), 2900),
+            ("zombie_gewehr43", 0, {"speed_cola"}, 2000),
+            ("zombie_gewehr43", 0, {"speed_cola", "t2:speed_cola"}, 1400),
+        ):
+            with self.subTest(gun=gun, clip=clip, perks=perks):
+                proposer = CombatProposer()
+                low = make_sample(gun, 250, clip=clip, pitch=-2.75)  # line up the 12-unit ADS aim offset
+                _, wp = proposer.propose(low, now=10, round_number=3, perks=perks, want_reload_window=True)
+                self.assertEqual(wp.action, "reload")
+                proposer.commit_dispatched(ActionArbiter().resolve(low, now=10, weapon_proposals=[wp]), low, 10)
+                full = replace(low, seq=2, clip=10, engine_ms=1000 + duration - 50, started=16, ended=16)
+                self.assertEqual(proposer.propose(full, now=16, round_number=3, perks=perks)[1].reason,
+                                 "reload_pending")
+                ready = replace(full, seq=3, engine_ms=1000 + duration, started=16.1, ended=16.1)
+                self.assertEqual(proposer.propose(ready, now=16.1, round_number=3, perks=perks)[1].action,
+                                 "ads_fire")
+
+    def test_partial_semi_auto_reload_waits_for_ammo_transfer_before_firing(self):
+        proposer = CombatProposer()
+        low = make_sample("zombie_gewehr43", 250, clip=4, engine_ms=75650)
+        _, wp = proposer.propose(low, now=10, round_number=2, want_reload_window=True)
+        self.assertEqual(wp.action, "reload")
+        proposer.commit_dispatched(ActionArbiter().resolve(low, now=10, weapon_proposals=[wp]), low, 10)
+        pending = replace(low, seq=2, engine_ms=77600, started=14.1, ended=14.1)
+        _, wp = proposer.propose(pending, now=14.1, round_number=2, evading=True)
+        self.assertEqual(wp.reason, "reload_pending")
+
+    def test_knife_after_transfer_keeps_its_cooldown_when_reload_finishes(self):
+        proposer = CombatProposer()
+        dry = make_sample("zombie_gewehr43", 45, clip=0)
+        _, reload = proposer.propose(dry, now=10, round_number=3)
+        proposer.commit_dispatched(ActionArbiter().resolve(dry, now=10, weapon_proposals=[reload]), dry, 10)
+        close = replace(dry, seq=2, clip=10, engine_ms=4900, started=17, ended=17)
+        _, strike = proposer.propose(close, now=17, round_number=3)
+        self.assertEqual(strike.action, "knife")
+        proposer.commit_dispatched(ActionArbiter().resolve(close, now=17, weapon_proposals=[strike]), close, 17)
+        ready = replace(close, seq=3, engine_ms=5000, started=17.2, ended=17.2)
+        self.assertEqual(proposer.propose(ready, now=17.2, round_number=3)[1].action, "wait")
+
+    def test_dropped_reload_can_still_retry(self):
+        proposer = CombatProposer()
+        dry = make_sample("zombie_gewehr43", 123, clip=0)
+        _, wp = proposer.propose(dry, now=10, round_number=3)
+        proposer.commit_dispatched(ActionArbiter().resolve(dry, now=10, weapon_proposals=[wp]), dry, 10)
+        later = replace(dry, seq=2, engine_ms=5100, started=15, ended=15)
+        self.assertEqual(proposer.propose(later, now=15, round_number=3)[1].action, "reload")
+
+    def test_strike_only_after_repeated_dispatched_semi_auto_shots_without_a_clip_debit(self):
+        for dispatched, remaining, expected in ((True, 10, "knife"), (True, 9, "fire"), (False, 10, "fire")):
+            with self.subTest(dispatched=dispatched, remaining=remaining):
+                proposer = CombatProposer()
+                for i in range(4):
+                    now = 10 + 0.2 * i
+                    sample = make_sample("zombie_gewehr43", 95, clip=10, stock=71, seq=i + 1,
+                                         engine_ms=236200 + i * 100, now=now)
+                    _, wp = proposer.propose(sample, now=now, round_number=3)
+                    self.assertEqual(wp.action, "fire")
+                    if dispatched:
+                        plan = ActionArbiter().resolve(sample, now=now, weapon_proposals=[wp])
+                        proposer.commit_dispatched(plan, sample, now)
+                # Actual first in-range encounter after four clicks, Dec 27 Der Riese.
+                close = make_sample("zombie_gewehr43", seq=5, now=10.8, engine_ms=236600, clip=remaining,
+                                    stock=71, eye=(298, 193, 110), yaw=111.78, pitch=17.4,
+                                    targets=(combat.ZombieTarget(699, (284, 248, 90)),))
+                _, wp = proposer.propose(close, now=10.8, round_number=3)
+                self.assertEqual(wp.action, expected)
+
     def test_turn_toward_zombie_entering_knife_range_even_before_it_is_in_the_cone(self):
         # Nacht, Dec 22, engine time 195750. Tracking 321 turns left while 326 closes on the right.
         proposer = CombatProposer()

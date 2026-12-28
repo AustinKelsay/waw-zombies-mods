@@ -2424,6 +2424,13 @@ bzt_agent_emit_interactable_group( seq, group, items )
 	}
 }
 
+// Power gates have a stock cost field but cannot be purchased.
+bzt_agent_is_buyable_barrier( trigger )
+{
+	return IsDefined( trigger ) && IsDefined( trigger.origin ) &&
+		( !IsDefined( trigger.script_noteworthy ) || trigger.script_noteworthy != "electric_door" );
+}
+
 bzt_agent_probe_interactables( seq, p )
 {
 	stations = [];
@@ -2481,7 +2488,7 @@ bzt_agent_probe_interactables( seq, p )
 	for ( i = 0; IsDefined( doors ) && i < doors.size; i++ )
 	{
 		d = doors[i];
-		if ( !IsDefined( d ) || !IsDefined( d.origin ) )
+		if ( !bzt_agent_is_buyable_barrier( d ) )
 		{
 			continue;
 		}
@@ -2503,7 +2510,7 @@ bzt_agent_probe_interactables( seq, p )
 	for ( i = 0; IsDefined( ddoors ) && i < ddoors.size; i++ )
 	{
 		dd = ddoors[i];
-		if ( !IsDefined( dd ) || !IsDefined( dd.origin ) )
+		if ( !bzt_agent_is_buyable_barrier( dd ) )
 		{
 			continue;
 		}
@@ -2520,7 +2527,7 @@ bzt_agent_probe_interactables( seq, p )
 	for ( i = 0; IsDefined( debris ) && i < debris.size; i++ )
 	{
 		deb = debris[i];
-		if ( !IsDefined( deb ) || !IsDefined( deb.origin ) )
+		if ( !bzt_agent_is_buyable_barrier( deb ) )
 		{
 			continue;
 		}

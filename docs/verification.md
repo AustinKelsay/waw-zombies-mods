@@ -63,8 +63,16 @@ checks mode, starting map and round. Stage length and spawns can still vary.
 
 ```sh
 python3 scripts/run_finite_survival.py --mode gauntlet --start-map factory \
-  --fixed-order '{"goal":"center","style":"aggressive"}' --max-seconds 720
+  --fixed-order '{"goal":"center","style":"aggressive"}' --max-seconds 900
 ```
+
+On 27 December 2026 the baseline wiped on round 3 with 19 kills. Two
+consecutive runs with the revised controller reached round 4 on Der Riese.
+Both started with the Colt and 500 points, bought the Gewehr 43, finished
+drinking Quick Revive before round 3 and had 31 kills when round 4 started.
+The second run also waited for movement to settle before facing a wall buy
+and deferred optional rifle reloads around close groups. These observations
+cover two runs with different spawns and do not establish a success rate.
 
 In `report.json`, `trace_metrics.final_engagement` summarizes up to three
 game seconds of the last map and trace generation. It records the last
@@ -73,12 +81,27 @@ of targets visible at once within 130 engine units. Proximity alone cannot
 identify the killing hit. Check `outcome` before interpreting the window
 since a timeout can also produce a partial trace.
 
+`weapon_actions` counts dispatched inputs. `engine_shots` counts game
+notifications in that same window. A burst can fire several rounds and
+a click during a reload may fire none. Without a matching log the shot
+count is unknown. Each fresh wall probe is saved in `context.wall_scan`
+in `trace.jsonl` so you can inspect the 16 measured distances. Combat replay
+uses the recorded movement proposals and does not re-run navigation.
+
 To isolate shopping from combat, run
 `python3 scripts/run_scenarios.py --skip-build --scenario finite_courtyard_perk --retries 0`.
 This opt-in scenario recreates the Der Riese courtyard decision with a Gewehr 43,
 1,580 points and pinned zombies. The bot must select Quick Revive, walk to the
 Station and buy through the UI once, leaving 80 points. A side door near the
 starting position used to make it wait for an extra 750 points.
+
+Run `python3 scripts/run_scenarios.py --skip-build --scenario finite_courtyard_pressure --retries 0`
+to check the same purchase with damage enabled and a live zombie on the route.
+The bot starts on the open courtyard floor with a Gewehr 43 and 1,580 points.
+It must kill before buying, pay once, and end with 80 points plus the combat
+awards. Both scenarios require a real solo charge after the drink finishes.
+The player can still lose a bottle and receive a refund between payment and
+activation. Neither check measures survival from a fresh pistol start.
 
 ### Assisted solo survival
 
@@ -181,7 +204,8 @@ map load matching the announced destination, a matching run ID and a live solo r
 new stage's starting round. Check `stages` in the report and `arrival-2.png` for the
 first handoff. A planned destination in `STAGE_INIT` alone does not establish arrival.
 
-The controller uses the F11 test bridge only for `probe combat_sample`. It can track up to
+The controller uses read-only bridge probes for combat samples, wall distances,
+interactable locations and wall purchase prompts. It can track up to
 eight enemies with a clear sightline, including enemies outside the camera view. It steers with
 mouse movements and uses normal keys and buttons for walking, dodging, aiming, firing, knifing,
 reloading and purchases. This is engine-assisted play. Keep it separate from screenshot-only
@@ -190,8 +214,13 @@ speed changes are requested.
 
 In the run directory, `decisions.jsonl` holds the model's choices. `reflex.jsonl` records
 local actions and purchases attempted. `combat.log` records game notifications, including
-fired shots and scoring events. The report counts kills from death awards and shots from
-weapon notifications. Trigger presses can outnumber shots during a bolt cycle. Look for
+fired shots and scoring events. Match `COMBAT_SHOT_TARGET` to `COMBAT_SHOT` by
+shot number and game time to inspect the positions of recently observed targets
+when the rifle fired. These positions are for analysis after the run. They do
+not establish a hit. Each sighted burst in `trace.jsonl` records its trigger
+presses in `dispatched.ads_clicks`. The report counts kills from death awards
+and shots from weapon notifications. Trigger presses can outnumber shots
+during a bolt cycle or reload. Look for
 `RUN_WIPE` and `RUN_SUMMARY` in `events.log` and compare them with `end.png`.
 
 On 21 December 2026 three assisted solo runs on test build `0.30.0-2f0b86d-dirty`

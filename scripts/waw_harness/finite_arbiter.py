@@ -27,6 +27,14 @@ DEFAULT_AXES: dict[str, dict[str, float | int]] = {
 
 CLOSE_PITCH_DIST_UNITS = 55.0
 CLOSE_PITCH_MAX_COUNTS = 60
+# On the slow playtest rig the Gewehr and Carbine transferred ammo 2100–2350
+# game ms after R, sometimes later than the four-second wall-clock retry.
+SEMI_RELOAD_MIN_MS = 2500
+# WaW raw/weapons/sp reloadTime and reloadEmptyTime. The clip updates at
+# reloadAddTime (2050/2200 ms), well before the engine accepts another shot.
+RIFLE_RELOAD_MS = {"gewehr43": (3000, 4000), "m1carbine": (2900, 3700)}
+SEMI_UNSPENT_WINDOW_MS = 1000
+SEMI_UNSPENT_LIMIT = 4
 INTERACT_SAFE_THREAT_UNITS = 235.0
 # The planner stops proposing combat aim outside this radius when navigating.
 # A larger camera exclusion zone would reject the only available turn.
@@ -338,8 +346,13 @@ class CombatProposer:
         self.target: int | None = None
         self.next_action: float = 0.0
         self.reload_at: float | None = None
+        self.reload_retry_ms = 0
+        self.reload_ready_ms = 0
+        self._reload_multiplier = 1.0
         self.reload_clip: int | None = None
         self.reload_weapon: str | None = None
+        self._fired_clip: tuple[str, int, int] | None = None
+        self._unspent_ms: list[int] = []
         self.hold_started: dict[int, float] = {}
         self.last_distance: dict[int, list[tuple[float, float]]] = {}
         self._last_identity: tuple[int, int, int] | None = None
@@ -349,9 +362,10 @@ class CombatProposer:
         self.max_clip.clear()
         self.target = None
         self.next_action = 0.0
-        self.reload_at = None
-        self.reload_clip = None
-        self.reload_weapon = None
+        self._clear_reload()
+        self._reload_multiplier = 1.0
+        self._fired_clip = None
+        self._unspent_ms.clear()
         self.hold_started.clear()
         self.last_distance.clear()
         self._last_identity = None
@@ -363,20 +377,24 @@ class CombatProposer:
             return False
         if sample.weapon != self.reload_weapon:
             return False
-        return sample.clip <= (self.reload_clip if self.reload_clip is not None else 0)
+        return sample.clip <= (self.reload_clip or 0) or sample.engine_ms < self.reload_ready_ms
+
+    def _clear_reload(self) -> None:
+        self.reload_at = None
+        self.reload_clip = None
+        self.reload_weapon = None
+        self.reload_retry_ms = 0
+        self.reload_ready_ms = 0
 
     def _reload_evidence(self, sample: combat.CombatSample, now: float) -> None:
         if self.reload_at is None:
             return
-        if sample.weapon != self.reload_weapon or sample.clip > (self.reload_clip or 0):
+        if not self.is_reloading(sample):
             self.next_action = min(self.next_action, now)
-            self.reload_at = None
-            self.reload_clip = None
-            self.reload_weapon = None
-        elif now - self.reload_at >= combat.RELOAD_PENDING_S:
-            self.reload_at = None
-            self.reload_clip = None
-            self.reload_weapon = None
+            self._clear_reload()
+        elif (sample.clip <= (self.reload_clip or 0) and now - self.reload_at >= combat.RELOAD_PENDING_S
+              and sample.engine_ms >= self.reload_retry_ms):
+            self._clear_reload()
 
     def _in_knife_cone(self, sample: combat.CombatSample, target: combat.ZombieTarget) -> bool:
         off = combat.pose_error(target.position, sample.eye, sample.yaw, sample.pitch)
@@ -448,6 +466,10 @@ class CombatProposer:
             return False
         threshold = 6 if profile.family == "semi_rifle" else profile.reload_at
         min_gap = 180.0 if profile.family == "semi_rifle" else 210.0
+        # Don't spend three seconds topping off a rifle while a pack is
+        # close enough to interrupt the route. A dry clip still forces a reload.
+        if profile.family == "semi_rifle" and len(sample.targets) > 1 and distance <= NAV_THREAT_UNITS:
+            return False
         return (
             0 < sample.clip <= threshold
             and sample.stock >= 8
@@ -514,9 +536,8 @@ class CombatProposer:
         if self._last_identity is not None:
             if identity[:2] != self._last_identity[:2]:
                 self.target = None
-                self.reload_at = None
-                self.reload_clip = None
-                self.reload_weapon = None
+                self._unspent_ms.clear()
+                self._clear_reload()
                 self.hold_started.clear()
                 self.last_distance.clear()
                 if identity[:2] > self._last_identity[:2]:
@@ -534,10 +555,16 @@ class CombatProposer:
         if sample.clip >= 0:
             self.max_clip[sample.weapon] = max(sample.clip, self.max_clip.get(sample.weapon, 0))
         self._reload_evidence(sample, now)
+        if self._fired_clip != (sample.weapon, sample.clip, sample.stock):
+            self._unspent_ms.clear()
+        while self._unspent_ms and sample.engine_ms - self._unspent_ms[0] > SEMI_UNSPENT_WINDOW_MS:
+            self._unspent_ms.pop(0)
 
         profile = catalog.classify_weapon(sample.weapon)
         base = catalog.normalize_weapon_base(sample.weapon)
         perk_set = set(perks)
+        # Solo perk_weapReloadMultiplier, captured at dispatch for the entire animation.
+        self._reload_multiplier = 0.35 if "t2:speed_cola" in perks else 0.5 if "speed_cola" in perks else 1.0
         eff_radius = radius if radius is not None else self.weapons.effective_range(sample.weapon, style)
         visible = tuple(t for t in sample.targets if math.dist(t.position, sample.eye) <= eff_radius)
 
@@ -668,7 +695,15 @@ class CombatProposer:
         )
 
         # 2. Dry clip reload BEFORE aiming or close-range knife override (except round-1 knife-range pistol).
-        if sample.clip == 0 and sample.stock > 0:
+        # A partial semi-auto reload can still report rounds in the old magazine.
+        pending_semi = profile.family == "semi_rifle" and self.reload_at is not None
+        # Once the rounds have transferred, a close knife can interrupt the
+        # rest of the animation without forfeiting the fresh magazine.
+        reload_knife = (
+            pending_semi and sample.clip > (self.reload_clip or 0)
+            and melee_slot == "knife" and distance <= combat.KNIFE_RANGE_UNITS
+        )
+        if (sample.clip == 0 and sample.stock > 0) or (pending_semi and not reload_knife):
             round1_close_knife = (
                 distance <= combat.KNIFE_RANGE_UNITS
                 and (round_number or 1) == 1
@@ -733,8 +768,16 @@ class CombatProposer:
                 ),
             )
 
+        # A dispatched click does not guarantee a shot. After repeated ignored
+        # semi-auto clicks, take a ready knife strike instead of clicking again.
+        stalled_fire = (
+            len(self._unspent_ms) >= SEMI_UNSPENT_LIMIT and melee_slot == "knife"
+            and self.reload_at is None and self._in_knife_cone(sample, target)
+        )
         # 4. Close knife cone for non-close-fire weapons (or round 1 / empty gun).
-        if distance <= combat.KNIFE_RANGE_UNITS and (not use_close_gun or sample.clip <= 0):
+        if distance <= combat.KNIFE_RANGE_UNITS and (
+            not use_close_gun or sample.clip <= 0 or stalled_fire or reload_knife
+        ):
             if (
                 raw_angle <= combat.KNIFE_ARC_DEG
                 and distance * math.sin(math.radians(raw_angle)) <= combat.KNIFE_LATERAL_UNITS
@@ -933,7 +976,16 @@ class CombatProposer:
     ) -> None:
         """Commit cooldowns and reload tracking ONLY for actions that actually dispatched."""
         action = plan.weapon.action
+        if action == "fire" and sample is not None and catalog.classify_weapon(sample.weapon).family == "semi_rifle":
+            self._fired_clip = (sample.weapon, sample.clip, sample.stock)
+            self._unspent_ms.append(sample.engine_ms)
+            self._unspent_ms = self._unspent_ms[-SEMI_UNSPENT_LIMIT:]
+        elif action != "wait":
+            self._unspent_ms.clear()
         if action == "knife":
+            if sample is not None and self.is_reloading(sample) and sample.clip > (self.reload_clip or 0):
+                # An interrupted reload must not later clear the new melee cooldown.
+                self._clear_reload()
             self.next_action = now + combat.KNIFE_COOLDOWN_S
         elif action in ("fire", "ads_fire"):
             self.next_action = now + 0.16
@@ -942,6 +994,11 @@ class CombatProposer:
             self.next_action = now + (combat.IDLE_RELOAD_S if idle else combat.RELOAD_RETRY_S)
             if sample is not None:
                 self.reload_at = now
+                semi = catalog.classify_weapon(sample.weapon).family == "semi_rifle"
+                self.reload_retry_ms = sample.engine_ms + SEMI_RELOAD_MIN_MS if semi else 0
+                partial_ms, empty_ms = RIFLE_RELOAD_MS.get(catalog.normalize_weapon_base(sample.weapon), (0, 0))
+                duration = empty_ms if sample.clip == 0 else partial_ms
+                self.reload_ready_ms = sample.engine_ms + round(duration * self._reload_multiplier)
                 self.reload_clip = sample.clip
                 self.reload_weapon = sample.weapon
 
@@ -1016,6 +1073,8 @@ class ActionArbiter:
         now: float,
         dx: int,
         dy: int,
+        *,
+        sensitivity_scale: float = 1.0,
     ) -> None:
         """Record an actually-dispatched look so subsequent ticks wait for settle."""
         if dx == 0 and dy == 0:
@@ -1025,8 +1084,8 @@ class ActionArbiter:
             float(now),
             float(sample.yaw),
             float(sample.pitch),
-            float(dx) * self.yaw_rate,
-            float(dy) * self.pitch_rate,
+            float(dx) * self.yaw_rate * sensitivity_scale,
+            float(dy) * self.pitch_rate * sensitivity_scale,
         )
 
     def resolve(

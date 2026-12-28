@@ -310,7 +310,6 @@ class StationShopper:
                 self.log("station", station=spec.station, item=spec.item, result="unconfirmed",
                          receipt=event.fields if event else None)
                 return None
-            self.coverage.note_station_purchase(spec)
             settled_before = int(event.fields["score"]) + spec.cost
             receipt = dict(event.fields, before=settled_before, at_open=before,
                            category=spec.category, station=spec.station)
@@ -431,7 +430,6 @@ class WallAndBoxShopper:
         if not ev.matches("GAUNTLET_EVENT", "ROGUELITE_BUY", perk=perk_id, status="ok", cost=cost):
             self.log("roguelite_perk", perk=perk_id, result="unconfirmed", receipt=ev.fields)
             return None
-        self.coverage.roguelite_perks_bought.add(perk_id)
         self.log("roguelite_perk", perk=perk_id, result="bought", cost=cost, after=ev.fields["score"])
         return dict(ev.fields)
 
@@ -534,8 +532,11 @@ class WallAndBoxShopper:
         cursor = self.tail.cursor()
         target_base = normalize_weapon_base(item)
         fresh_base = normalize_weapon_base(fresh.weapon)
+        switching = False
 
         def _verified() -> bool:
+            nonlocal switching
+            switching = False
             self.p.check()
             if item == "stielhandgranate":
                 self.tail.poll()
@@ -551,12 +552,17 @@ class WallAndBoxShopper:
             if not probe or probe.epoch != fresh.epoch or probe.generation != fresh.generation:
                 return False
             if normalize_weapon_base(probe.weapon) != target_base:
+                switching = not owned and probe.weapon_busy and probe.weapon == fresh.weapon
                 return False
             if not owned and fresh_base != target_base:
                 return True
             return bool(probe.stock > fresh.stock or (probe.clip + probe.stock) > (fresh.clip + fresh.stock))
 
         verified = self.x.hold_until("f", _verified, max_s=0.95)
+        # On a slow client the swap can still be in progress when Use comes
+        # up. Check the next frame without touching the wall a second time.
+        if not verified and switching:
+            verified = _verified()
         if not verified:
             self.log("shop", item=item, label=offer, price=price, result="unconfirmed", frame=path.name)
             return None

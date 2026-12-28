@@ -324,6 +324,21 @@ class InteractableRegistryTests(unittest.TestCase):
 
 
 class WorldStateTests(unittest.TestCase):
+    def test_roguelite_bottle_refund_and_stage_clear(self):
+        world = WorldState(map_name="nazi_zombie_sumpf", perks={"brawler"})
+        tail = LogTail(None)
+        for result, balance in (("refunded", 6000), ("stage_clear", 2000)):
+            tail.feed("GAUNTLET_EVENT|ROGUELITE_BUY|perk=brawler;category=perk_t2;status=ok;cost=4000;score=2000\n")
+            world.sync_from_events(tail.events, world.score_index)
+            self.assertEqual(world.balance, 2000)
+            self.assertNotIn("brawler", world.perks_t2)
+            tail.feed("GAUNTLET_EVENT|PERK_DRINK|perk=brawler;category=perk_t2;"
+                      f"result={result};cost=4000;score={balance}\n")
+            world.sync_from_events(tail.events, world.score_index)
+            self.assertIn("brawler", world.perks)
+            self.assertEqual("brawler" in world.perks_t2, result == "stage_clear")
+            self.assertEqual(world.balance, balance)
+
     def test_restored_names_and_bounty_balance_from_live_event_formats(self):
         tail = LogTail(None)
         tail.feed(

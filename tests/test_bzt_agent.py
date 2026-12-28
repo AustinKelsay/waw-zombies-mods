@@ -1213,8 +1213,14 @@ class TestAgentTh4Probes(unittest.TestCase):
         debris = FakeEntity("deb0", ent_num=702, is_player=False)
         debris.set_field("origin", GscArray([167, 42, 51]))
         debris.set_field("zombie_cost", 1000)
-        self.rt.world_entities[("targetname", "zombie_door")] = [door_open, door_closed]
-        self.rt.world_entities[("targetname", "zombie_debris")] = [debris]
+        # Der Riese assigns a dummy 10,000-point cost to the power gates.
+        electric = FakeEntity("power", ent_num=703, is_player=False)
+        electric.set_field("origin", GscArray([315, -234, 115]))
+        electric.set_field("zombie_cost", 10000)
+        electric.set_field("script_noteworthy", "electric_door")
+        self.rt.world_entities[("targetname", "zombie_door")] = [door_open, electric, door_closed]
+        self.rt.world_entities[("targetname", "zombie_double_door")] = [electric]
+        self.rt.world_entities[("targetname", "zombie_debris")] = [debris, electric]
 
         emitted = []
         original = self.dvars.set

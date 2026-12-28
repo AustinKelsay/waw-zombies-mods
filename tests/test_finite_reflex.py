@@ -1,6 +1,7 @@
 """Integration & contract tests for the hard-cut generic Reflex controller."""
 from __future__ import annotations
 
+from contextlib import nullcontext
 import json
 import math
 from pathlib import Path
@@ -111,6 +112,24 @@ class GenericReflexTests(unittest.TestCase):
         bot.goal_planner.note_unreachable.assert_called_once_with(goal.key, 82, reason="time_cap")
         self.assertIsNone(bot.route)
 
+    def test_wall_use_faces_the_offer_after_coasting_to_a_stop(self):
+        # A Der Riese run lined up while walking, then coasted 25 units
+        # before Use. The rifle prompt was visible but the purchase failed.
+        bot = self.reflex
+        target = reflex_mod.nav.Target("wall_gewehr43", 61, 521, 65, 30, face=True)
+        goal = Mock(key="stock_wall:gewehr43", target=target, interact_action="stock_wall", payload={})
+        bot.goal_planner.plan = Mock(return_value=goal)
+        bot._held_keys = "w"
+        def approach(y, yaw=119.18):
+            sample = _make_sample(eye=(73, y, 57), yaw=yaw)
+            return bot._propose_navigation(sample, math.inf, 10, "aggressive", set())
+        self.assertIsNone(approach(496)[2])
+        bot._held_keys = ""
+        self.assertIsNone(approach(507)[2])
+        self.assertIsNone(approach(521)[2])
+        self.assertEqual(approach(521)[1].reason, "nav_turn")
+        self.assertEqual(approach(521, 180)[2].action, "stock_wall")
+
     def test_tick_records_full_trace_and_replays_cleanly_offline(self):
         self.reflex.set_order({"goal": "hold", "style": "aggressive"})
         # Seed a 16-ray wall scan: wall on the west (180 deg = ray 8), open east/north/south.
@@ -188,6 +207,22 @@ class GenericReflexTests(unittest.TestCase):
             ctx["next_fire_ms"] = 1300
         self.assertTrue(all(t["matches_recorded"] for t in replay_mod.replay_trace(records)))
 
+    def test_gewehr_tracks_a_crossing_target_at_sighted_sensitivity(self):
+        bot = self.reflex
+        self.x.hold_button.return_value = nullcontext()
+        # Measured on Der Riese. Once sighted, 0.04 degrees per count
+        # puts a 3.4 degree correction within the 4.5-unit fire tolerance.
+        target = ZombieTarget(7, (210, -12, 50))
+        def observe(t, yaw):
+            return _make_sample(engine_ms=t, weapon="zombie_gewehr43", yaw=yaw, targets=(target,))
+        samples = [observe(1400, 0), observe(1500, -3.28), None]
+        with patch.object(reflex_mod.combat, "sample_game", side_effect=samples), \
+             patch.object(reflex_mod.combat, "dispatch_combat", return_value=True) as fire:
+            self.assertTrue(bot.aim_rifle(observe(1000, 0), 7))
+        self.x.move_relative.assert_called_once_with(82, 0)
+        self.assertAlmostEqual(bot.arbiter.look_flight[3], -3.28)
+        fire.assert_called_once()
+
     def test_failed_ads_shot_still_leaves_a_camera_correction_in_flight(self):
         self.reflex.set_order({"goal": "hold", "style": "aggressive"})
         first = _make_sample(weapon="kar98k", clip=5, targets=(ZombieTarget(1, (300, 0, 49)),))
@@ -206,6 +241,7 @@ class GenericReflexTests(unittest.TestCase):
             self.reflex.tick()
         records = replay_mod.load_trace(self.out / "trace.jsonl")
         self.assertIn("ads_look_flight", records[0]["dispatched"])
+        self.assertEqual(records[0]["dispatched"]["ads_clicks"], 0)
         self.assertEqual(records[0]["dispatched"]["weapon_action"], "wait")
         self.assertIn("look_in_flight", [r["reason"] for r in records[1]["plan"]["rejections"]])
         self.assertTrue(all(t["matches_recorded"] for t in replay_mod.replay_trace(records)))
@@ -243,6 +279,24 @@ class GenericReflexTests(unittest.TestCase):
         self.assertIn("juggernog", self.reflex.world.perks)
         self.assertIn("quick_revive", self.reflex.world.perks)
 
+    def test_trace_keeps_new_wall_rays_only_when_the_probe_succeeds(self):
+        bot = self.reflex
+        bot.set_order({"goal": "hold", "style": "aggressive"})
+        bot._interactables_probed = True
+        fields = dict(x="0", y="0", floor="0", walls="40," + ",".join(["400"] * 15))
+        reply = Mock(ok=True, probes=True)
+        reply.probe_fields.return_value = dict(fields, seq="42")
+        bot.ctx.bridge.send = Mock(return_value=reply)
+        with patch.object(reflex_mod.combat, "sample_game", side_effect=[_make_sample(), _make_sample(seq=2)]):
+            bot.tick()
+            bot.tick()
+        rows = replay_mod.load_trace(self.out / "trace.jsonl")
+        self.assertEqual(rows[0]["context"]["wall_scan"], fields)
+        self.assertNotIn("wall_scan", rows[1]["context"])
+        replayed = reflex_mod.world_mod.WorldState().spatial
+        self.assertTrue(replayed.ingest_wall_probe(rows[0]["context"]["wall_scan"]))
+        self.assertEqual(replayed.ray_clearance((0, 0, 60), 0), 40)
+
     def test_held_forward_after_turn_records_the_wall_ahead(self):
         bot = self.reflex
         forward = reflex_mod.arbiter.MovementProposal(keys="w")
@@ -256,6 +310,28 @@ class GenericReflexTests(unittest.TestCase):
         penalty = bot.world.spatial.stall_penalty
         self.assertGreater(penalty(blocked.eye, math.pi / 2, 1600), 0)
         self.assertEqual(penalty(blocked.eye, 0, 1600), 0)
+
+    def test_stall_window_starts_at_last_progress(self):
+        bot = self.reflex
+        step = reflex_mod.arbiter.MovementProposal(keys="sa")
+        for t, pos in [(235350, (293, 234, 107)), (235500, (299, 217, 110)),
+                       (235650, (307, 194, 114)), (235850, (307, 194, 115))]:
+            sample = _make_sample(engine_ms=t, eye=pos, yaw=157.1)
+            bot._update_stall_detector(sample)
+            bot._apply_movement(step, sample)
+        self.assertEqual(bot._blocked_key, "sa")
+        self.assertEqual(bot.world.spatial.stall_count, 1)
+
+    def test_bypass_continues_after_one_strafe_at_a_blocked_edge(self):
+        bot = self.reflex
+        target = reflex_mod.nav.Target("rifle", 300, 0, 60, 30)
+        bot.goal_planner.plan = Mock(return_value=Mock(key="stock_wall:rifle", target=target))
+        bot.world.spatial.record_stall((0, 0, 60), 0, 1000)
+        bot.steerer.choose = Mock(return_value=Mock(keys="d"))
+        for y, expected in [(-5, "nav_obstacle_bypass"), (-100, "nav_turn")]:
+            sample = _make_sample(eye=(0, y, 60), engine_ms=1150)
+            move, _, _ = bot._propose_navigation(sample, math.inf, 10, "aggressive", set())
+            self.assertEqual(move.reason, expected)
 
     def test_stall_detection_records_blocked_edge_in_spatial_map(self):
         self.reflex.set_order({"goal": "hold", "style": "aggressive"})

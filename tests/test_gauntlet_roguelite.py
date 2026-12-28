@@ -839,6 +839,41 @@ class TestMachinePower(RogueliteCase):
         self.assertFalse(self.list_up())
         self.assertEqual(_events(self.gsc, "ROGUELITE_LIST"), [{"event": "list_hidden", "reason": "no_prep"}])
 
+    def test_prompt_cleanup_survives_the_end_of_the_machine_list(self) -> None:
+        for duration, event in ((45, "gauntlet_stage_clear"), (0, "gauntlet_run_wipe")):
+            with self.subTest(duration=duration, event=event):
+                self.setUp()
+                self.arrange("nazi_zombie_factory", powered=True)
+                self.stage_info(duration)
+                level = self.gsc.level
+                self.assertIn((level, "roguelite_watch_hud_cleanup", [event]), self.gsc.thread_intents)
+                endons = []
+
+                def cleanup_driver(receiver, name, args):
+                    if name == "endon" and receiver is level:
+                        endons.append(args[0])
+                    elif name == "waittill":
+                        self.assertEqual((receiver, args), (level, [event]))
+                        # While cleanup waits, the list expires and a player approaches a machine.
+                        start = len(self.gsc.notifies)
+                        self.run_prep_window(lambda name, args: None)
+                        self.assertFalse(self.list_up())
+                        self.assertEqual(self.tick(pressed=False), "idle")
+                        self.assertEqual(self.prompt()[1], 1)
+                        # WaW cancels the waiting thread on any matching endon.
+                        for owner, notification in self.gsc.notifies[start:]:
+                            if owner is level:
+                                self.assertNotIn(notification, endons, f"{notification} cancelled {event} cleanup")
+
+                self.gsc.async_driver = cleanup_driver
+                try:
+                    self.gsc.call(RL_MOD, "roguelite_watch_hud_cleanup", event)
+                finally:
+                    self.gsc.async_driver = None
+                self.assertIsNone(self.prompt())
+                self.assertEqual(level.get_field("gauntlet_rl_huds").to_list(), [])
+                self.assertEqual(self.gsc.live_hud_elems, [])
+
     def test_the_window_waits_for_the_stage_info_before_choosing(self) -> None:
         self.arrange("nazi_zombie_factory", powered=True)
         self.assertIs(self.gsc.level.get_field("gauntlet_stage_info"), UNDEFINED)
