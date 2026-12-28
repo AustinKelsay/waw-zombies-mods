@@ -139,6 +139,12 @@ bz_bonus_points_pay()
 		{
 			p.score_total += amount;
 		}
+		// Shi No Numa and Der Riese tally this at game over, even if nobody
+		// scores another hit. Count just the drop, excluding starting points.
+		if ( IsDefined( p.stats ) && IsDefined( p.stats["score"] ) )
+		{
+			p.stats["score"] += amount;
+		}
 		if ( IsDefined( level.bz_powerup_score_hud_fn ) )
 		{
 			p [[ level.bz_powerup_score_hud_fn ]]();

@@ -279,7 +279,7 @@ class ActionArbiterCameraAndInvariantsTests(unittest.TestCase):
 
 class CombatProposerTests(unittest.TestCase):
     def test_passing_shot_accounts_for_relative_strafe_until_weapon_fired(self):
-        # Dec 27, Der Riese round 4. COMBAT_SHOT_TARGET supplied the last
+        # Der Riese rounds 3 and 4. COMBAT_SHOT_TARGET supplied the last
         # two positions for validation only, 100 game ms after the decision.
         for reason, entity, t, eye, pos, yaw, pitch, fired_eye, fired_pos in (
             ("close_passing_fire", 683, 338750, ((164, 389, 57), (158, 390, 57)), ((154, 292, 44), (157, 296, 43)),
@@ -292,8 +292,14 @@ class CombatProposerTests(unittest.TestCase):
              -38.94, 11.42, (-639.52, 187.97, 65.62), (-624.12, 144.45, 55.06)),
             ("close_hipfire", 682, 330500, ((-245, 559, 57), (-254, 559, 57)), ((-263, 614, 45), (-263, 614, 46)),
              111.14, 17.48, (-273.45, 561.64, 57.12), (-263.73, 615.79, 46.51)),
+            # Beyond the 165-unit passing cone the bot still fires from the hip
+            # while evading. Shots 80 and 82 earned no damage in the same retreat.
+            ("ranged_fire", 682, 218300, ((92, -362, 57), (90, -367, 57)), ((37, -194, 45), (38, -197, 45)),
+             108.44, 3.52, (85.27, -378.54, 57.12), (38.91, -202.96, 43.91)),
+            ("ranged_fire", 682, 219950, ((-37, -500, 57), (-40, -503, 58)), ((39, -250, 45), (39, -251, 45)),
+             73.79, 2.64, (-48.64, -516.89, 62.31), (40.53, -255.03, 45.46)),
         ):
-            with self.subTest(entity=entity, reason=reason):
+            with self.subTest(entity=entity, reason=reason, engine_ms=t):
                 proposer = CombatProposer()
                 for i in range(2):
                     sample = make_sample("zombie_gewehr43", seq=i+1, engine_ms=t-50+i*50,
@@ -305,7 +311,7 @@ class CombatProposerTests(unittest.TestCase):
                 self.assertEqual(aim.look[1], 0)
                 self.assertLessEqual(abs(aim.look[0]), 256)
                 correction = aim.look[0] * proposer.yaw_rate
-                if reason == "close_passing_fire":
+                if reason != "close_hipfire":
                     self.assertLessEqual(abs(correction), 12.0)
                 error = combat.pose_error(fired_pos, fired_eye, yaw + correction, pitch)
                 self.assertLess(abs(math.radians(error[0])) * math.dist(fired_eye, fired_pos), 9)

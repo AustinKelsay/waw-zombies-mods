@@ -808,6 +808,32 @@ class TestAgentTh4Probes(unittest.TestCase):
             self.dvars.set = original
         return [e for e in emitted if e.startswith("BZT|PROBE|")][0]
 
+    def test_wall_probe_reports_lower_ground_only_along_clear_rays(self) -> None:
+        from tests.waw_sim import GscArray
+
+        def trace(start, end):
+            if end[2] < start[2]:
+                z = 96 if abs(start[0]) < 1 and abs(start[1]) < 1 else 0
+                return {"position": GscArray([start[0], start[1], z])}
+            # A wall blocks the east ray before it reaches the landing.
+            return {"fraction": 0.2 if end[0] > 390 else 1.0}
+
+        self.rt.bullet_trace_fn = trace
+        self.player.set_field("origin", GscArray([0, 0, 96]))
+        probe = self._probe(1, "walls")
+        self.assertIn(";floor=96;walls=80,400,", probe)
+        self.assertEqual(probe.split(";drops=")[1].split(","), ["0"] + ["96"] * 15)
+
+    def test_hud_reports_earned_score_separately_from_spendable_points(self) -> None:
+        from tests.waw_sim import GscArray
+
+        stats = GscArray()
+        stats.set_item("score", 700)
+        self.player.set_field("stats", stats)
+        self.player.set_field("score", 100)
+        self.assertIn(";score=100;earned=700;", self._probe(1, "hud"))
+        self.assertEqual(stats["score"], 700)
+
     def test_probe_hud_lists_perk_icon_slots_with_shader_and_position(self) -> None:
         from tests.waw_sim import GscArray, GscStruct
 

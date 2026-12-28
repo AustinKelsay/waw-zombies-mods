@@ -439,6 +439,7 @@ class WorldSim:
         self.opened.append(ent)
         if kind == "power":
             self.flag_array.set_item(ent.get_field("flag_name"), True)
+            ent.deleted = True
             return
         if kind == "zombie_double_door":
             module = "maps/test_double"
@@ -913,6 +914,22 @@ class TestCapture(unittest.TestCase):
         self.sim.call("world_record_power", "nazi_zombie_asylum")
         self.assertEqual(self.sim.dvars.get(DVAR), "")
 
+    def test_stage_clear_locks_world_state_with_the_saved_points(self) -> None:
+        sim = self.sim
+        state = sim.rt.call(STATE, "init_fresh_run", "banner", sim.map_name, 6)
+        sim.call("world_stage_init", sim.map_name)
+        sim.buy(self.door)
+        sim.rt.call(STATE, "record_player_points", "123", "Wave", sim.player.get_field("score"))
+        sim.rt.call(STATE, "advance_run_state", state, 6, 6)
+
+        # Stock controls are still live during the banner, after the points snapshot.
+        sim.buy(sim.blocker("zombie_debris", 8, 636, "north_upstairs_blocker", cost=1000))
+        sim.call("world_record_power", sim.map_name)
+        self.assertEqual(sim.charges, [750, 1000])
+        self.assertEqual(sim.rt.call(STATE, "get_recorded_player_points", "123", "Wave"), 3571)
+        self.assertEqual(sim.dvars.get(DVAR), "asylum:0:1009/492")
+        self.assertEqual(len(sim.events("WORLD_STATE_CAPTURE")), 1)
+
     def test_power_capture_waits_for_the_map_flag(self) -> None:
         for m, flag in (("nazi_zombie_asylum", "electric_switch_used"), ("nazi_zombie_factory", "electricity_on")):
             self.assertEqual(self.sim.call("world_power_flag", m), flag)
@@ -1099,6 +1116,54 @@ class TestReplay(unittest.TestCase):
         sim.dvars.set(DVAR, "factory:1:")
         self.replay(sim)
         self.assertNotIn(sw, sim.opened)
+
+    def test_factory_holds_prep_until_stock_finishes_power_notifications(self) -> None:
+        sim = WorldSim("nazi_zombie_factory")
+        sw = sim.power_switch("use_power_switch", "electricity_on")
+        sim.dvars.set(DVAR, "factory:1:")
+        sim.call("world_stage_init", sim.map_name)
+
+        # Stock sets the flag first, then waits for network acknowledgements
+        # between perk and Pack-a-Punch notifications before deleting the switch.
+        def start_switch(ent):
+            self.assertIs(ent, sw)
+            sim.flag_array.set_item("electricity_on", True)
+
+        def advance_switch():
+            if sim.flag_array.get_item("electricity_on"):
+                self.assertTrue(sim.rt.level.get_field("gauntlet_world_replaying"))
+                self.assertFalse(sim.events("WORLD_STATE_REPLAY"))
+                if sum(sim.waits) >= 3.0:
+                    sw.deleted = True
+
+        sim.on_wait = advance_switch
+        with mock_patch.object(sim, "trigger", side_effect=start_switch) as trigger:
+            self.replay(sim)
+        trigger.assert_called_once_with(sw)
+        self.assertTrue(sw.deleted)
+        self.assertFalse(sim.rt.level.get_field("gauntlet_world_replaying"))
+        self.assertIn(";power=1", sim.events("WORLD_STATE_REPLAY")[0])
+
+    def test_asylum_holds_prep_through_the_master_switch_rotation(self) -> None:
+        sim = WorldSim("nazi_zombie_asylum")
+        sw = sim.power_switch("use_master_switch", "electric_switch_used")
+        sim.dvars.set(DVAR, "asylum:1:")
+        self.replay(sim)
+        # Perk machines receive master_switch_activated only on rotatedone.
+        self.assertGreaterEqual(sum(sim.waits) - sim.waited_before_first(sw), 0.3)
+
+    def test_unanswered_switch_releases_prep_without_reporting_power_on(self) -> None:
+        sim = WorldSim("nazi_zombie_factory")
+        sw = sim.power_switch("use_power_switch", "electricity_on")
+        sim.dvars.set(DVAR, "factory:1:")
+        sim.call("world_stage_init", sim.map_name)
+        with mock_patch.object(sim, "trigger") as trigger:
+            self.replay(sim)
+        trigger.assert_called_once_with(sw)
+        self.assertLess(sum(sim.waits), 30)
+        self.assertFalse(sim.rt.level.get_field("gauntlet_world_replaying"))
+        self.assertEqual(sim.dvars.get(DVAR), "factory:1:")
+        self.assertIn(";power=0", sim.events("WORLD_STATE_REPLAY")[0])
 
     def test_saved_electric_door_key_is_never_fired(self) -> None:
         sim = WorldSim("nazi_zombie_factory")

@@ -1017,7 +1017,8 @@ class TestScenarioRegistry(unittest.TestCase):
             self.assertLessEqual(len(scenario.spec.dvars), 16, sid)
         for sid in ("finite_perk_station", "finite_save_return_factory", "finite_courtyard_perk",
                     "finite_courtyard_pressure", "finite_crowd_factory", "finite_reload_factory",
-                    "pack_leader_window_sumpf"):
+                    "finite_platform_factory", "finite_approach_factory", "pack_leader_window_sumpf",
+                    "portal_spawn_factory", "finite_refill_factory"):
             pilot = reg[sid]
             self.assertNotIn(pilot, scenarios.select(reg, ["*"]))
             self.assertNotIn(pilot, scenarios.select(reg, [], "nightly"))

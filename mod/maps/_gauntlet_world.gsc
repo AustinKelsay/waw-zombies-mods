@@ -170,6 +170,13 @@ world_encode_entry( slug, entry )
 // Rewrites the ledger with this map's entry. Refuses a value the engine would cut short.
 world_save( map_name, entry )
 {
+	// Stage Clear already saved the squad's points. Stock triggers still run
+	// during the banner, so a later purchase would carry over for free.
+	if ( GetDvarInt( "gauntlet_pending_transition" ) == 1 )
+	{
+		return false;
+	}
+
 	slugs = world_slugs();
 	slug = world_slug( map_name );
 	text = "";
@@ -503,5 +510,22 @@ world_replay_power( map_name )
 		}
 	}
 	switch_trig notify( "trigger" );
+
+	// Der Riese sets electricity_on first, then waits for network frames
+	// between perk and Pack-a-Punch notifications before deleting the trigger.
+	// Bound the wait in case the stock thread or a client stops responding.
+	for ( waited = 0; waited < 100 && IsDefined( switch_trig ); waited++ )
+	{
+		wait( 0.05 );
+	}
+	if ( !level.flag[name] )
+	{
+		return 0;
+	}
+	if ( map_name == "nazi_zombie_asylum" )
+	{
+		// Verruckt deletes the trigger first. Perks activate after the 0.3 s rotation.
+		wait( 0.35 );
+	}
 	return 1;
 }

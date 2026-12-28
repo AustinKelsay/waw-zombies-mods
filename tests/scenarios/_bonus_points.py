@@ -110,7 +110,8 @@ def run(ctx, short: str) -> None:
         ctx.capture_burst("bonus_points_drop_spin", 4, 0.25)
 
     with ctx.step("act_walk_in"):
-        before = int(ctx.probe("hud")["score"])
+        start_hud = ctx.probe("hud")
+        before = int(start_hud["score"])
         start = ctx.probe("players").get("origin", "")
         cursor = ctx.tail.cursor()
         ctx.refocus()
@@ -134,6 +135,11 @@ def run(ctx, short: str) -> None:
         ctx.require("amount", grabbed.fields.get("amount") == str(PAYOUT), grabbed.raw)
         ctx.require("round", grabbed.fields.get("round") == str(ROUND), grabbed.raw)
         ctx.require("players", grabbed.fields.get("players") == "1", grabbed.raw)
-        after = int(ctx.probe("hud")["score"])
+        end_hud = ctx.probe("hud")
+        after = int(end_hud["score"])
+        if short in ("factory", "sumpf"):
+            ctx.require("match_stats_available", "earned" in start_hud and "earned" in end_hud, str(end_hud))
+            gained = int(end_hud["earned"]) - int(start_hud["earned"])
+            ctx.require("match_score_paid", gained == PAYOUT, str(gained))
         ctx.require("score_paid", after - before == PAYOUT, f"{before} -> {after}")
         common.record(ctx, "bonus_points", {"before": before, "after": after, "event": grabbed.raw})

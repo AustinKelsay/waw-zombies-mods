@@ -714,6 +714,11 @@ class WallScan:
     floor_z: float
     dists: tuple[float, ...]
     engine_ms: int = 0
+    drops: tuple[float, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.drops and len(self.drops) != NUM_WALL_RAYS:
+            raise ValueError(f"Expected {NUM_WALL_RAYS} ground probes, got {len(self.drops)}")
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -722,6 +727,7 @@ class WallScan:
             "z": self.z,
             "floor_z": self.floor_z,
             "dists": list(self.dists),
+            **({"drops": list(self.drops)} if self.drops else {}),
             "engine_ms": self.engine_ms,
         }
 
@@ -736,6 +742,7 @@ class WallScan:
             z=float(data["z"]),
             floor_z=float(data["floor_z"]),
             dists=dists,
+            drops=tuple(float(d) for d in data.get("drops", ())),
             engine_ms=int(data.get("engine_ms", 0)),
         )
 
@@ -817,6 +824,7 @@ class SpatialMap:
         floor_z: float,
         dists_16: Sequence[float],
         engine_ms: int = 0,
+        drops: tuple[float, ...] = (),
     ) -> WallScan:
         if len(dists_16) != NUM_WALL_RAYS:
             raise ValueError(f"Expected {NUM_WALL_RAYS} distances, got {len(dists_16)}")
@@ -827,6 +835,7 @@ class SpatialMap:
             z=float(z),
             floor_z=float(floor_z),
             dists=dists,
+            drops=drops,
             engine_ms=int(engine_ms),
         )
         self._scans[self._scan_cell(scan.x, scan.y, scan.z)] = scan
@@ -853,7 +862,10 @@ class SpatialMap:
         if z is None:
             z = floor_z + 50.0
         ts = engine_ms if engine_ms else (_safe_int(fields.get("t")) or 0)
-        self.record_wall_scan(x, y, z, floor_z, dists, engine_ms=ts)
+        # Older test packages provide only the horizontal rays.
+        raw = (fields.get("drops") or "").split(",")
+        drops = tuple(_safe_float(v) or 0.0 for v in raw) if len(raw) == NUM_WALL_RAYS else ()
+        self.record_wall_scan(x, y, z, floor_z, dists, engine_ms=ts, drops=drops)
         return True
 
     def needs_wall_scan(self, eye: tuple[float, float, float]) -> bool:
@@ -944,6 +956,39 @@ class SpatialMap:
                         best = scan
                         best_dist = xy_dist
         return best
+
+    def descent_heading(
+        self,
+        eye: tuple[float, float, float],
+        destination: tuple[float, float, float],
+        targets: Sequence[Any],
+        engine_ms: int,
+    ) -> float | None:
+        """A clear step down towards a lower destination, in world degrees.
+
+        Match the 128-unit ground probes against the desired eye height.
+        A drop is only a candidate, so reject recently blocked approaches.
+        """
+        scan = self._nearest_scan(eye)
+        if not scan or not scan.drops or math.dist(eye[:2], (scan.x, scan.y)) > 100:
+            return None
+        choices = []
+        for i, drop in enumerate(scan.drops):
+            if not 48 <= drop <= 112 or scan.dists[i] < 128:
+                continue
+            if abs(scan.floor_z - drop + 60 - destination[2]) > 36:
+                continue
+            angle = math.radians(i * RAY_STEP_DEG)
+            point = (scan.x + 128 * math.cos(angle), scan.y + 128 * math.sin(angle))
+            remaining = math.dist(point, destination[:2])
+            if remaining >= math.dist(eye[:2], destination[:2]) or math.dist(point, eye[:2]) < 18:
+                continue
+            if any(math.dist(point, t.position[:2]) < 150 for t in targets):
+                continue
+            bearing = math.atan2(point[1] - eye[1], point[0] - eye[0])
+            if self.stall_penalty(eye, bearing, engine_ms) == 0:
+                choices.append((remaining, math.degrees(bearing)))
+        return min(choices)[1] if choices else None
 
     def ray_clearance(self, eye: tuple[float, float, float], heading_rad: float) -> float | None:
         """Estimate wall clearance along ``heading_rad`` from the nearest same-floor scan."""

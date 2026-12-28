@@ -68,6 +68,27 @@ class SpatialMapTests(unittest.TestCase):
         self.assertFalse(spatial.ingest_wall_probe({"x": "bad", "y": "0", "floor": "1", "walls": ",".join(["100"] * 16)}))
         self.assertEqual(spatial.scan_count, 0)
 
+    def test_descent_requires_a_clear_landing_on_the_goal_floor(self):
+        spatial = SpatialMap()
+        eye, target = (23, 99, 153), (61, 521, 65)
+        fields = dict(x="23", y="99", floor="93", walls=",".join(["400"] * 16))
+        spatial.ingest_wall_probe(fields)
+        self.assertIsNone(spatial.descent_heading(eye, target, (), 100))
+        # The diagonal opens onto the lower floor. Straight ahead is a
+        # deep pit, and another low spot lies beyond a wall.
+        fields["drops"] = "0,0,95,95,206," + ",".join(["0"] * 11)
+        fields["walls"] = "400,400,400,50," + ",".join(["400"] * 12)
+        spatial.ingest_wall_probe(fields)
+        spatial = SpatialMap.from_snapshot(spatial.snapshot())
+        with self.assertRaisesRegex(ValueError, "ground probes"):
+            spatial.record_wall_scan(23, 99, 143, 93, [400] * 16, drops=(95,) * 17)
+        self.assertAlmostEqual(spatial.descent_heading(eye, target, (), 100), 45)
+        self.assertIsNone(spatial.descent_heading(eye, (61, 521, 153), (), 100))
+        enemy = combat.ZombieTarget(2, (123, 200, 50))
+        self.assertIsNone(spatial.descent_heading(eye, target, (enemy,), 100))
+        spatial.record_stall(eye, math.pi / 4, 100)
+        self.assertIsNone(spatial.descent_heading(eye, target, (), 150))
+
     def test_ray_clearance_interpolation_and_offset_adjustment(self):
         spatial = SpatialMap()
         dists = [100, 200, 400, 400, 400, 400, 400, 400, 400, 400, 400, 400, 400, 400, 400, 300]

@@ -3,6 +3,7 @@
 Start with a fixed pose, weapon and balance. With or without a moving threat,
 the player must walk to the Station, pay through the UI and finish the drink.
 """
+import math
 import time
 
 import _common as common
@@ -27,12 +28,13 @@ def run(ctx):
     run_trip(ctx, pressure=False)
 
 
-def run_trip(ctx, *, pressure):
+def run_trip(ctx, *, pressure, approach=False):
+    funds = 1460 if approach else 1580
     with ctx.step("arrange"):
-        common.arrange_solo(ctx, points=1580, invuln=not pressure)
+        common.arrange_solo(ctx, points=funds, invuln=not pressure)
         ctx.wait_event("BZ_EVENT", "ROUND_START", since=ctx.tail.map_cursor(), timeout_s=60)
         ctx.send("give_weapon zombie_gewehr43")
-        if pressure:
+        if pressure and not approach:
             common.stand_at(ctx, common.FACTORY_OPEN_FLOOR, 155)
             ctx.send("spawn_zombie_at -183 -190 1 chaser")
         else:
@@ -46,6 +48,26 @@ def run_trip(ctx, *, pressure):
         bot.world.balance = int(ctx.probe("hud")["score"])
         bot.set_order({"goal": "center", "style": "aggressive"})
         ctx.capture("courtyard")
+    if approach:
+        with ctx.step("move_before_affordable"):
+            # Leave the AI pinned until the controller has stopped short
+            # of the kiosk. All additional funds must come from combat.
+            start = ctx.tail.cursor()
+            deadline = time.monotonic() + 45
+            stopped = False
+            try:
+                while time.monotonic() < deadline:
+                    bot.tick()
+                    if (bot.world.sample and math.dist(bot.world.sample.eye[:2], (-293, -140)) <= 150
+                            and not bot.active_goal and not bot._held_keys):
+                        stopped = True
+                        break
+            finally:
+                ctx.input.release_all()
+            ctx.require("stopped_near_station", stopped, str(bot.world.sample))
+            ctx.require("no_early_spend", ctx.probe("hud")["score"] == str(funds))
+            ctx.require("no_early_menu", not ctx.tail.events_since(start, "BZ_EVENT", "STATION_OPEN"))
+            ctx.send("spawn_zombie_at -40 -260 1 chaser 150")
     with ctx.step("walk_and_buy"):
         cursor = ctx.tail.cursor()
         if pressure:
@@ -58,18 +80,19 @@ def run_trip(ctx, *, pressure):
             ctx.input.release_all()
         rows = finite_replay.load_trace(player.out / "trace.jsonl")
         common.record(ctx, "shopping", dict(ticks=len(rows), purchases=bot.purchases))
-        ctx.require("selected_perk", bool(rows) and rows[0]["context"]["goal"] == "station:perks:perk:quick_revive",
+        expected = "approach:perks:quick_revive" if approach else "station:perks:perk:quick_revive"
+        ctx.require("selected_perk", bool(rows) and rows[0]["context"]["goal"] == expected,
                     str(rows[0]["context"] if rows else "no samples"))
         ctx.require("walked", any(row["dispatched"]["keys"] for row in rows))
         receipts = ctx.tail.events_since(cursor, "BZ_EVENT", "STATION_PURCHASE")
         ctx.require("one_receipt", len(receipts) == 1, str([event.raw for event in receipts]))
-        balance = 80
+        balance = funds - 1500
         if pressure:
             awards = [e for e in ctx.tail.events_since(cursor, "BZT", "COMBAT_SCORE")
                       if e.offset < receipts[0].offset]
             ctx.require("kill_before_purchase", any(e.matches(event="death") for e in awards))
             ctx.require("combat_on_route", any(
-                row["context"]["combat_enabled"] and row["context"]["goal"] and
+                row["context"]["combat_enabled"] and (approach or row["context"]["goal"]) and
                 row["dispatched"]["weapon_action"] in ("knife", "fire", "ads_fire") for row in rows))
             balance += sum(int(e.fields["points"]) for e in awards)
             common.record(ctx, "combat_awards", [e.fields for e in awards])

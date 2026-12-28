@@ -166,6 +166,9 @@ prepare_stage_lobby_handoff( next_map )
 		}
 	}
 	maps\_gauntlet_log::emit( "LOBBY_HANDOFF", "path=stage_clear;step=players_frozen;players=" + players.size + ";stations_closed=" + stations_closed + ";next_map=" + next_map );
+	// A guest who reconnected during the banner missed the first push.
+	// Refresh the current roster while reliable commands still have time to arrive.
+	push_client_handoff();
 	wait( 1.0 );
 	level.intermission = true;
 

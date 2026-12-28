@@ -62,6 +62,7 @@ WALL_SCAN_INTERVAL_S = 1.2
 WALL_SCAN_SAFE_THREAT_U = 140.0
 NAV_THREAT_UNITS = arbiter.NAV_THREAT_UNITS
 NAV_Z_TOL = 88.0
+HIGH_GROUND_HOLD_S = 3.0
 # Measured from Gewehr turns on the private profile. After the zoom
 # transition, both axes move about 0.04 degrees per count instead of 0.11.
 GEWEHR_ADS_SCALE = 0.04 / abs(nav.YAW_DEG_PER_COUNT)
@@ -183,6 +184,7 @@ class Reflex:
         self._pending_drink = None
         self._interactables_probed = False
         self._next_wall_scan_at = 0.0
+        self._sense_ms = 0
         self._next_shop_at = 0.0
         self._next_perk_at = 0.0
         self._next_rifle_ms = 0
@@ -226,6 +228,13 @@ class Reflex:
     # Read-only runtime sensing (interactables & 16-ray wall scans)
     # ------------------------------------------------------------------
 
+    def _note_probe_time(self, reply) -> None:
+        # Sampling and both map probes happen before we press a new key.
+        # Only the time after the last acknowledgement can count as walking.
+        stamp = reply.ack.fields.get("t")
+        if isinstance(stamp, str) and stamp.isdecimal():
+            self._sense_ms = int(stamp)
+
     def _probe_interactables_once(self) -> None:
         if self._interactables_probed:
             return
@@ -238,6 +247,7 @@ class Reflex:
                 max_presses=1,
                 press_key=lambda key: self.x.press(key, 0.04),
             )
+            self._note_probe_time(reply)
             if reply.ok and reply.probes:
                 self.world.interactables.ingest_probe_records(reply.probe_records(), map_name=self.world.map_name)
                 self.log(
@@ -270,11 +280,12 @@ class Reflex:
                 max_presses=1,
                 press_key=lambda key: self.x.press(key, 0.04),
             )
+            self._note_probe_time(reply)
             if reply.ok and reply.probes:
                 fields = reply.probe_fields()
                 if self.world.spatial.ingest_wall_probe(fields, engine_ms=sample.engine_ms):
                     self.counts["wall_scan"] += 1
-                    return {k: fields[k] for k in ("x", "y", "z", "floor", "walls") if k in fields}
+                    return {k: fields[k] for k in ("x", "y", "z", "floor", "walls", "drops") if k in fields}
         except Exception:
             pass
 
@@ -306,7 +317,7 @@ class Reflex:
 
         if desired and sample is not None and desired in steering.HEADINGS:
             if self._move_anchor is None or self._move_anchor[0] != desired:
-                self._move_anchor = (desired, sample.engine_ms, tuple(float(v) for v in sample.eye))
+                self._move_anchor = (desired, max(sample.engine_ms, self._sense_ms), tuple(float(v) for v in sample.eye))
         else:
             self._move_anchor = None
 
@@ -614,6 +625,19 @@ class Reflex:
         if distance <= NAV_THREAT_UNITS:
             if self._route_interrupted_at is None:
                 self._route_interrupted_at = now
+            # A lateral dodge away from enemies a floor below can strand
+            # us against a railing. Give the loaded starter a brief firing
+            # stop before descending. Combat still owns the camera.
+            if (planned.reason == "arm_starter_weapon" and planned.target.z is not None
+                    and sample.eye[2] - planned.target.z >= planner.STANDING_EYE_HEIGHT
+                    and now - self._route_interrupted_at < HIGH_GROUND_HOLD_S
+                    and distance >= steering.AHEAD_DIST and sample.clip > 0 and not self.world.reloading
+                    and sample.targets and all(sample.eye[2] - t.position[2] >= NAV_Z_TOL for t in sample.targets)):
+                return (
+                    arbiter.MovementProposal(keys="", source="navigation", priority=50, reason="hold_high_ground"),
+                    None,
+                    None,
+                )
             return (None, None, None)
 
         if self._route_interrupted_at is not None and self.route is not None:
@@ -635,6 +659,25 @@ class Reflex:
                 None,
                 None,
             )
+
+        # The shortest line to a wall weapon below can run along the
+        # upper railing. Use a measured lower landing while the way is safe.
+        descend = planned.reason == "arm_starter_weapon" or (
+            planned.reason in ("routine_refill", "urgent_refill")
+            and sample.clip + sample.stock <= planner.LOW_AMMO_TOTAL
+        )
+        if (not expired and descend and planned.target.z is not None
+                and sample.eye[2] - planned.target.z >= planner.STANDING_EYE_HEIGHT):
+            bearing = self.world.spatial.descent_heading(
+                sample.eye, (*planned.target.xy, planned.target.z), sample.targets, sample.engine_ms,
+            )
+            if bearing is not None:
+                keys = min(steering.HEADINGS, key=lambda k: abs(
+                    combat.CombatPolicy.wrap(bearing - sample.yaw - steering.HEADINGS[k])))
+                if keys != self._blocked_key:
+                    return arbiter.MovementProposal(
+                        keys=keys, source="navigation", priority=38, reason="nav_descent",
+                    ), None, None
 
         # If an obstacle sits directly between us and a distant goal (sensed by 16-ray
         # wall scan or a recent Navigator side-step), let OpenSpaceSteerer flow around
@@ -692,6 +735,10 @@ class Reflex:
                 self.route = None
                 return (None, None, None)
             self.log("route", name=self.active_goal.target.name, result="arrived", eye=sample.eye)
+            if self.active_goal.interact_action is None:
+                self.active_goal = None
+                self.route = None
+                return (None, None, None)
             # Level pitch slightly before interacting if looking steeply up/down.
             if abs(sample.pitch) > 12.0:
                 dy = max(-180, min(180, round(-sample.pitch / 0.11)))
@@ -783,6 +830,7 @@ class Reflex:
 
         # 2. Passive read-only sensing (interactables once per stage; wall scans on new cells).
         distance = min((math.dist(t.position, sample.eye) for t in sample.targets), default=math.inf)
+        self._sense_ms = sample.engine_ms
         self._probe_interactables_once()
         wall_scan = self._maybe_scan_walls(sample, distance, now)
 

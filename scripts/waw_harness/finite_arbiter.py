@@ -38,6 +38,8 @@ SEMI_UNSPENT_LIMIT = 4
 # Both Der Riese traces put the Gewehr weapon_fired notification two
 # 50 ms game frames after the hipfire sample.
 GEWEHR_FIRE_DELAY_MS = 100
+RIFLE_HIPFIRE_HALF_WIDTH = 9.0
+RIFLE_HIPFIRE_YAW_CAP = 12.0
 INTERACT_SAFE_THREAT_UNITS = 235.0
 # The planner stops proposing combat aim outside this radius when navigating.
 # A larger camera exclusion zone would reject the only available turn.
@@ -858,8 +860,8 @@ class CombatProposer:
         # 5. Close-range passing hipfire shots (while strafing or fighting close with close_fire guns).
         if use_close_gun and sample.clip > 0 and self.reload_at is None:
             max_close = 220.0 if profile.family == "automatic" else 165.0
-            half_width = 16.0 if profile.family == "automatic" else 9.0
-            yaw_cap = 18.0 if profile.family == "automatic" else 12.0
+            half_width = 16.0 if profile.family == "automatic" else RIFLE_HIPFIRE_HALF_WIDTH
+            yaw_cap = 18.0 if profile.family == "automatic" else RIFLE_HIPFIRE_YAW_CAP
             for candidate in sorted(visible, key=lambda t: (math.dist(t.position, sample.eye), t.entity)):
                 cand_dist = math.dist(sample.eye, candidate.position)
                 if cand_dist > max_close:
@@ -996,8 +998,13 @@ class CombatProposer:
                         angular_error_deg=angular_error,
                     ),
                 )
+            # Evasion keeps the rifle at the hip even outside the passing
+            # cone. Relative motion during the click still shifts the target.
+            aim = None
+            if evading and base == "gewehr43":
+                aim = self._passing_aim(previous, sample, target, RIFLE_HIPFIRE_HALF_WIDTH, RIFLE_HIPFIRE_YAW_CAP)
             return (
-                None,
+                aim,
                 WeaponProposal(
                     action="fire",
                     entity=target.entity,

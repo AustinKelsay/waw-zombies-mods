@@ -89,6 +89,71 @@ class GoalPlannerTests(unittest.TestCase):
         self.assertEqual(g2.kind, "stock_wall")
         self.assertEqual(g2.item, "thompson")
 
+    def test_idle_carbine_approaches_first_perk_without_opening_the_menu(self):
+        # Der Riese 20261228T073413. At 1,370 points we stood 835 units
+        # away for 25 game seconds. At 1,500 the nearest enemy was 134 away.
+        w = world_mod.WorldState(map_name="nazi_zombie_factory", balance=1370)
+        w.interactables.ingest_probe_records([{"group": "stations", "list": "perks/-293,-140,-2"}])
+        gp = planner.GoalPlanner()
+        order = {"goal": "center", "style": "aggressive"}
+
+        def plan(eye=(212, 525, 57), targets=()):
+            sample = _sample("zombie_gewehr43", 4, 113, eye=eye, targets=targets)
+            return gp.plan(w, sample, order, now=10)
+
+        trip = plan()
+        self.assertIsNotNone(trip)
+        self.assertEqual(trip.key, "approach:perks:quick_revive")
+        self.assertIsNone(trip.interact_action)
+        self.assertEqual(trip.cost, 0)
+        self.assertEqual(trip.target.radius, 150)
+        self.assertIsNone(plan(targets=(ZombieTarget(1, (301, 192, 111)),)))
+        self.assertEqual(plan().key, trip.key)
+        self.assertIsNone(plan(eye=(-143, -140, 57)))
+        self.assertIsNone(plan(eye=(-280, -140, 57)))
+        w.balance = 1500
+        buy = plan(eye=(-143, -140, 57))
+        self.assertEqual((buy.interact_action, buy.item, buy.cost), ("station", "quick_revive", 1500))
+
+    def test_first_perk_approach_respects_orders_prices_ammo_and_blockers(self):
+        w = self._world_with_map()
+        w.balance = 1300
+        gp = planner.GoalPlanner()
+        sample = _sample("m1carbine", 10, 90)
+
+        def plan(held=sample, **overrides):
+            return gp.plan(w, held, {"goal": "center", **overrides}, now=10)
+
+        trip = plan(goal="carbine")
+        self.assertIsNotNone(trip)
+        self.assertEqual(trip.kind, "approach")
+        for order in ({"goal": "hold"}, {"perk": "juggernog"}, {"first": "juggernog"}, {"goal": "perks"}):
+            self.assertIsNone(plan(**order))
+        w.balance = 1299
+        self.assertIsNone(plan())
+        w.price_pct = 75
+        self.assertEqual(plan().cost, 1125)
+        w.price_pct = 100
+        w.balance = 1400
+        w.reloading = True
+        self.assertIsNone(plan())
+        w.reloading = False
+        w.perks.add("juggernog")
+        self.assertIsNone(plan())
+        w.perks.clear()
+        self.assertEqual(plan(_sample("m1carbine", 10, 20)).reason, "routine_refill")
+        self.assertIsNone(plan(_sample("m1carbine", 0, 90)))
+        self.assertIsNone(plan(_sample("m1carbine", 10, 90, eye=(0, 0, 200))))
+        gp.note_unreachable(trip.key, now=9, reason="time_cap")
+        self.assertIsNone(plan())
+        gp.reset()
+        w.interactables.ingest_probe_records([{"group": "barriers", "list": "door/0/1/-90,100,60/0/750"}])
+        self.assertIsNone(plan())
+        w.interactables.mark_barrier_open("door", "0/1")
+        self.assertEqual(plan(), trip)
+        w.interactables.ingest_roguelite_machine("quick_revive", -80, 10, 24)
+        self.assertIsNone(plan())
+
     def test_side_door_does_not_block_affordable_perk_across_factory_courtyard(self):
         # Der Riese, end of round two. The door is almost perpendicular to
         # the Station trip. The player can cross the yard without buying it.
@@ -196,6 +261,29 @@ class GoalPlannerTests(unittest.TestCase):
         self.assertEqual(g.item, "m1carbine")
         self.assertTrue(g.payload["owned"])
         self.assertEqual(g.reason, "urgent_refill")
+
+    def test_low_ammo_can_use_a_measured_descent_to_the_rifle_wall(self):
+        # Round 4 started with 29 rounds on the upper platform. The wall
+        # was 97 units below eye height, just beyond the same-floor cutoff.
+        w = world_mod.WorldState(map_name="nazi_zombie_factory", balance=1510, round_number=4)
+        w.interactables.ingest_probe_records([{"group": "stock_walls", "list": "zombie_gewehr43/61,521,65"}])
+        w.perks.add("quick_revive")
+        gp = planner.GoalPlanner()
+
+        def plan(stock, targets=()):
+            shot = _sample("zombie_gewehr43", 10, stock, eye=(8, 242, 162), targets=targets)
+            return gp.plan(w, shot, {"goal": "center"}, now=10)
+
+        self.assertIsNone(plan(19))
+        w.spatial.record_wall_scan(8, 242, 152, 102, [400] * 16, drops=(0, 0, 104) + (0,) * 13)
+        refill = plan(19)
+        self.assertIsNotNone(refill)
+        self.assertEqual((refill.reason, refill.item, refill.cost), ("routine_refill", "gewehr43", 300))
+        self.assertEqual(plan(0).reason, "urgent_refill")
+        self.assertIsNone(plan(21))
+        self.assertIsNone(plan(19, (ZombieTarget(7, (100, 350, 45)),)))
+        w.balance = 299
+        self.assertIsNone(plan(0))
 
     def test_optional_refill_waits_for_a_clear_approach(self):
         # Der Riese, round 3. At 247150 the closest zombie went from

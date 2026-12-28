@@ -314,6 +314,32 @@ class TestClientHandoff(unittest.TestCase):
         gsc.call(TRANSITION, "push_client_handoff")
         self.assertEqual(player.client_dvars, {})
 
+    def test_reconnect_during_banner_gets_readout_before_lobby_settle_wait(self) -> None:
+        class LobbyRuntime(TransitionRuntime):
+            def _call_builtin(self, name_lower, args, line):
+                if name_lower == "wait":
+                    self.readout_at_wait = self.players[1].client_dvars.copy()
+                return super()._call_builtin(name_lower, args, line)
+
+        gsc = LobbyRuntime(systemlink="1")
+        host, original = self._player(gsc, 0), self._player(gsc, 1)
+        gsc.call(TRANSITION, "latch_session_mode")
+        info = gsc.call(RULES, "get_stage_info", 2, "nazi_zombie_asylum", 7, 12)
+        gsc.call(STATE, "set_lobby_handoff_dvars", info)
+        gsc.call(TRANSITION, "push_client_handoff")
+
+        # A new connection in the same slot did not receive the pre-banner commands.
+        gsc.players.remove(original)
+        self._player(gsc, 1)
+        gsc.transition_to("nazi_zombie_asylum")
+        self.assertEqual(gsc.readout_at_wait, {
+            "gauntlet_next_map": "nazi_zombie_asylum",
+            "gauntlet_next_display": "Verruckt",
+            "gauntlet_lobby_status": "NEXT STAGE: C1 S2 - Verruckt (Starting R7)",
+        })
+        self.assertEqual(host.client_dvars, {})
+        self.assertEqual(gsc.engine_calls, _lobby_handoff("nazi_zombie_asylum"))
+
     def test_stage_clear_pushes_before_the_banner_wait(self) -> None:
         # Reliable client commands need server frames; none run after exitLevel().
         source = (MOD_ROOT / "maps" / "_gauntlet_mode.gsc").read_text(encoding="latin1")

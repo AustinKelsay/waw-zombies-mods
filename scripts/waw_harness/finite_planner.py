@@ -26,6 +26,8 @@ STARTER_FLOOR_MARGIN = 8.0
 STANDING_EYE_HEIGHT = 60.0
 WALL_INTERACT_RADIUS = 30.0
 STATION_INTERACT_RADIUS = 48.0
+PERK_APPROACH_RADIUS = 150.0
+PERK_APPROACH_SHORTFALL = 200
 BARRIER_INTERACT_RADIUS = 62.0
 BOX_INTERACT_RADIUS = 46.0
 
@@ -56,11 +58,11 @@ class PlannedGoal:
     """One concrete, verifiable objective selected for navigation & interaction."""
 
     key: str
-    kind: str               # station | wallbuy | stock_wall | box | barrier | roguelite
+    kind: str               # approach | station | wallbuy | stock_wall | box | barrier | roguelite
     item: str               # canonical item / weapon / barrier key
     target: nav.Target      # 3D floor="any" destination
     cost: int
-    interact_action: str    # matches finite_arbiter.VALID_INTERACT_ACTIONS
+    interact_action: str | None  # None for movement only
     payload: dict[str, Any] = field(default_factory=dict)
     reason: str = ""
 
@@ -215,20 +217,21 @@ class GoalPlanner:
         now: float,
         *,
         save_combined: bool = True,
+        measured_descent: bool = False,
     ) -> PlannedGoal | None:
-        """Return ``goal`` if reachable on our floor, or its gating barrier if needed & affordable."""
+        """Return ``goal`` if directly reachable, or its gating barrier if needed & affordable."""
         if self._is_backed_off(goal.key, now):
             return None
-        same_floor = _same_floor(_target_z(dest), eye[2])
+        reachable = measured_descent or _same_floor(_target_z(dest), eye[2])
         needs_barrier = (
-            not same_floor
+            not reachable
             or goal.key in self._needs_barrier_for
             or self._ray_clearly_blocked_by_barrier(world, eye, dest, now)
         )
         if needs_barrier:
             barrier = self._find_gating_barrier(world, eye, dest, now)
             if barrier is None:
-                return goal if same_floor and world.balance >= goal.cost else None
+                return goal if reachable and world.balance >= goal.cost else None
             b_cost = barrier.cost if barrier.cost is not None else 1000
             required = b_cost + goal.cost + goal.payload.get("reserve", 0) if save_combined else b_cost
             if world.balance < required:
@@ -290,7 +293,16 @@ class GoalPlanner:
             payload={"item": item, "owned": owned, "cost": cost},
             reason=reason,
         )
-        return self._gate_or_return(world, eye, obj, goal, now, save_combined=save_combined)
+        descent = False
+        if (owned and reason in ("routine_refill", "urgent_refill")
+                and sample.clip + sample.stock <= LOW_AMMO_TOTAL and eye[2] - obj.z > SAME_FLOOR_Z_TOL):
+            descent = world.spatial.descent_heading(
+                eye, (*obj.xy, obj.z), sample.targets, sample.engine_ms,
+            ) is not None
+            if not descent:
+                return None
+        return self._gate_or_return(world, eye, obj, goal, now, save_combined=save_combined,
+                                    measured_descent=descent)
 
     def _refill_reserve(self, world: WorldState, sample: Any) -> int:
         base = catalog.normalize_weapon_base(sample.weapon)
@@ -303,6 +315,12 @@ class GoalPlanner:
         if base in STARTER_PISTOLS or base not in catalog.STOCK_WALL_COSTS:
             return None
         obj = world.interactables.nearest("stock_wall", eye, item=base, same_floor_tol=SAME_FLOOR_Z_TOL)
+        if obj is None and sample.clip + sample.stock <= LOW_AMMO_TOTAL:
+            # A lower wall is usable only with a measured landing. The
+            # stock wall goal verifies it before authorizing the trip.
+            lower = world.interactables.nearest("stock_wall", eye, item=base, same_floor_tol=None)
+            if lower and lower.z < eye[2]:
+                return lower
         if obj is None:
             return None
         profile = catalog.classify_weapon(sample.weapon)
@@ -397,6 +415,36 @@ class GoalPlanner:
                 continue
             return spec
         return None
+
+    def _approach_first_perk(
+        self,
+        world: WorldState,
+        sample: Any,
+        eye: tuple[float, float, float],
+        order: dict[str, Any],
+        now: float,
+    ) -> PlannedGoal | None:
+        """Use a quiet stretch to shorten the next trip, without spending or opening a menu."""
+        if (world.perks or sample.targets or world.reloading or sample.clip <= 0
+                or sample.clip + sample.stock <= LOW_AMMO_TOTAL
+                or "perk" in order or "first" in order or world.interactables.find("roguelite")):
+            return None
+        price = catalog.station_price(catalog.STANDARD_PERK_COSTS["quick_revive"], world.price_pct)
+        if not 0 < price - world.balance <= PERK_APPROACH_SHORTFALL:
+            return None
+        key = "approach:perks:quick_revive"
+        if self._is_backed_off(key, now):
+            return None
+        station = world.interactables.nearest("station", eye, item="perks", same_floor_tol=None)
+        if (station is None or not _same_floor(_target_z(station), eye[2])
+                or math.dist(eye[:2], station.xy) <= PERK_APPROACH_RADIUS
+                or self._ray_clearly_blocked_by_barrier(world, eye, station, now)):
+            return None
+        return PlannedGoal(
+            key=key, kind="approach", item="quick_revive", cost=0, interact_action=None,
+            target=_make_target("station_perks", station, PERK_APPROACH_RADIUS),
+            reason="approach_first_perk",
+        )
 
     def _perk_goal(
         self,
@@ -579,7 +627,7 @@ class GoalPlanner:
         eye = (float(sample.eye[0]), float(sample.eye[1]), float(sample.eye[2]))
         base_weapon = catalog.normalize_weapon_base(sample.weapon)
 
-        # 0. Urgent ammo refill on our currently held same-floor wall weapon always wins.
+        # 0. Urgent ammo refill on our currently held reachable wall weapon always wins.
         if now >= next_shop_at and sample.clip + sample.stock <= URGENT_AMMO_TOTAL:
             refill_obj = self._needs_ammo_refill(world, sample, eye)
             if refill_obj is not None:
@@ -653,6 +701,9 @@ class GoalPlanner:
                 return refill
             if perk is not None and perk.kind != "barrier":
                 return perk
+            if (perk is None and refill is None and goal_name in ("center", "carbine")
+                    and base_weapon in CARBINE_WALLS):
+                return self._approach_first_perk(world, sample, eye, order, now)
             return refill or perk
         if refill is not None:
             return refill

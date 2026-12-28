@@ -2564,6 +2564,7 @@ bz_special_try_activate_portal( player )
 	portal.bz_duration = duration;
 	portal.bz_fx_name = fx_name;
 	portal.bz_teleport_count = 0;
+	portal.bz_arrivals = [];
 
 	// Cover the entire trigger on a close throw. A recent warp through
 	// a teammate's portal can already have a longer lock.
@@ -2663,21 +2664,35 @@ bz_special_portal_tick( portal, owner )
 		{
 			continue;
 		}
+		// A portal over spawn must not restart the warp every 1.5 seconds.
+		// Check exits even during the lock so a real re-entry still works.
+		slot = p GetEntityNumber();
+		dist = Distance( p.origin, portal.origin );
+		if ( IsDefined( portal.bz_arrivals[slot] ) && portal.bz_arrivals[slot] == p )
+		{
+			if ( dist > radius )
+			{
+				portal.bz_arrivals[slot] = undefined;
+			}
+			continue;
+		}
 		if ( IsDefined( p.bz_portal_warp_lock_until ) && now < p.bz_portal_warp_lock_until )
 		{
 			continue;
 		}
 
-		dist = Distance( p.origin, portal.origin );
 		if ( dist <= radius )
 		{
-			slot = p GetEntityNumber();
 			dest = bz_special_resolve_spawn_destination( p, slot );
 			if ( !IsDefined( dest ) || !IsDefined( dest.origin ) )
 			{
 				continue;
 			}
 			p SetOrigin( dest.origin );
+			if ( Distance( dest.origin, portal.origin ) <= radius )
+			{
+				portal.bz_arrivals[slot] = p;
+			}
 			if ( IsDefined( dest.angles ) )
 			{
 				p SetPlayerAngles( dest.angles );

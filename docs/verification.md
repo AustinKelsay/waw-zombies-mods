@@ -116,6 +116,31 @@ awards. Both scenarios require a real solo charge after the drink finishes.
 The player can still lose a bottle and receive a refund between payment and
 activation. Neither check measures survival from a fresh pistol start.
 
+Three more opt-in scenarios exercise the approach to a purchase on Der Riese.
+Use the same command with the following scenario IDs.
+
+- `finite_approach_factory` starts 40 points short of Quick Revive. The bot
+  must walk toward the kiosk before seeing an enemy, keep the menu closed,
+  earn the difference in combat and finish the drink with one solo charge.
+  Under a center or carbine order, a loaded Gewehr or M1 with ample reserve
+  lets the bot close the distance during a lull when it is within 200 points
+  of its first Quick Revive. An explicit perk list or first purchase takes
+  precedence.
+- `finite_platform_factory` starts on the spawn platform with a Colt, 650
+  points and two attackers below. The bot must reach the lower floor with
+  at most two upper-floor stalls, fight and spend 600 points on the Gewehr.
+  Reported descent time uses the engine clock. Map probes completed before
+  keydown no longer count toward the time spent walking into a wall.
+  Each new wall scan also records floor drops 128 units out along the 16
+  rays in `context.wall_scan.drops`. The controller looks for a landing near
+  the goal height and avoids blocked rays, steep drops and nearby enemies.
+  Older traces without this field still replay.
+- `finite_refill_factory` starts above the same wall with a loaded Gewehr,
+  no reserve and 1,510 points. The bot must use the measured descent and pay
+  exactly 300 points for ammo, leaving 1,210. With 30 rounds or fewer, the
+  controller can consider a lower wall beyond the usual floor tolerance
+  when the floor probes show a way down.
+
 Run `python3 scripts/run_scenarios.py --skip-build --scenario finite_crowd_factory --retries 0`
 for a close fight with damage enabled. Four moving zombies start in front of
 the Gewehr-equipped player on Der Riese. The trace must show four targets
@@ -1296,6 +1321,8 @@ WAW_STRICT_KNOWN_ISSUES=129,122 python3 scripts/verify_e2e.py --skip-build --tie
 `tests/test_bz_variants.py` covers the Zombie Variant rules offline (health formula, round-10, map and Classic gates, aliasing, regular-damage hits, round hold, anti-stall, kill points). On the rig, both `nightly`, Enhanced Mode on Der Riese:
 
 - `pack_leader_factory`: `dog_round 10`, round 1 cleared with real knife kills, then in Hellhound Round 10: one `BZ_EVENT|VARIANT|...;event=spawn;health=8360`, a run cycle until it is past a window, the round still open 15 s after the last knifed hound, a landed `event=hit` at regular zombie damage (`damage` equals `base`) with its 2D reach (`dist`) under `ai_meleeRange 100` (host on `invuln 2`), `event=unstuck` within 25 s while pinned, a grabbed Nuke and Insta-Kill (plus a real body shot) leaving it alive, then a real shot kill (`event=death;points=500;last=1`), the stock Max Ammo and its Bonus Points (`event=reward;dropped=1`) at its death spot, and round 11.
+- Run `--scenario portal_spawn_factory` explicitly to buy and throw a Portal Grenade beside the solo spawn. A player still inside the portal after the warp lock expires must have warped once. Leaving and entering again must cause a second warp.
+- `bonus_points_factory` and `bonus_points_sumpf` check the pickup against both the spendable balance and the earned score used for match stats. The test HUD probe reports `earned` only when stock initializes it.
 - `pack_leader_kit_factory` (`#270`): `dog_round 10`, the Assassin bought at the Class Altar, round 1 and the hounds cleared, the Pack Leader let in to hunt. Then: one real Cryo shot leaves it at half its `rate` with `cryo=1`, still moving and with `ignoreall` untouched; a real Portal Grenade throw opens the portal on it and warps only the host (`SPECIAL_PORTAL_TELEPORT`); a real War Club swing damages it and knocks back only a fresh regular zombie beside it (`SPECIAL_WAR_CLUB_SMASH;knockbacks=1`); a real run (held W) slips through a pinned regular zombie (`probe players` `ghost=1`) but never through the Pack Leader (`ghost=0`); then a real shot kill.
 - `pack_leader_round6_factory`: `dog_round 6`; hounds spawn, `event=skip;reason=round`, and no Pack Leader.
 - `pack_leader_readable_factory` (`#269`): Hellhound Round 10 as above. Asserts `event=fx;eye=1;trail=1;lightning=1` and `event=hud;state=show` (probe `hud=1;bar_w=120`). Set just over half health, the bar reads 60 of 120, and a real body shot shrinks it. Then, with hounds still to come and `fill_powerup_cap`, a real shot kill logs `event=hud;state=clear;reason=death`, `event=reward;dropped=1;moved=0` at the death spot, and `POWERUP_DROP;forced=1` at the cap. Stepping in pays 500. Frames: `pack_leader_spawn_lightning`, `pack_leader_fx_hud`, `pack_leader_hud_half`, `pack_leader_hud_damaged` and `pack_leader_bonus_points`.

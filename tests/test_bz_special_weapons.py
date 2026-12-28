@@ -1369,6 +1369,38 @@ class TestBladeBoomerangSpecialWeapon(unittest.TestCase):
 class TestPortalGrenadeSpecialWeapon(unittest.TestCase):
     """Seam 4: Portal Grenade +actionslot 2 binding, cooldown/charges, squad warp & zombie exclusion."""
 
+    def test_portal_over_spawn_requires_exit_before_another_warp_per_player(self) -> None:
+        _, gsc, owner = _setup_special_env()
+        self.assertTrue(_wall_buy(gsc, owner, "portal_grenade"))
+        portal = gsc.call(BZ_SPECIAL_MOD, "bz_special_try_activate_portal", owner)
+        guest = SpecialFakeEntity("guest", ent_num=1, is_player=True)
+        gsc.players.append(guest)
+        # Both spawn offsets (+36 and -36) land inside this portal.
+        for player in (owner, guest):
+            player.set_field("bz_initial_spawn_origin", GscArray([220, 0, 0]))
+        owner.set_pos(*portal.get_pos())
+        guest.set_pos(500, 0, 0)
+
+        def tick(ms):
+            gsc.sim_time_ms = ms
+            return gsc.call(BZ_SPECIAL_MOD, "bz_special_portal_tick", portal, owner)
+
+        self.assertEqual(tick(100), 1)
+        self.assertEqual(owner.get_pos(), (256, 0, 2))
+        self.assertEqual(tick(1600), 0)  # Transport effect expires while still inside.
+        guest.set_pos(*portal.get_pos())
+        self.assertEqual(tick(1700), 1)
+        self.assertEqual(guest.get_pos(), (184, 0, 2))
+        guest.set_pos(317, 0, 2)
+        self.assertEqual(tick(1800), 0)  # Leave during the lock.
+        guest.set_pos(*portal.get_pos())
+        self.assertEqual(tick(3100), 0)
+        self.assertEqual(tick(3200), 1)
+        self.assertEqual(tick(7900), 0)
+        self.assertEqual(owner.transported_calls, [1.5])
+        self.assertEqual(guest.transported_calls, [1.5, 1.5])
+        self.assertEqual(owner.bz_portal_charges, 1)
+
     def test_disconnect_removes_only_the_departing_players_portal(self) -> None:
         _, gsc, owner = _setup_special_env()
         guest = SpecialFakeEntity("guest", ent_num=1, is_player=True)

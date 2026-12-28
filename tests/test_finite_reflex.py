@@ -94,6 +94,67 @@ class GenericReflexTests(unittest.TestCase):
         self.x.move_relative.assert_called_once()
         self.assertTrue(replay_mod.replay_trace(rows)[0]["matches_recorded"])
 
+    def test_starter_trip_uses_measured_descent_before_the_railing(self):
+        bot = self.reflex
+        target = reflex_mod.nav.Target("rifle", 61, 521, 65, 30, floor="any")
+        goal = Mock(key="stock_wall:gewehr43", target=target, reason="arm_starter_weapon")
+        bot.goal_planner.plan = Mock(return_value=goal)
+        bot.world.spatial.record_wall_scan(23, 99, 143, 93, [400] * 16, drops=(95,) * 3 + (0,) * 13)
+        sample = _make_sample(eye=(23, 99, 153), yaw=85, weapon="zombie_colt")
+        move, aim, use = bot._propose_navigation(sample, 310, 1.0, "aggressive", set())
+        self.assertEqual((move.reason, move.keys, aim, use), ("nav_descent", "wd", None, None))
+        self.assertEqual(bot.active_goal, goal)
+
+    def test_only_lower_threats_interrupt_wall_trip_without_lateral_drift(self):
+        # The first combat tick on the Dec 28 Der Riese wall trip. Strafing
+        # left here carried the player into the rail at y=446, still upstairs.
+        bot = self.reflex
+        bot.set_order({"goal": "center", "style": "aggressive"})
+        bot.world.interactables.ingest_probe_records([
+            {"group": "stock_walls", "list": "zombie_m1carbine/480,31,129|zombie_gewehr43/61,521,65"},
+        ], map_name=bot.world.map_name)
+        bot.world.spatial.record_wall_scan(31, 191, 143, 93, [400, 355, 400, 400, 295, 300] + [400] * 10)
+        below = (ZombieTarget(683, (138, 360, 45)), ZombieTarget(682, (150, 405, 44)))
+        sample = _make_sample(seq=900, engine_ms=53000, eye=(30, 187, 153), yaw=84.87,
+                              weapon="zombie_colt", clip=6, stock=24, targets=below)
+        with patch.object(reflex_mod.combat, "sample_game", return_value=sample), \
+             patch.object(reflex_mod.time, "monotonic", return_value=sample.ended):
+            bot.tick()
+        rows = replay_mod.load_trace(self.out / "trace.jsonl")
+        self.assertEqual(rows[0]["context"]["goal"], "stock_wall:gewehr43")
+        self.assertEqual(rows[0]["dispatched"]["keys"], "")
+        self.assertTrue(rows[0]["context"]["combat_enabled"])
+        self.assertEqual(rows[0]["plan"]["aim"]["source"], "combat")
+        self.assertTrue(replay_mod.replay_trace(rows)[0]["matches_recorded"])
+
+    def test_stop_above_wall_is_brief_and_yields_to_same_floor_or_close_threats(self):
+        bot = self.reflex
+        target = reflex_mod.nav.Target("wall_gewehr43", 61, 521, 65, 28, face=True, floor="any")
+        goal = Mock(key="stock_wall:gewehr43", target=target, reason="arm_starter_weapon")
+        bot.goal_planner.plan = Mock(return_value=goal)
+        below = ZombieTarget(1, (138, 360, 45))
+
+        def move(now, targets=(below,), clip=6):
+            sample = _make_sample(eye=(30, 187, 153), weapon="zombie_colt", clip=clip, targets=targets)
+            nearest = min(math.dist(t.position, sample.eye) for t in targets)
+            return bot._propose_navigation(sample, nearest, now, "aggressive", set())[0]
+
+        self.assertEqual(move(10).reason, "hold_high_ground")
+        self.assertIsNone(move(10.1, targets=(below, ZombieTarget(2, (190, 187, 153)))))
+        self.assertIsNone(move(10.2, targets=(ZombieTarget(1, (70, 187, 45)),)))
+        self.assertIsNone(move(10.3, clip=0))
+        self.assertIsNone(move(13.1))
+
+    def test_walk_only_approach_finishes_without_aiming_or_using_station(self):
+        bot = self.reflex
+        goal = Mock(key="approach:perks", target=reflex_mod.nav.Target("approach", 0, 0, 60, 50),
+                    interact_action=None)
+        bot.goal_planner.plan = Mock(return_value=goal)
+        proposals = bot._propose_navigation(_make_sample(pitch=36), math.inf, 10, "aggressive", set())
+        self.assertEqual(proposals, (None, None, None))
+        self.assertIsNone(bot.route)
+        self.assertIsNone(bot.active_goal)
+
     def test_obstacle_bypass_respects_route_deadline_across_combat(self):
         bot = self.reflex
         goal = Mock(key="station:perks:perk:quick_revive", target=reflex_mod.nav.target("station_perks"))
@@ -332,6 +393,23 @@ class GenericReflexTests(unittest.TestCase):
         penalty = bot.world.spatial.stall_penalty
         self.assertGreater(penalty(blocked.eye, math.pi / 2, 1600), 0)
         self.assertEqual(penalty(blocked.eye, 0, 1600), 0)
+
+    def test_probe_time_before_keydown_does_not_count_as_walking(self):
+        # The first platform sample preceded the walls reply by 100 game ms.
+        # The next stationary sample came just before the first forward step.
+        bot = self.reflex
+        fields = dict(x="23", y="99", floor="93", walls=",".join(["400"] * 16))
+        reply = Mock(ok=True, probes=True)
+        reply.probe_fields.return_value = fields
+        reply.ack.fields = {"t": "10950"}
+        bot.ctx.bridge.send = Mock(return_value=reply)
+        first = _make_sample(engine_ms=10850, eye=(23, 99, 153), yaw=85)
+        bot._maybe_scan_walls(first, 310, 1.0)
+        bot._apply_movement(reflex_mod.arbiter.MovementProposal(keys="w"), first)
+        bot._update_stall_detector(_make_sample(engine_ms=11050, eye=first.eye, yaw=85))
+        self.assertIsNone(bot._blocked_key)
+        bot._update_stall_detector(_make_sample(engine_ms=11150, eye=first.eye, yaw=85))
+        self.assertEqual(bot._blocked_key, "w")
 
     def test_stall_window_starts_at_last_progress(self):
         bot = self.reflex

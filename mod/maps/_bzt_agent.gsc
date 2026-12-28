@@ -1813,7 +1813,13 @@ bzt_agent_probe_hud( p )
 	{
 		status = p.bz_perks_hud_text;
 	}
-	return "score=" + bzt_agent_int_field( p.score ) + ";round=" + bzt_agent_int_field( level.round_number ) +
+	// Later maps maintain a separate earned score for the match tally.
+	earned = "";
+	if ( IsDefined( p.stats ) && IsDefined( p.stats["score"] ) )
+	{
+		earned = ";earned=" + Int( p.stats["score"] );
+	}
+	return "score=" + bzt_agent_int_field( p.score ) + earned + ";round=" + bzt_agent_int_field( level.round_number ) +
 		";prompt=" + prompt + ";prompt_hud=" + bzt_agent_bool( prompt_hud ) +
 		";station_open=" + bzt_agent_bool( open ) + ";station=" + station + ";menu=" + menu +
 		";status=" + bzt_agent_dash( status ) + bzt_agent_probe_perk_icons( p );
@@ -2255,6 +2261,7 @@ bzt_agent_probe_walls( org, p )
 	}
 	eye = ( org[0], org[1], floor_z + 50 );
 	dists = "";
+	drops = "";
 	for ( i = 0; i < 16; i++ )
 	{
 		dir = AnglesToForward( ( 0, i * 22.5, 0 ) );
@@ -2265,8 +2272,23 @@ bzt_agent_probe_walls( org, p )
 			d = Int( tr["fraction"] * 400 );
 		}
 		dists = bzt_agent_csv_add( dists, "" + d );
+
+		// Chest rays can see over railings. Also sample the floor 128u
+		// along clear rays so a lower shop can be approached from a drop.
+		d = 0;
+		if ( IsDefined( tr ) && IsDefined( tr["fraction"] ) && tr["fraction"] >= 0.32 )
+		{
+			pos = eye + ( dir[0] * 128, dir[1] * 128, 0 );
+			down = BulletTrace( pos, pos - ( 0, 0, 256 ), false, p );
+			if ( IsDefined( down ) && IsDefined( down["position"] ) )
+			{
+				pos = down["position"];
+				d = floor_z - Int( pos[2] );
+			}
+		}
+		drops = bzt_agent_csv_add( drops, "" + d );
 	}
-	return "x=" + Int( org[0] ) + ";y=" + Int( org[1] ) + ";floor=" + floor_z + ";walls=" + dists;
+	return "x=" + Int( org[0] ) + ";y=" + Int( org[1] ) + ";floor=" + floor_z + ";walls=" + dists + ";drops=" + drops;
 }
 
 // The wall finder at any point, without moving the player: wallscan x y z (read-only).
