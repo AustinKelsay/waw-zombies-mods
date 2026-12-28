@@ -1,6 +1,8 @@
 import hashlib
 import json
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -72,6 +74,19 @@ class WindowsKit(unittest.TestCase):
                 self.assertIn(b"\r\n", content)
                 self.assertNotIn(b"\n", content.replace(b"\r\n", b""))
                 self.assertEqual(content, (kit.HERE / (stem + ".cmd")).read_bytes())
+
+    def test_history_works_with_v029_updater_file_list(self):
+        # The installed v0.29 updater rejects any new top-level ZIP member.
+        legacy = {"README.md", "play.py", "build.py", "coop.py", "play.cmd", "Setup Kino.cmd",
+                  "Play WaW Zombies (Solo).cmd", "Host Kino Co-op.cmd", "Join Kino Co-op.cmd",
+                  "gui.py", "updater.py", "steam_sync.py", "ui/index.html", "WaW-Zombies.cmd"}
+        kit.package(self.runtime, self.output)
+        with ZipFile(self.output) as archive:
+            self.assertEqual({n for n in archive.namelist() if not n.startswith("runtime/")}, legacy)
+            archive.extractall(self.root / "kit")
+        subprocess.run([sys.executable, "-E", "-s", "-c",
+                        "import gui; assert gui.play.read_history(gui.HERE, []) == []"],
+                       cwd=self.root / "kit", check=True)
 
     def test_only_pinned_release_members_and_runtime(self):
         release = self.root / "release"

@@ -15,12 +15,11 @@ import time
 import webbrowser
 
 if __package__:
-    from . import build, coop, play, run_history, steam_sync, updater
+    from . import build, coop, play, steam_sync, updater
 else:
     import build
     import coop
     import play
-    import run_history
     import steam_sync
     import updater
 
@@ -154,7 +153,7 @@ class Launcher:
             folders.append((game.parent if game.is_file() else game) / "mods")
         logs = [folder / play.MOD / suffix for folder in folders
                 for suffix in ("console.log", "kino/console.log")]
-        return run_history.read(self.root, logs)
+        return play.read_history(self.root, logs)
 
     def updates(self):
         try:

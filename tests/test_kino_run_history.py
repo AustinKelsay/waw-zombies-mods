@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from extras.kino import run_history as history
+from extras.kino import play
 
 START = """      dvar set gauntlet_roguelite 1
       dvar set bz_event BZ_EVENT|BZ_INIT|map=nazi_zombie_factory
@@ -32,7 +32,7 @@ class History(unittest.TestCase):
     def test_merge_packages_and_count_once(self):
         (self.folder / "001.log").write_text(START)
         (self.folder / "002.log").write_text(END)
-        cards = history.read(self.root, [])
+        cards = play.read_history(self.root, [])
         self.assertEqual(len(cards), 1)
         card = cards[0]
         self.assertEqual((card["mode"], card["round"], card["clears"], card["players"]), ("Gauntlet", 7, 1, 2))
@@ -44,24 +44,24 @@ class History(unittest.TestCase):
     def test_steam_retains_only_summary_after_log_replaced(self):
         log = self.root / "console.log"
         log.write_text("WAW1-secret\n" + START)
-        self.assertEqual(history.read(self.root, [log, log])[0]["round"], 5)
+        self.assertEqual(play.read_history(self.root, [log, log])[0]["round"], 5)
         log.write_text(START + END)
-        self.assertEqual(len(history.read(self.root, [log])), 1)
+        self.assertEqual(len(play.read_history(self.root, [log])), 1)
         log.write_text(START.replace("10-99", "10-100").replace("roguelite=0", "roguelite=1"))
-        cards = history.read(self.root, [log])
+        cards = play.read_history(self.root, [log])
         self.assertEqual({c["mode"] for c in cards}, {"Gauntlet", "Roguelite"})
         log.unlink()
-        self.assertEqual(len(history.read(self.root, [log])), 2)
+        self.assertEqual(len(play.read_history(self.root, [log])), 2)
         self.assertNotIn("secret", (self.root / "run-history.json").read_text())
 
     def test_refresh_during_kino_then_archive_keeps_one_run(self):
         (self.folder / "001-nazi_zombie_factory.log").write_text(START)
         live = self.root / "console.log"
         live.write_text(END)
-        history.read(self.root, [live])
+        play.read_history(self.root, [live])
         live.rename(self.folder / "002-kinodertoten.log")
         for _ in range(2):
-            cards = history.read(self.root, [live])
+            cards = play.read_history(self.root, [live])
             self.assertEqual([row["id"] for row in cards], ["10-99"])
             self.assertEqual((cards[0]["clears"], cards[0]["downs"]), (1, 1))
 
@@ -69,7 +69,7 @@ class History(unittest.TestCase):
         (self.folder / "001-nazi_zombie_factory.log").write_text(START)
         (self.folder / "001-previous.log").write_text(START.replace("10-99", "10-22"))
         (self.folder / "002-kinodertoten.log").write_text(END)
-        cards = {row["id"]: row for row in history.read(self.root, [])}
+        cards = {row["id"]: row for row in play.read_history(self.root, [])}
         self.assertEqual(cards["10-99"]["round"], 7)
         self.assertEqual(cards["10-22"]["round"], 5)
 
@@ -77,11 +77,11 @@ class History(unittest.TestCase):
         log = self.root / "console.log"
         full = START + END.replace("final_round=7", "final_round=6")
         log.write_text(full)
-        saved = history.read(self.root, [log])
+        saved = play.read_history(self.root, [log])
         log.write_text(full.split("      dvar set bz_event BZ_EVENT|PLAYER_DOWNED")[0])
-        self.assertEqual(history.read(self.root, [log]), saved)
+        self.assertEqual(play.read_history(self.root, [log]), saved)
 
     def test_ignore_menu_and_incomplete_lines(self):
         (self.folder / "001.log").write_text("      dvar set bz_event BZ_EVENT|BZ_INIT|map=kinodertoten\n"
             "      dvar set bz_event BZ_EVENT|ROUND_START|round=bad;epoch=8-6\n")
-        self.assertEqual(history.read(self.root, []), [])
+        self.assertEqual(play.read_history(self.root, []), [])

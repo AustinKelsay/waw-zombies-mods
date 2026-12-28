@@ -12,7 +12,7 @@ import threading
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from extras.kino import build, play, run_history
+from extras.kino import build, play
 from tests.scenarios._kino import check_route, require
 
 HOME = Path("test/pfx/drive_c/users/steamuser/AppData/Local/Activision/CoDWaW")
@@ -117,7 +117,7 @@ def run(root, mode):
         require(result == 0, f"Launcher exited with {result}")
     paths = sorted(evidence.glob("sessions/*/00[1-3]-*.log"))
     check_route([path.read_text(encoding="latin1") for path in paths], mode == "roguelite")
-    cards = run_history.read(evidence, [])
+    cards = play.read_history(evidence, [])
     require(len(cards) == 1 and cards[0]["mode"].lower() == mode and
             cards[0]["maps"] == {FACTORY: 1, play.KINO: 2, NACHT: 3}, "Inconsistent History card")
     print(mode, "passed both transitions and History")
